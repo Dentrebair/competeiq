@@ -145,11 +145,13 @@ function ExpandedRow({
 export function AlertsTable({
   initialAlerts,
   initialAnalyses,
+  initialConfigs,
   initialCompetitor,
   initialSignalType,
 }: {
   initialAlerts: Alert[];
   initialAnalyses: AlertAnalysis[];
+  initialConfigs: SignalConfig[];
   /** Deep-linked from a signal chip on the Competitors page — see app/(app)/alerts/page.tsx. */
   initialCompetitor?: string;
   initialSignalType?: string;
@@ -158,7 +160,7 @@ export function AlertsTable({
   const [analyses, setAnalyses] = useState<Map<number, AlertAnalysis>>(
     () => new Map(initialAnalyses.map((row) => [row.alert_id, row])),
   );
-  const [signalConfigs, setSignalConfigs] = useState<SignalConfig[]>([]);
+  const [signalConfigs, setSignalConfigs] = useState<SignalConfig[]>(initialConfigs);
   const [connection, setConnection] = useState<Connection>("connecting");
   const [tab, setTab] = useState<Tab>("unread");
   const [highImpactOnly, setHighImpactOnly] = useState(false);
@@ -415,7 +417,7 @@ export function AlertsTable({
         </p>
       ) : null}
 
-      <div className="hidden grid-cols-[132px_minmax(0,1fr)_150px_110px_36px] gap-4 border-b border-border px-5 py-2.5 md:grid">
+      <div className="hidden grid-cols-[132px_minmax(0,1fr)_150px_200px_36px] gap-4 border-b border-border px-5 py-2.5 md:grid">
         <span className="eyebrow">Severity</span>
         <span className="eyebrow">Change</span>
         <span className="eyebrow">Signal</span>
@@ -458,7 +460,7 @@ export function AlertsTable({
                   onClick={() => setExpanded(isOpen ? null : alert.id)}
                   aria-expanded={isOpen}
                   className={`grid w-full grid-cols-1 items-center gap-2 px-5 py-4 pl-6 text-left transition-colors
-                              hover:bg-surface-sunken md:grid-cols-[132px_minmax(0,1fr)_150px_110px_36px] md:gap-4 ${
+                              hover:bg-surface-sunken md:grid-cols-[132px_minmax(0,1fr)_150px_200px_36px] md:gap-4 ${
                                 alert.is_read ? "opacity-70" : ""
                               }`}
                 >
@@ -504,7 +506,7 @@ export function AlertsTable({
 
                     return (
                       <span
-                        className={`text-sm ${colorClass}`}
+                        className={`block truncate whitespace-nowrap text-sm ${colorClass}`}
                         title={message}
                       >
                         {message}

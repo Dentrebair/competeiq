@@ -153,6 +153,7 @@ export default async function AlertsPage(props: PageProps<"/alerts">) {
           <AlertsTable
             initialAlerts={alerts}
             initialAnalyses={(analysisRows ?? []) as AlertAnalysis[]}
+            initialConfigs={(configsResult.data ?? []) as SignalConfig[]}
             initialCompetitor={initialCompetitor}
             initialSignalType={initialSignalType}
           />
