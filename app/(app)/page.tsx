@@ -223,21 +223,21 @@ export default async function OverviewPage() {
     }),
   ) as Record<SignalType, SignalCoverage>;
 
-  // Room left on the free tier. When there is none, the quick check would only
-  // offer what cannot be added, so it is not shown.
+  // Room left on the free tier. The quick check is shown regardless: with no room
+  // it still shows who matches, and says adding needs a free slot, rather than
+  // vanishing and leaving no way to see the feature at all.
   const openSlots = Math.max(0, FREE_TIER_MAX_COMPETITORS - (totalResult.count ?? 0));
   const savedStore = profileResult.data as { name: string | null; url: string | null } | null;
   const savedStoreLabel = savedStore
     ? (savedStore.name ?? savedStore.url?.replace(/^https?:\/\//, "").replace(/\/$/, "") ?? null)
     : null;
-  const quickCheck =
-    openSlots > 0 ? (
-      <QuickCheck
-        openSlots={openSlots}
-        savedStoreLabel={savedStoreLabel}
-        initialSuggestions={(suggestionsResult.data ?? []) as CompetitorSuggestion[]}
-      />
-    ) : null;
+  const quickCheck = (
+    <QuickCheck
+      openSlots={openSlots}
+      savedStoreLabel={savedStoreLabel}
+      initialSuggestions={(suggestionsResult.data ?? []) as CompetitorSuggestion[]}
+    />
+  );
 
   const historyPoints: HistoryPoint[] = alerts.map((alert) => ({
     signal_type: alert.signal_type,

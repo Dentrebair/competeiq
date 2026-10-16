@@ -31,4 +31,12 @@ describe("QuickCheck", () => {
     );
     expect(out).toContain("Use my saved store (Mine)");
   });
+
+  it("stays visible with no free slots, and says why adding is unavailable", () => {
+    const out = renderToStaticMarkup(
+      createElement(QuickCheck, { openSlots: 0, savedStoreLabel: null, initialSuggestions: [] }),
+    );
+    expect(out).toContain("Find competitors worth watching");
+    expect(out).toContain("free-tier competitor slots are all in use");
+  });
 });

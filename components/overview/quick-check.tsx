@@ -23,7 +23,7 @@ export function QuickCheck({
   savedStoreLabel,
   initialSuggestions,
 }: {
-  /** Free-tier slots still open. The parent does not render this at all when there are none. */
+  /** Free-tier slots still open. At zero the check still works, but nothing can be added. */
   openSlots: number;
   /** Name or domain of the saved store profile, if one exists. */
   savedStoreLabel: string | null;
@@ -80,6 +80,13 @@ export function QuickCheck({
             {discovery.finding ? "Checking…" : "Check"}
           </button>
         </div>
+
+        {openSlots === 0 ? (
+          <p className="mt-2 text-sm text-ink-muted">
+            Your free-tier competitor slots are all in use. You can still check who matches, but adding one needs a free
+            slot.
+          </p>
+        ) : null}
 
         <p id={hintId} className="mt-2 text-sm text-ink-faint">
           {kind === "url"
