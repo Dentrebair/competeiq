@@ -58,7 +58,6 @@ export interface CallOptions {
   timeoutMs?: number;
 }
 
-const SEARCH_TIMEOUT_MS = 150_000;
 const JSON_TIMEOUT_MS = 90_000;
 const STREAM_TIMEOUT_MS = 300_000;
 
