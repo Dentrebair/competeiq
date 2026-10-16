@@ -6,7 +6,15 @@ import { requireUser } from "@/lib/dal";
 import { isPipelineLive } from "@/lib/pipeline-mode";
 import { enqueue, isQueueConfigured, setSchedule, clearSchedule } from "@/lib/queue/intake";
 import { scheduleFor } from "@/lib/scheduling";
-import { DEFAULT_FREQUENCY_HOURS, SIGNAL_TYPES, type SignalType } from "@/lib/signals";
+import { BLOCKED_RUN_PREFIX } from "@/lib/scrape-runs";
+import {
+  DEFAULT_FREQUENCY_HOURS,
+  SIGNAL_TYPES,
+  isKnownSignalType,
+  isSignalLive,
+  type SignalType,
+} from "@/lib/signals";
+import { checkShopifyCompat } from "@/lib/store-compat";
 import { isPipelineMonitorable, normaliseStoreUrl, readStore } from "@/lib/store-reader";
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -153,6 +161,18 @@ export async function addCompetitor(
     return { ...EMPTY, error: "Name and URL are both required." };
   }
 
+  // Present only when the operator picked signals (Store Setup). The plain Add
+  // Competitor form sends none and keeps seeding every signal, as it always has.
+  const pickedRaw = formData.getAll("signals").map(String);
+  const picked = new Set<SignalType>();
+  for (const value of pickedRaw) {
+    if (!isKnownSignalType(value) || !isSignalLive(value)) {
+      return { ...EMPTY, error: `"${value}" is not a signal that can be monitored.` };
+    }
+    picked.add(value);
+  }
+  const choseSignals = pickedRaw.length > 0;
+
   const supabase = await createClient();
 
   if (await isPipelineLive()) {
@@ -182,6 +202,21 @@ export async function addCompetitor(
     };
   }
 
+  // The same pre-check the worker runs before every scrape, so a store that
+  // cannot be read is refused here rather than saved and then failing. Only a
+  // hard failure stops the add; a bot-protection warning does not (see
+  // lib/store-compat.ts), and is passed back to the operator instead.
+  let compatWarning: string | null = null;
+  try {
+    const compat = await checkShopifyCompat(read.url);
+    if (compat.status === "blocked") {
+      return { ...EMPTY, error: compat.reasons[0] ?? `${domain} cannot be monitored.` };
+    }
+    if (compat.status === "warning") compatWarning = compat.reasons[0] ?? null;
+  } catch {
+    // Our own network failing says nothing certain about the store.
+  }
+
   // Normalise so the stored URL always has a scheme.
   const url = rawUrl.includes("://") ? rawUrl : `https://${rawUrl}`;
 
@@ -203,7 +238,7 @@ export async function addCompetitor(
       competitor_id: competitor.id,
       signal_type: signalType,
       frequency_hours: DEFAULT_FREQUENCY_HOURS[signalType],
-      enabled: true,
+      enabled: choseSignals ? picked.has(signalType) : true,
     })),
   );
 
@@ -222,7 +257,7 @@ export async function addCompetitor(
     ok: true,
     error: null,
     warning: synced.ok
-      ? null
+      ? compatWarning
       : `${name} was saved, but the schedule could not be set: ${synced.error} — use Sync to retry.`,
   };
 }
@@ -337,6 +372,8 @@ export async function runCompetitorNow(
       .from("scrape_runs")
       .select("started_at")
       .eq("competitor_id", competitorId)
+      // A run the pre-check refused cost nothing, so it must not lock Run Now.
+      .not("run_id", "like", `${BLOCKED_RUN_PREFIX}%`)
       .order("started_at", { ascending: false })
       .limit(1)
       .maybeSingle();

@@ -10,6 +10,8 @@ import {
   textFromMessage,
 } from "@/lib/anthropic";
 import { requireUser } from "@/lib/dal";
+import { MIN_MATCH_PCT, matchScore, type ModelFit } from "@/lib/competitor-match";
+import { checkShopifyCompat, type CompatResult } from "@/lib/store-compat";
 import {
   fetchPageText,
   isPipelineMonitorable,
@@ -18,7 +20,9 @@ import {
   type CatalogueSource,
   type StoreRead,
 } from "@/lib/store-reader";
+import { isKnownSignalType, isSignalLive, type SignalType } from "@/lib/signals";
 import { createClient } from "@/lib/supabase/server";
+import { FREE_TIER_MAX_COMPETITORS } from "@/lib/tier";
 import type { BrandProfile, CompetitorSuggestion } from "@/lib/types/database";
 
 /**
@@ -401,8 +405,14 @@ const CANDIDATE_SCHEMA = {
             description:
               "One sentence on why this brand competes with the operator's — what overlaps.",
           },
+          fit: {
+            type: "string",
+            enum: ["none", "partial", "good", "strong"],
+            description:
+              "How closely this brand's customers overlap the operator's, as stated in the text. Use 'partial' if the text gives no rating.",
+          },
         },
-        required: ["domain", "name", "rationale"],
+        required: ["domain", "name", "rationale", "fit"],
         additionalProperties: false,
       },
       description: "Up to 8 competitors maximum. Do not exceed this limit.",
@@ -416,6 +426,13 @@ interface Candidate {
   domain: string;
   name: string;
   rationale: string;
+  fit?: string;
+}
+
+const MODEL_FITS = new Set<string>(["none", "partial", "good", "strong"]);
+
+function fitOf(candidate: Candidate): ModelFit {
+  return candidate.fit && MODEL_FITS.has(candidate.fit) ? (candidate.fit as ModelFit) : "partial";
 }
 
 /** Bare domain, no scheme, no www, no trailing slash. */
@@ -443,7 +460,13 @@ export interface SuggestionResult {
   error?: string;
   /** Candidates that were proposed but could not be verified. Worth surfacing. */
   rejected?: { domain: string; reason: string }[];
+  /** Verified stores scored under the display threshold, so the operator knows they were seen and set aside. */
+  belowThreshold?: number;
 }
+
+/** What a full discovery aims for, and how many searches it will spend getting there. */
+const TARGET_SUGGESTIONS = 8;
+const MAX_SEARCH_ROUNDS = 3;
 
 /**
  * Propose competitors from a search prompt, then prove each one before
@@ -463,12 +486,9 @@ export interface SuggestionResult {
  * here would recreate the exact "added, then never produces a signal" failure
  * this whole flow exists to prevent.
  */
-async function searchAndVerifyCompetitors(
+async function findCandidates(
   searchPrompt: string,
-  excluded: Set<string>,
-): Promise<SuggestionResult> {
-  const supabase = await createClient();
-
+): Promise<{ ok: true; candidates: Candidate[] } | { ok: false; error: string }> {
   let prose: string;
   try {
     const search = await anthropic().messages.create({
@@ -488,7 +508,6 @@ async function searchAndVerifyCompetitors(
     return { ok: false, error: `Competitor search failed: ${detail}` };
   }
 
-  let candidates: Candidate[];
   try {
     const extraction = await anthropic().messages.create({
       model: ANALYSIS_MODEL,
@@ -507,49 +526,86 @@ async function searchAndVerifyCompetitors(
 
     const text = textFromMessage(extraction);
     if (!text.ok) return { ok: false, error: text.error };
-    candidates = (JSON.parse(text.text) as { candidates: Candidate[] }).candidates ?? [];
+    const parsed = JSON.parse(text.text) as { candidates: Candidate[] };
+    return { ok: true, candidates: parsed.candidates ?? [] };
   } catch (error) {
     const detail = error instanceof Error ? error.message : "unknown error";
     return { ok: false, error: `Could not read the search result: ${detail}` };
   }
+}
 
-  const fresh = candidates.filter((candidate) => {
-    const domain = bareDomain(candidate.domain);
-    return domain && !excluded.has(domain);
-  });
+type Evaluated =
+  | { kind: "rejected"; domain: string; reason: string }
+  | { kind: "kept"; row: SuggestionRow };
 
-  if (!fresh.length) {
-    return { ok: true, suggestions: [], rejected: [] };
+type SuggestionRow = Pick<
+  CompetitorSuggestion,
+  | "domain"
+  | "name"
+  | "url"
+  | "platform"
+  | "verified"
+  | "evidence"
+  | "rationale"
+  | "status"
+  | "match_score"
+  | "match_breakdown"
+  | "compat"
+>;
+
+/** Prove one candidate is a store the pipeline can read, then score it against the operator's brand. */
+async function evaluateCandidate(
+  candidate: Candidate,
+  profile: BrandProfile | null,
+): Promise<Evaluated> {
+  const read = await readStore(candidate.domain);
+  if (!read) return { kind: "rejected", domain: candidate.domain, reason: "Could not be reached." };
+
+  if (!isPipelineMonitorable(read)) {
+    return {
+      kind: "rejected",
+      domain: candidate.domain,
+      reason: read.reachable
+        ? `${read.note} Not a Shopify store, so it can't be monitored yet.`
+        : read.note,
+    };
   }
 
-  // Verify in parallel. Each is a handful of requests to someone else's site, so
-  // the reader's own timeouts bound this rather than an outer deadline.
-  const verified = await Promise.all(
-    fresh.map(async (candidate) => ({
-      candidate,
-      read: await readStore(candidate.domain),
-    })),
-  );
+  // A failed check is a warning, not a verdict: our own network failing says
+  // nothing certain about the store.
+  let compat: CompatResult;
+  try {
+    compat = await checkShopifyCompat(read.url);
+  } catch {
+    compat = {
+      status: "warning",
+      reasons: ["The store could not be checked from our network."],
+      evidence: null,
+      checkedAt: new Date().toISOString(),
+    };
+  }
 
-  const rejected: { domain: string; reason: string }[] = [];
-  const rows = [];
+  if (compat.status === "blocked") {
+    return { kind: "rejected", domain: candidate.domain, reason: compat.reasons[0] ?? "Cannot be monitored." };
+  }
 
-  for (const { candidate, read } of verified) {
-    if (!read) {
-      rejected.push({ domain: candidate.domain, reason: "Could not be reached." });
-      continue;
-    }
-    if (!isPipelineMonitorable(read)) {
-      rejected.push({
-        domain: candidate.domain,
-        reason: read.reachable
-          ? `${read.note} Not a Shopify store, so it can't be monitored yet.`
-          : read.note,
-      });
-      continue;
-    }
+  const match = profile
+    ? matchScore(
+        profile,
+        {
+          categories: read.categories,
+          titles: read.sampleTitles,
+          priceMin: read.priceMin,
+          priceMax: read.priceMax,
+          currency: read.currency,
+        },
+        fitOf(candidate),
+      )
+    : null;
 
-    rows.push({
+  return {
+    kind: "kept",
+    row: {
       domain: read.domain,
       name: read.name ?? candidate.name,
       url: read.url,
@@ -564,22 +620,101 @@ async function searchAndVerifyCompetitors(
         overlapping_categories: read.categories.slice(0, 5),
       },
       rationale: candidate.rationale,
-      status: "suggested" as const,
+      status: match && match.score < MIN_MATCH_PCT ? "filtered" : "suggested",
+      match_score: match?.score ?? null,
+      match_breakdown: match?.parts ?? [],
+      compat,
+    },
+  };
+}
+
+/**
+ * Propose competitors, prove each is a store we can monitor, score it against
+ * the operator's brand, and keep going until there are enough worth showing.
+ *
+ * Two model calls per round rather than one, deliberately. Finding competitors
+ * needs web search; constraining an answer to a JSON schema is cleanest without
+ * tools in play. So: search first and let it answer in prose, then extract that
+ * prose into structure in a second, tool-free call.
+ *
+ * Then the part that determines whether a suggestion is worth showing: every
+ * candidate is fetched, only Shopify stores our pipeline can scrape survive
+ * (`isPipelineMonitorable`), and a password page or missing feed is rejected up
+ * front (`checkShopifyCompat`). A WooCommerce or blog-shaped result is real
+ * evidence of a real business, but suggesting it would recreate the "added,
+ * then never produces a signal" failure this whole flow exists to prevent.
+ *
+ * Because most candidates a model names are not Shopify, one search rarely
+ * yields eight, so it searches again — excluding everything already seen — up
+ * to `maxRounds` times. `profile` is null for the Add Competitor fallback,
+ * which asks for substitutes of a specific site rather than for the operator's
+ * own competitors; those are left unscored and unfiltered.
+ */
+async function searchAndVerifyCompetitors(
+  promptFor: (excludedDomains: string[]) => string,
+  excluded: Set<string>,
+  profile: BrandProfile | null,
+  maxRounds: number,
+): Promise<SuggestionResult> {
+  const supabase = await createClient();
+
+  const seen = new Set(excluded);
+  const kept: SuggestionRow[] = [];
+  const rejected: { domain: string; reason: string }[] = [];
+
+  for (let round = 1; round <= maxRounds; round++) {
+    if (kept.filter((row) => row.status === "suggested").length >= TARGET_SUGGESTIONS) break;
+
+    const found = await findCandidates(promptFor([...seen]));
+    if (!found.ok) {
+      // A later round failing should not discard what earlier rounds found.
+      if (round === 1) return { ok: false, error: found.error };
+      break;
+    }
+
+    const fresh = found.candidates.filter((candidate) => {
+      const domain = bareDomain(candidate.domain);
+      return domain && !seen.has(domain);
     });
+    if (!fresh.length) break;
+    for (const candidate of fresh) seen.add(bareDomain(candidate.domain));
+
+    // Each is a handful of requests to someone else's site, so the reader's own
+    // timeouts bound this rather than an outer deadline.
+    const evaluated = await Promise.all(fresh.map((candidate) => evaluateCandidate(candidate, profile)));
+    for (const result of evaluated) {
+      if (result.kind === "rejected") rejected.push({ domain: result.domain, reason: result.reason });
+      else kept.push(result.row);
+    }
   }
 
-  if (!rows.length) {
-    return { ok: true, suggestions: [], rejected };
-  }
+  if (!kept.length) return { ok: true, suggestions: [], rejected, belowThreshold: 0 };
 
   const { data: saved, error } = await supabase
     .from("competitor_suggestions")
-    .upsert(rows, { onConflict: "domain" })
+    .upsert(kept, { onConflict: "domain" })
     .select();
 
   if (error) return { ok: false, error: error.message };
 
-  return { ok: true, suggestions: (saved ?? []) as CompetitorSuggestion[], rejected };
+  const rows = (saved ?? []) as CompetitorSuggestion[];
+  const shown = rows
+    .filter((row) => row.status === "suggested")
+    .sort((a, b) => (b.match_score ?? -1) - (a.match_score ?? -1))
+    .slice(0, TARGET_SUGGESTIONS);
+
+  return {
+    ok: true,
+    suggestions: shown,
+    rejected,
+    belowThreshold: rows.filter((row) => row.status === "filtered").length,
+  };
+}
+
+function withExclusions(prompt: string, excludedDomains: string[]): string {
+  return excludedDomains.length
+    ? `${prompt}\n\nDo not propose any of these, they are already known: ${excludedDomains.join(", ")}`
+    : prompt;
 }
 
 /** Who the operator's own business competes with — driven by their brand profile. */
@@ -611,21 +746,28 @@ export async function suggestCompetitors(): Promise<SuggestionResult> {
     ...((seen ?? []) as { domain: string }[]).map((row) => row.domain),
   ]);
 
-  const excludeLine = excluded.size
-    ? `\n\nDo not propose any of these, they are already known: ${[...excluded].join(", ")}`
-    : "";
-
   return searchAndVerifyCompetitors(
-    `Find direct competitors for this ecommerce brand — other online stores selling comparable products to comparable customers.
+    (excludedDomains) =>
+      withExclusions(
+        `Find direct competitors for this ecommerce brand — other online stores selling comparable products to comparable customers.
 
-${profileBrief(profile)}${excludeLine}
+${profileBrief(profile)}
 
 Look for brands that genuinely overlap on what they sell and who they sell to, not
 merely the biggest names in the category. A giant marketplace is not a useful
 competitor for a small brand.
 
-Name up to eight, each with its website domain and one sentence on what overlaps.`,
+This product can only monitor stores built on Shopify, so strongly prefer independent
+direct-to-consumer brands that run their own Shopify storefront.
+
+Name up to eight, each with its website domain and one sentence on what overlaps.
+For each, also state how closely its customers overlap this brand's, as exactly one of:
+none, partial, good, strong.`,
+        excludedDomains,
+      ),
     excluded,
+    profile,
+    MAX_SEARCH_ROUNDS,
   );
 }
 
@@ -660,26 +802,34 @@ export async function suggestAlternativesFor(
     ...((seen ?? []) as { domain: string }[]).map((row) => row.domain),
   ]);
 
-  const excludeLine = excluded.size
-    ? `\n\nDo not propose any of these, they are already known: ${[...excluded].join(", ")}`
-    : "";
-
+  // Unscored and a single round, as before: this asks for substitutes of one
+  // specific site, not for the operator's own competitors, so a score against
+  // their brand profile would hide valid answers.
   return searchAndVerifyCompetitors(
-    `"${failedName}" (${bareDomain(failedUrl)}) cannot be added as a monitored competitor here — it is either unreachable or does not run its storefront on Shopify, which is the only platform this product can currently monitor.
+    (excludedDomains) =>
+      withExclusions(
+        `"${failedName}" (${bareDomain(failedUrl)}) cannot be added as a monitored competitor here — it is either unreachable or does not run its storefront on Shopify, which is the only platform this product can currently monitor.
 
 Find direct competitors — brands in the exact same specific product category, selling to
 genuinely comparable customers, who run their own Shopify store. Favor close, same-category
 substitutes (for a fried-chicken chain, other fried-chicken or burger chains — not a pizza
-chain) over merely the biggest names in the broader industry.${excludeLine}
+chain) over merely the biggest names in the broader industry.
 
-Name up to eight, each with its website domain and one sentence on what overlaps.`,
+Name up to eight, each with its website domain and one sentence on what overlaps.
+For each, also state how closely its customers overlap, as exactly one of:
+none, partial, good, strong.`,
+        excludedDomains,
+      ),
     excluded,
+    null,
+    1,
   );
 }
 
 /** Turn a suggestion into a monitored competitor, reusing the normal add path. */
 export async function acceptSuggestion(
   id: string,
+  signals?: SignalType[],
 ): Promise<{ ok: boolean; error?: string; warning?: string }> {
   await requireUser();
 
@@ -701,6 +851,8 @@ export async function acceptSuggestion(
   const form = new FormData();
   form.set("name", suggestion.name);
   form.set("url", suggestion.url);
+  // Which signals to monitor. Left off, addCompetitor keeps its default of all.
+  for (const signal of signals ?? []) form.append("signals", signal);
 
   const result = await addCompetitor({ ok: false, error: null, warning: null }, form);
 
@@ -713,6 +865,62 @@ export async function acceptSuggestion(
 }
 
 /** Dismiss. The row stays so the same site is never proposed again. */
+export interface AddSuggestedResult {
+  id: string;
+  ok: boolean;
+  error?: string;
+  warning?: string;
+}
+
+/**
+ * Add several chosen suggestions at once, each with its own chosen signals.
+ *
+ * Sequential, not parallel: every add re-checks the free-tier limit against the
+ * count, and racing them would let more than the limit through. A failure on one
+ * does not stop the rest, and each result is reported separately so the screen
+ * can show exactly which were added.
+ */
+export async function addSuggestedCompetitors(
+  selections: { id: string; signals: string[] }[],
+): Promise<{ ok: boolean; error?: string; results: AddSuggestedResult[] }> {
+  await requireUser();
+
+  if (selections.length === 0) {
+    return { ok: false, error: "Choose at least one competitor.", results: [] };
+  }
+
+  for (const selection of selections) {
+    const valid = selection.signals.length > 0 && selection.signals.every((s) => isKnownSignalType(s) && isSignalLive(s));
+    if (!valid) {
+      return { ok: false, error: "Choose at least one signal to monitor for each competitor.", results: [] };
+    }
+  }
+
+  const supabase = await createClient();
+  const { count } = await supabase.from("competitors").select("id", { count: "exact", head: true });
+  const open = Math.max(0, FREE_TIER_MAX_COMPETITORS - (count ?? 0));
+
+  if (selections.length > open) {
+    return {
+      ok: false,
+      error:
+        open === 0
+          ? `You have reached the free-tier limit of ${FREE_TIER_MAX_COMPETITORS} competitors.`
+          : `You can add ${open} more ${open === 1 ? "competitor" : "competitors"} on the free tier.`,
+      results: [],
+    };
+  }
+
+  const results: AddSuggestedResult[] = [];
+  for (const selection of selections) {
+    const outcome = await acceptSuggestion(selection.id, selection.signals as SignalType[]);
+    results.push({ id: selection.id, ...outcome });
+  }
+
+  revalidatePath("/competitors");
+  return { ok: results.every((r) => r.ok), results };
+}
+
 export async function dismissSuggestion(id: string): Promise<{ ok: boolean; error?: string }> {
   await requireUser();
 
