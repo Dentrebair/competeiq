@@ -347,15 +347,18 @@ export async function persistProcessedRun({
  */
 export async function upsertCompetitorCompat(
   competitorId: string,
-  compat: { status: string; reasons: string[] },
+  compat: { status: string; reasons: string[]; evidence?: object | null },
 ): Promise<void> {
   const db = getPipelineDb();
   await db.query(
-    `insert into public.competitor_compat (competitor_id, status, reasons, checked_at)
-     values ($1, $2, $3::jsonb, now())
+    `insert into public.competitor_compat (competitor_id, status, reasons, evidence, checked_at)
+     values ($1, $2, $3::jsonb, $4::jsonb, now())
      on conflict (competitor_id) do update
-       set status = excluded.status, reasons = excluded.reasons, checked_at = excluded.checked_at`,
-    [competitorId, compat.status, JSON.stringify(compat.reasons)],
+       set status = excluded.status, reasons = excluded.reasons, checked_at = excluded.checked_at,
+           -- A check that could not measure the feed (blocked, or our network failed) must
+           -- not erase what an earlier check did measure.
+           evidence = coalesce(excluded.evidence, public.competitor_compat.evidence)`,
+    [competitorId, compat.status, JSON.stringify(compat.reasons), compat.evidence ? JSON.stringify(compat.evidence) : null],
   );
 }
 

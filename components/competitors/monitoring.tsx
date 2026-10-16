@@ -21,6 +21,8 @@ import { SignalIcon, SignalTag } from "@/components/ui/chips";
 import { createClient } from "@/lib/supabase/client";
 import { SIGNAL_TYPES, SIGNAL_TYPE_LABELS, isMonitored, isSignalLive, type SignalType } from "@/lib/signals";
 import { fastestEnabledFrequency } from "@/lib/scheduling";
+import { signalCoverage } from "@/lib/signal-coverage";
+import type { CompatEvidence } from "@/lib/store-compat";
 import { isBlockedRun } from "@/lib/scrape-runs";
 import {
   FREE_TIER_CADENCE_HOURS,
@@ -65,6 +67,8 @@ export interface CompetitorRow extends Competitor {
   configs: SignalConfig[];
   latest: Alert | null;
   latestRun: ScrapeRun | null;
+  /** What the store's feed can deliver, from the worker's last check (supabase/25). Null until measured. */
+  evidence: CompatEvidence | null;
 }
 
 function Toggle({
@@ -762,7 +766,7 @@ function CompetitorCard({
   pipelineLive: boolean;
 }) {
   const configs = useLiveSignalConfigs(competitor.id, competitor.configs);
-  const enabledCount = configs.filter(isMonitored).length;
+  const coverage = signalCoverage(configs, competitor.evidence);
   const failing = configs.some((c) => isMonitored(c) && c.last_error);
   const run = useLiveScrapeRun(competitor.id, competitor.latestRun);
   const scrapeActive = isRunActive(run);
@@ -957,8 +961,19 @@ function CompetitorCard({
           className={`size-1.5 rounded-full ${failing ? "bg-sev-critical" : "bg-sev-low"}`}
         />
         {failing ? <span className="font-medium text-sev-critical">Needs attention · </span> : null}
-        {enabledCount} signals tracked · {SIGNAL_TYPES.length - enabledCount} coming soon
+        {coverage.possible === 0
+          ? "No signals can be tracked for this store"
+          : `${coverage.tracked} of ${coverage.possible} possible signals tracked · ${coverage.percent}%`}
       </p>
+      {coverage.unsupported.length > 0 ? (
+        <p className="mt-1 pl-3.5 text-sm text-ink-faint">
+          {coverage.unsupported.map((u) => u.note).join(". ")}
+        </p>
+      ) : coverage.off.length > 0 ? (
+        <p className="mt-1 pl-3.5 text-sm text-ink-faint">
+          Not tracking {coverage.off.map((signal) => SIGNAL_TYPE_LABELS[signal].toLowerCase()).join(", ")}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -1262,9 +1277,12 @@ export function Monitoring({
           <PanelHeading
             eyebrow="Monitoring signals"
             title={selected.name}
-            description={`${SIGNAL_TYPES.length} defined signals, with ${
-              selectedConfigs.filter(isMonitored).length
-            } currently collected. The rest are coming soon.`}
+            description={(() => {
+              const coverage = signalCoverage(selectedConfigs, selected.evidence);
+              return coverage.possible === 0
+                ? "No signals can be tracked for this store."
+                : `${coverage.tracked} of ${coverage.possible} possible signals tracked for this store (${coverage.percent}%).`;
+            })()}
             aside={
               <div className="flex items-center gap-2">
                 <button

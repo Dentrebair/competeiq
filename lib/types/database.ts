@@ -1,5 +1,5 @@
 import type { MatchPart } from "@/lib/competitor-match";
-import type { CompatResult, CompatStatus } from "@/lib/store-compat";
+import type { CompatEvidence, CompatResult, CompatStatus } from "@/lib/store-compat";
 
 /**
  * Database types, hand-authored to match the live Supabase schema.
@@ -406,6 +406,8 @@ export type CompetitorCompat = {
   competitor_id: string;
   status: CompatStatus;
   reasons: string[];
+  /** What the feed can deliver (supabase/25). Null until a check has measured it. */
+  evidence: CompatEvidence | null;
   checked_at: string;
 }
 

@@ -4,7 +4,7 @@ import { requireUser } from "@/lib/dal";
 import { isPipelineLive } from "@/lib/pipeline-mode";
 import { SIGNAL_TYPES } from "@/lib/signals";
 import { createClient } from "@/lib/supabase/server";
-import type { Alert, Competitor, ScrapeRun, SignalConfig } from "@/lib/types/database";
+import type { Alert, Competitor, CompetitorCompat, ScrapeRun, SignalConfig } from "@/lib/types/database";
 
 /** Stable display order, matching the Config Loader payload. */
 const SIGNAL_ORDER = new Map(SIGNAL_TYPES.map((type, index) => [type, index]));
@@ -16,7 +16,7 @@ export default async function CompetitorsPage() {
   // Four flat reads rather than PostgREST embeds. `Relationships: []` in the
   // generated types means embedded-resource syntax is not typed here, and at
   // this scale joining in JS costs nothing.
-  const [competitorsResult, configsResult, alertsResult, scrapeRunsResult, pipelineLive] = await Promise.all([
+  const [competitorsResult, configsResult, alertsResult, scrapeRunsResult, compatResult, pipelineLive] = await Promise.all([
     supabase
       .from("competitors")
       .select("*")
@@ -35,6 +35,7 @@ export default async function CompetitorsPage() {
       .select("*")
       .order("started_at", { ascending: false })
       .limit(200),
+    supabase.from("competitor_compat").select("*"),
     isPipelineLive(),
   ]);
 
@@ -63,6 +64,10 @@ export default async function CompetitorsPage() {
     }
   }
 
+  const evidenceByCompetitor = new Map(
+    ((compatResult.data ?? []) as CompetitorCompat[]).map((row) => [row.competitor_id, row.evidence]),
+  );
+
   const competitors: CompetitorRow[] = ((competitorsResult.data ?? []) as Competitor[]).map(
     (competitor) => ({
       ...competitor,
@@ -72,6 +77,7 @@ export default async function CompetitorsPage() {
       ),
       latest: latestByName.get(competitor.name) ?? null,
       latestRun: latestRunByCompetitor.get(competitor.id) ?? null,
+      evidence: evidenceByCompetitor.get(competitor.id) ?? null,
     }),
   );
 

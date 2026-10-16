@@ -165,6 +165,19 @@ describe.skipIf(!WORKER_URL || !ADMIN_URL)("worker database access", () => {
       expect(rows).toEqual([{ status: "blocked", reasons: ["password-protected"] }]);
     });
 
+    it("keeps the measured evidence when a later check could not measure the feed", async () => {
+      const evidence = { sampled: 30, pricedCount: 30, onSaleCount: 2, availabilityExposed: false };
+      await db.upsertCompetitorCompat(competitorId, { status: "ok", reasons: [], evidence });
+      await db.upsertCompetitorCompat(competitorId, { status: "warning", reasons: ["bot-protected"], evidence: null });
+
+      const rows = (await admin.query("select status, evidence from public.competitor_compat where competitor_id = $1", [competitorId])).rows;
+      expect(rows).toEqual([{ status: "warning", evidence }]);
+
+      await db.upsertCompetitorCompat(competitorId, { status: "ok", reasons: [], evidence: { ...evidence, onSaleCount: 0 } });
+      const updated = (await admin.query("select evidence from public.competitor_compat where competitor_id = $1", [competitorId])).rows;
+      expect(updated[0].evidence.onSaleCount).toBe(0);
+    });
+
     it("lets the operator read it but never write it", async () => {
       await db.upsertCompetitorCompat(competitorId, { status: "ok", reasons: [] });
 

@@ -161,10 +161,11 @@ Run in order; every file is additive and idempotent.
 | `15`–`21` | Realtime for `signal_configs`, `scrape_runs.requested_signals`, run observability columns, `apify_status`, the `pipeline_worker` UPDATE policy on `scrape_runs` (19), and per-signal change tracking (`last_change_at`, `last_checked_at`, `change_count_30d`) |
 | `22-competitor-match-and-compat.sql` | Match score/breakdown/compat on `competitor_suggestions` (plus a `filtered` status), and the worker-owned `competitor_compat` table |
 | `23-digests-model-usage.sql` | `digests.claude_usage` → `model_usage`, now that nothing calls Claude (idempotent; 07's grant works on either side of it). Apply before the worker writes a briefing. |
+| `25-competitor-compat-evidence.sql` | `competitor_compat.evidence` — what the pre-check measured about the feed, so a card can show how many of the signals *this store* supports are tracked (`lib/signal-coverage.ts`) |
 | `24-alert-analyses-conflict-key-grant.sql` | Grants UPDATE on `alert_analyses.alert_id`. supabase-js's upsert lists the conflict key in `DO UPDATE SET`, so without it every analysis was generated and then failed to save ("permission denied for table alert_analyses") |
 
 > **The original Supabase project was deleted** (found 2026-09-14). A new project
-> is built by running 00 → 24 in order (the migrations are additive and idempotent).
+> is built by running 00 → 25 in order (the migrations are additive and idempotent).
 
 > The Supabase SQL Editor shows **only the last statement's result**. Files with
 > several verification queries appear to run only the last one — they don't, but
