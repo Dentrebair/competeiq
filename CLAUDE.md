@@ -123,10 +123,10 @@ worker. Four operator situations, all going through `lib/queue/intake.ts`
 competitor, not on one of its signals; there is no per-competitor Apify task
 anymore, so nothing needs reconciling at that level.
 
-Cadence is **per signal**. `signal_configs` holds a row for each of the seven
+Cadence is **per signal**. `signal_configs` holds a row for each of the eight
 signals per competitor (`frequency_hours`, `enabled`), and `syncCompetitorSchedule()`
 computes one pg-boss schedule per competitor at the fastest enabled, live
-signal's cadence (`lib/scheduling.ts`) — replacing the seven separate Apify
+signal's cadence (`lib/scheduling.ts`) — replacing the separate Apify
 Schedules n8n used to create per competitor. The competitor is still the unit of
 "which site"; the signal is still the unit of "how often".
 
@@ -137,7 +137,7 @@ Run in order; every file is additive and idempotent.
 |---|---|
 | `00-base-tables.sql` | `competitors`, `alerts`, `competitor_products` as n8n had them. Run first on a new project. |
 | `01-app-layer.sql` | RLS, `is_read`/`read_at`, `dedupe_key`, feed indexes, `digests` + lock, realtime publication |
-| `02-signal-configs.sql` | `signal_configs` table + backfill of the seven signals per competitor |
+| `02-signal-configs.sql` | `signal_configs` table + backfill of a row per signal per competitor |
 | `03-ownership-hardening.sql` | Column grants (app vs n8n), delete-order trigger, conditional `signal_type` CHECK |
 | `04-revoke-default-grants.sql` | Removes Supabase's default blanket grants that 03 left in place |
 | `05-intelligence-layer.sql` | `brand_profile`, `competitor_suggestions`, `alert_analyses`, `conversations`, `messages`; `alerts.impact`/`confidence` |
@@ -147,11 +147,12 @@ Run in order; every file is additive and idempotent.
 | `09-worker-reads-brand-profile.sql` | Grants `pipeline_worker` select on `brand_profile` (needed by `generate_digest`) |
 | `10-cutover-remove-apify.sql` | Drops `apify_task_id`, `apify_schedule_id`, and the delete-order trigger — destructive, gated on confirming the Apify console shows no live schedules/tasks first |
 | `11-run-progress-and-delete.sql` | Fixes `alerts`/`competitor_products` FKs to `competitors` so a hard delete works; adds `status`/`error`/`updated_at` to `scrape_runs` plus Realtime, so the UI can show "Run Now" progress live |
+| `12`–`14` | The inventory signal (8th, with its widened CHECK constraints), a brand profile that needs no website, and a grants repair for `competitor_suggestions` |
 | `15`–`21` | Realtime for `signal_configs`, `scrape_runs.requested_signals`, run observability columns, `apify_status`, the `pipeline_worker` UPDATE policy on `scrape_runs` (19), and per-signal change tracking (`last_change_at`, `last_checked_at`, `change_count_30d`) |
 | `22-competitor-match-and-compat.sql` | Match score/breakdown/compat on `competitor_suggestions` (plus a `filtered` status), and the worker-owned `competitor_compat` table |
 
 > **The original Supabase project was deleted** (found 2026-09-14). A new project
-> is built by running 00 → 11 in order.
+> is built by running 00 → 22 in order (the migrations are additive and idempotent).
 
 > The Supabase SQL Editor shows **only the last statement's result**. Files with
 > several verification queries appear to run only the last one — they don't, but
@@ -184,12 +185,15 @@ Things that surprise people:
 
 ### One signal vocabulary
 
-Seven strings, used everywhere — `signal_configs.signal_type` and
+Eight strings, used everywhere — `signal_configs.signal_type` and
 `alerts.signal_type` hold the *same* value. There is no translation between "what
 we monitor" and "what happened". Defined once in `lib/signals.ts`:
 
 `sku_price_change` · `catalog_change` · `promo_discount` · `ad_creative` ·
-`review_sentiment` · `website_change` · `newsletter`
+`review_sentiment` · `website_change` · `newsletter` · `inventory_status`
+
+Four are live (price, catalog, promotion, inventory); the rest are `coming_soon` in
+`SIGNAL_AVAILABILITY`.
 
 `lib/signals.ts` deliberately has **no `server-only` marker and no imports** — the
 browser feed needs these strings too. Putting them in a server-only module (like
@@ -277,7 +281,10 @@ PIPELINE_INTAKE_DATABASE_URL   # web service only
 
 Both pipeline URLs connect through the session pooler, with TLS verified against
 `certs/supabase-ca.crt`. Run the worker locally with `npm run dev:worker`, and the
-queue tests (local Postgres 16+) with `npm run test:queue`.
+queue tests (local Postgres 16+) with `npm run test:queue` — they also run the
+worker's own SQL as the restricted `pipeline_worker` role against every migration.
+`npm run test:migrations` applies all migrations twice on a throwaway Postgres to check
+they are additive and idempotent.
 
 ### Build status (updated 2026-09-15 — n8n cutover complete, pipeline verified live)
 

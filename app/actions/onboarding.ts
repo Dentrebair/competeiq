@@ -17,7 +17,8 @@ import {
   type StoreRead,
 } from "@/lib/store-reader";
 import { isKnownSignalType, isSignalLive, type SignalType } from "@/lib/signals";
-import { classifyStoreInput } from "@/lib/store-input";
+import { checkBrandProfileDraft } from "@/lib/brand-profile-draft";
+import { MAX_DESCRIPTION_CHARS, MAX_URL_CHARS, classifyStoreInput } from "@/lib/store-input";
 import { createClient } from "@/lib/supabase/server";
 import { FREE_TIER_MAX_COMPETITORS } from "@/lib/tier";
 import type { BrandProfile, CompetitorSuggestion } from "@/lib/types/database";
@@ -157,6 +158,10 @@ async function interpretationInput(read: StoreRead): Promise<string> {
 export async function readStoreDraft(rawUrl: string): Promise<DraftResult> {
   await requireUser();
 
+  if (rawUrl.length > MAX_URL_CHARS) {
+    return { ok: false, error: "That web address is too long." };
+  }
+
   const origin = normaliseStoreUrl(rawUrl);
   if (!origin) {
     return { ok: false, error: `"${rawUrl}" does not look like a web address.` };
@@ -250,6 +255,9 @@ export async function readStoreDraftFromDescription(rawDescription: string): Pro
   if (!description) {
     return { ok: false, error: "Describe your business in a few sentences first." };
   }
+  if (description.length > MAX_DESCRIPTION_CHARS) {
+    return { ok: false, error: `Keep the description under ${MAX_DESCRIPTION_CHARS} characters.` };
+  }
 
   const base: BrandProfileDraft = {
     url: null,
@@ -315,6 +323,10 @@ export async function saveBrandProfile(
   draft: BrandProfileDraft,
 ): Promise<{ ok: boolean; error?: string }> {
   await requireUser();
+
+  const checked = checkBrandProfileDraft(draft);
+  if (!checked.ok) return { ok: false, error: checked.error };
+  draft = checked.draft;
 
   const supabase = await createClient();
 
@@ -638,26 +650,40 @@ async function searchAndVerifyCompetitors(
     }
   }
 
-  if (!kept.length) return { ok: true, suggestions: [], rejected, belowThreshold: 0, strongMatches: profile ? 0 : null };
+  let saved: CompetitorSuggestion[] = [];
+  if (kept.length) {
+    const { data, error } = await supabase
+      .from("competitor_suggestions")
+      .upsert(kept, { onConflict: "domain" })
+      .select();
+    if (error) return { ok: false, error: error.message };
+    saved = (data ?? []) as CompetitorSuggestion[];
+  }
 
-  const { data: saved, error } = await supabase
-    .from("competitor_suggestions")
-    .upsert(kept, { onConflict: "domain" })
-    .select();
+  const rank = (rows: CompetitorSuggestion[]) =>
+    [...rows].sort((a, b) => (b.match_score ?? -1) - (a.match_score ?? -1)).slice(0, MAX_SUGGESTIONS);
 
-  if (error) return { ok: false, error: error.message };
-
-  const rows = (saved ?? []) as CompetitorSuggestion[];
-  const shown = rows
-    .filter((row) => row.status === "suggested")
-    .sort((a, b) => (b.match_score ?? -1) - (a.match_score ?? -1))
-    .slice(0, MAX_SUGGESTIONS);
+  // For the operator's own competitors, show the best of everything still open,
+  // not only what this search found: otherwise the screen would show one set
+  // right after a search and a different one after a reload. Alternatives to one
+  // specific site are a separate question and stay on their own results.
+  let shown = rank(saved.filter((row) => row.status === "suggested"));
+  if (profile) {
+    const { data, error } = await supabase
+      .from("competitor_suggestions")
+      .select("*")
+      .eq("status", "suggested")
+      .order("match_score", { ascending: false, nullsFirst: false })
+      .limit(MAX_SUGGESTIONS);
+    if (error) return { ok: false, error: error.message };
+    shown = (data ?? []) as CompetitorSuggestion[];
+  }
 
   return {
     ok: true,
     suggestions: shown,
     rejected,
-    belowThreshold: rows.filter((row) => row.status === "filtered").length,
+    belowThreshold: saved.filter((row) => row.status === "filtered").length,
     strongMatches: profile ? shown.filter((row) => (row.match_score ?? 0) >= STRONG_MATCH_PCT).length : null,
   };
 }
@@ -806,7 +832,7 @@ none, partial, good, strong.`,
 }
 
 /** Turn a suggestion into a monitored competitor, reusing the normal add path. */
-export async function acceptSuggestion(
+async function acceptSuggestion(
   id: string,
   signals?: SignalType[],
 ): Promise<{ ok: boolean; error?: string; warning?: string }> {
@@ -824,8 +850,8 @@ export async function acceptSuggestion(
 
   const suggestion = data as CompetitorSuggestion;
 
-  // Reuse addCompetitor rather than inserting directly: it seeds all seven
-  // signal configs and pushes the schedule to n8n. A competitor created any
+  // Reuse addCompetitor rather than inserting directly: it seeds the signal
+  // configs and sets the pg-boss schedule. A competitor created any
   // other way is a row that never gets scraped.
   const form = new FormData();
   form.set("name", suggestion.name);

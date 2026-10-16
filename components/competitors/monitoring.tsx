@@ -13,14 +13,18 @@ import {
 } from "@/app/actions/competitors";
 import { suggestAlternativesFor } from "@/app/actions/onboarding";
 import { Panel, PanelHeading } from "@/components/page-header";
-import { SuggestionList } from "@/components/competitors/suggestion-card";
+import { CompetitorPicker } from "@/components/store-setup/competitor-picker";
 import { TimeAgo } from "@/components/time-ago";
 import { SignalIcon, SignalTag } from "@/components/ui/chips";
 import { createClient } from "@/lib/supabase/client";
-import { SIGNAL_TYPES, SIGNAL_TYPE_LABELS, isSignalLive, type SignalType } from "@/lib/signals";
+import { SIGNAL_TYPES, SIGNAL_TYPE_LABELS, isMonitored, isSignalLive, type SignalType } from "@/lib/signals";
 import { fastestEnabledFrequency } from "@/lib/scheduling";
 import { isBlockedRun } from "@/lib/scrape-runs";
-import { FREE_TIER_CADENCE_HOURS, FREE_TIER_RUN_NOW_COOLDOWN_HOURS } from "@/lib/tier";
+import {
+  FREE_TIER_CADENCE_HOURS,
+  FREE_TIER_MAX_COMPETITORS,
+  FREE_TIER_RUN_NOW_COOLDOWN_HOURS,
+} from "@/lib/tier";
 import type { Alert, Competitor, CompetitorSuggestion, ScrapeRun, SignalConfig } from "@/lib/types/database";
 
 /**
@@ -613,8 +617,11 @@ function SignalRow({
 
 function AddCompetitor({
   onDone,
+  openSlots,
 }: {
   onDone: (state: CompetitorActionState) => void;
+  /** Free-tier slots left, so alternatives cannot be selected past the limit. */
+  openSlots: number;
 }) {
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -716,13 +723,21 @@ function AddCompetitor({
       {alternatives ? (
         alternatives.length ? (
           <div>
-            <p className="eyebrow mb-2">Try one of these instead</p>
-            <SuggestionList
+            <CompetitorPicker
+              variant="compact"
+              heading="Try one of these instead"
               suggestions={alternatives}
-              onResolved={(id) => {
-                setAlternatives((prev) => prev?.filter((s) => s.id !== id) ?? null);
-                onDone({ ok: true, error: null, warning: null });
-                setOpen(false);
+              rejected={[]}
+              belowThreshold={0}
+              hasSearched
+              openSlots={openSlots}
+              searching={false}
+              onResolved={(ids, outcome) => {
+                setAlternatives((prev) => prev?.filter((s) => !ids.includes(s.id)) ?? null);
+                if (outcome === "added") {
+                  onDone({ ok: true, error: null, warning: null });
+                  setOpen(false);
+                }
               }}
             />
           </div>
@@ -761,8 +776,8 @@ function CompetitorCard({
   pipelineLive: boolean;
 }) {
   const configs = useLiveSignalConfigs(competitor.id, competitor.configs);
-  const enabledCount = configs.filter((c) => c.enabled && isSignalLive(c.signal_type)).length;
-  const failing = configs.some((c) => c.enabled && c.last_error);
+  const enabledCount = configs.filter(isMonitored).length;
+  const failing = configs.some((c) => isMonitored(c) && c.last_error);
   const run = useLiveScrapeRun(competitor.id, competitor.latestRun);
   const scrapeActive = isRunActive(run);
   const runPending = runningId === competitor.id || scrapeActive;
@@ -919,7 +934,7 @@ function CompetitorCard({
 
       <div className="mt-3.5 flex flex-wrap gap-1.5">
         {configs
-          .filter((c) => c.enabled && isSignalLive(c.signal_type))
+          .filter(isMonitored)
           .map((c) => (
             <Link
               key={c.signal_type}
@@ -982,7 +997,7 @@ function RunNowModal({
   onConfirm: (signalTypes: SignalType[]) => void;
 }) {
   const selectable = useMemo(
-    () => competitor.configs.filter((c) => c.enabled && isSignalLive(c.signal_type)),
+    () => competitor.configs.filter(isMonitored),
     [competitor.configs],
   );
   const [selected, setSelected] = useState<Set<SignalType>>(
@@ -1186,8 +1201,8 @@ export function Monitoring({
   const totals = useMemo(() => {
     const configs = competitors.flatMap((c) => c.configs);
     return {
-      active: configs.filter((c) => c.enabled).length,
-      failing: configs.filter((c) => c.enabled && c.last_error).length,
+      active: configs.filter(isMonitored).length,
+      failing: configs.filter((c) => isMonitored(c) && c.last_error).length,
       monitored: competitors.filter((c) => c.active).length,
     };
   }, [competitors]);
@@ -1238,7 +1253,10 @@ export function Monitoring({
                   </p>
                 </div>
               ))}
-              <AddCompetitor onDone={handle} />
+              <AddCompetitor
+                onDone={handle}
+                openSlots={Math.max(0, FREE_TIER_MAX_COMPETITORS - competitors.length)}
+              />
             </div>
           }
         />
@@ -1259,7 +1277,7 @@ export function Monitoring({
             eyebrow="Monitoring signals"
             title={selected.name}
             description={`${SIGNAL_TYPES.length} defined signals, with ${
-              selectedConfigs.filter((c) => c.enabled && isSignalLive(c.signal_type)).length
+              selectedConfigs.filter(isMonitored).length
             } currently collected. The rest are coming soon.`}
             aside={
               <div className="flex items-center gap-2">
@@ -1304,7 +1322,7 @@ export function Monitoring({
           {!managing ? (
             <div className="mt-5 flex flex-wrap gap-2">
               {selectedConfigs
-                .filter((c) => c.enabled && isSignalLive(c.signal_type))
+                .filter(isMonitored)
                 .map((c) => (
                   <Link
                     key={c.signal_type}

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { AlertsTable } from "@/components/alerts/alerts-table";
 import { PageHeader, Panel } from "@/components/page-header";
 import { requireUser } from "@/lib/dal";
-import { SIGNAL_TYPES } from "@/lib/signals";
+import { SIGNAL_TYPES, isMonitored, isSignalLive } from "@/lib/signals";
 import { createClient } from "@/lib/supabase/server";
 import type { Alert, AlertAnalysis, Competitor, SignalConfig } from "@/lib/types/database";
 
@@ -27,9 +27,14 @@ function CollectionHealth({
   configs: SignalConfig[];
   competitors: Competitor[];
 }) {
-  const active = configs.filter((config) => config.enabled);
+  // Only signals that are switched on, collected by something, and belong to a
+  // competitor that is not paused. Counting the rest as "monitored" would
+  // report coverage that does not exist.
+  const activeCompetitors = new Set(competitors.map((competitor) => competitor.id));
+  const active = configs.filter((config) => activeCompetitors.has(config.competitor_id) && isMonitored(config));
   const failing = active.filter((config) => Boolean(config.last_error));
-  const unavailable = competitors.length * SIGNAL_TYPES.length - active.length;
+  const liveSignals = SIGNAL_TYPES.filter(isSignalLive).length;
+  const unavailable = competitors.length * liveSignals - active.length;
 
   const lastRun = active
     .map((config) => config.last_run_at)

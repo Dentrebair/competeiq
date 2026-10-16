@@ -41,7 +41,7 @@ export function useCompetitorDiscovery(initial: CompetitorSuggestion[] = []) {
     }
   };
 
-  const removeAdded = (ids: string[]) => setSuggestions((prev) => prev.filter((c) => !ids.includes(c.id)));
+  const remove = (ids: string[]) => setSuggestions((prev) => prev.filter((c) => !ids.includes(c.id)));
 
-  return { suggestions, rejected, belowThreshold, strongMatches, hasSearched, finding, run, removeAdded };
+  return { suggestions, rejected, belowThreshold, strongMatches, hasSearched, finding, run, remove };
 }

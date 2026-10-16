@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useId, useMemo, useState, useTransition } from "react";
 
-import { addSuggestedCompetitors, type AddSuggestedResult } from "@/app/actions/onboarding";
+import { addSuggestedCompetitors, dismissSuggestion, type AddSuggestedResult } from "@/app/actions/onboarding";
 import { capabilitiesFor } from "@/lib/competitor-capabilities";
 import { MIN_MATCH_PCT } from "@/lib/competitor-match";
 import { MIN_STRONG_MATCHES, SHOWN_SUGGESTIONS, STRONG_MATCH_PCT } from "@/lib/discovery-config";
@@ -43,9 +43,12 @@ export interface PickerProps {
   maxShown?: number;
   variant?: "full" | "compact";
   searching: boolean;
-  onSearchAgain: () => void;
-  /** Called with the ids that were added, so the parent can drop them from the list. */
-  onAdded: (ids: string[]) => void;
+  /** Leave out where searching again makes no sense, e.g. alternatives to one specific site. */
+  onSearchAgain?: () => void;
+  /** Replaces the default heading, for suggestions that are not "matches for your business". */
+  heading?: string;
+  /** Called when suggestions leave the list, added or dismissed, so the parent can drop them. */
+  onResolved: (ids: string[], outcome: "added" | "dismissed") => void;
 }
 
 function matchTone(score: number | null): string {
@@ -124,7 +127,8 @@ export function CompetitorPicker({
   variant = "full",
   searching,
   onSearchAgain,
-  onAdded,
+  heading,
+  onResolved,
 }: PickerProps) {
   const compact = variant === "compact";
   const groupId = useId();
@@ -135,6 +139,7 @@ export function CompetitorPicker({
   const [topError, setTopError] = useState<string | null>(null);
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
   const [added, setAdded] = useState<{ name: string; warning?: string }[]>([]);
+  const [dismissingId, setDismissingId] = useState<string | null>(null);
 
   const ranked = useMemo(
     () => [...suggestions].sort((a, b) => (b.match_score ?? -1) - (a.match_score ?? -1)),
@@ -195,8 +200,28 @@ export function CompetitorPicker({
       setRowErrors(Object.fromEntries(failed.map((r) => [r.id, r.error ?? "Could not add this competitor."])));
       setSelected(new Set(failed.map((r) => r.id)));
 
-      if (succeeded.length) onAdded(succeeded.map((r) => r.id));
+      if (succeeded.length) onResolved(succeeded.map((r) => r.id), "added");
     });
+
+  const dismiss = async (suggestion: CompetitorSuggestion) => {
+    setDismissingId(suggestion.id);
+    setRowErrors((prev) => ({ ...prev, [suggestion.id]: "" }));
+    try {
+      const result = await dismissSuggestion(suggestion.id);
+      if (!result.ok) {
+        setRowErrors((prev) => ({ ...prev, [suggestion.id]: result.error ?? "Could not dismiss this suggestion." }));
+        return;
+      }
+      setSelected((prev) => {
+        const next = new Set(prev);
+        next.delete(suggestion.id);
+        return next;
+      });
+      onResolved([suggestion.id], "dismissed");
+    } finally {
+      setDismissingId(null);
+    }
+  };
 
   const gap = compact ? "mt-4" : "mt-12";
 
@@ -221,14 +246,15 @@ export function CompetitorPicker({
         <div>
           <h2 id={`${groupId}-title`} className={compact ? "text-lg font-semibold text-ink" : "text-2xl font-bold text-ink"}>
             {shown.length > 0
-              ? `${shown.length} ${shown.length === 1 ? "competitor matches" : "competitors match"} your business`
+              ? (heading ??
+                `${shown.length} ${shown.length === 1 ? "competitor matches" : "competitors match"} your business`)
               : added.length > 0
                 ? "Competitors added"
                 : "No competitors to show"}
           </h2>
           {shown.length > 0 ? (
             <p className={`mt-1 ${compact ? "text-sm" : ""} text-ink-muted`}>
-              Highest match first.
+              {ranked.some((r) => r.match_score !== null) ? "Highest match first." : ""}
               {hidden > 0 ? ` Showing your top ${shown.length} of ${ranked.length}.` : ""}
             </p>
           ) : null}
@@ -291,13 +317,15 @@ export function CompetitorPicker({
             competitor you already know by its URL.
           </p>
           <div className="mt-4 flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={onSearchAgain}
-              className="rounded-lg bg-accent px-4 py-2.5 text-base font-semibold text-accent-contrast transition-colors hover:bg-accent-hover"
-            >
-              Search again
-            </button>
+            {onSearchAgain ? (
+              <button
+                type="button"
+                onClick={onSearchAgain}
+                className="rounded-lg bg-accent px-4 py-2.5 text-base font-semibold text-accent-contrast transition-colors hover:bg-accent-hover"
+              >
+                Search again
+              </button>
+            ) : null}
             <Link href="/competitors" className="text-base font-medium text-accent underline-offset-4 hover:underline">
               Add a competitor by URL
             </Link>
@@ -368,6 +396,14 @@ export function CompetitorPicker({
                       >
                         Visit store
                       </a>
+                      <button
+                        type="button"
+                        disabled={dismissingId === suggestion.id || adding}
+                        onClick={() => void dismiss(suggestion)}
+                        className="text-sm text-ink-muted underline-offset-4 hover:text-ink hover:underline disabled:opacity-50"
+                      >
+                        {dismissingId === suggestion.id ? "Removing…" : "Not a competitor"}
+                      </button>
                     </div>
 
                     {open ? (
@@ -501,7 +537,7 @@ export function CompetitorPicker({
         </div>
       ) : null}
 
-      {shown.length > 0 ? (
+      {shown.length > 0 && onSearchAgain ? (
         <button
           type="button"
           onClick={onSearchAgain}

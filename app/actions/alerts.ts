@@ -46,25 +46,3 @@ export async function markAlertUnread(alertId: number): Promise<ActionResult> {
   }
   return { ok: true };
 }
-
-/**
- * Mark every currently-unread alert read.
- *
- * Scoped with `.eq("is_read", false)` rather than updating everything, so it
- * writes only the rows that actually change — and cannot silently rewrite
- * `read_at` on alerts the operator dealt with days ago.
- */
-export async function markAllAlertsRead(): Promise<ActionResult> {
-  await requireUser();
-
-  const supabase = await createClient();
-  const { error } = await supabase
-    .from("alerts")
-    .update({ is_read: true, read_at: new Date().toISOString() })
-    .eq("is_read", false);
-
-  if (error) {
-    return { ok: false, error: error.message };
-  }
-  return { ok: true };
-}

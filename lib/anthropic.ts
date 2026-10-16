@@ -3,31 +3,14 @@ import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 
 /**
- * The app's own edge to Claude.
+ * The app's own edge to Claude, for the two things that need an answer while the
+ * operator is watching: chat, which has to stream token by token, and on-demand
+ * alert analysis. Everything unattended (interpreting each scraped change, the
+ * briefing) runs in the worker, which holds its own key; competitor discovery
+ * runs on Gemini (lib/gemini.ts).
  *
- * This is a deliberate exception to the rule stated in CLAUDE.md that Claude is
- * called only from n8n, and it is worth understanding why before adding a third
- * caller here.
- *
- * n8n owns the pipeline: WF-02 interprets every incoming signal, WF-03 writes the
- * briefing. Both run unattended, both are fire-and-forget, and neither has a user
- * waiting on the other end. That is exactly what n8n is good at.
- *
- * Two things do not fit that shape:
- *
- *   Chat — a reply has to stream token by token or it feels broken. n8n cannot
- *   stream a response body to a browser; the best it can do is answer once the
- *   whole workflow finishes, which for a thinking model is a multi-second dead
- *   wait per turn with no feedback.
- *
- *   On-demand analysis — the operator is watching. A round trip through a webhook
- *   that writes to Supabase and waits for Realtime to bring the answer back adds
- *   latency to a request whose entire point is that it happens now.
- *
- * So the app holds an Anthropic key. Everything automated stays in n8n.
- *
- * `server-only` is load-bearing here for the same reason it is in lib/n8n.ts:
- * importing this from a Client Component must be a build error, not a leaked key.
+ * `server-only` is load-bearing: importing this from a Client Component must be a
+ * build error, not a leaked key.
  */
 
 /**
@@ -47,8 +30,8 @@ export const ANALYSIS_MODEL = "claude-opus-5";
 /**
  * Whether the key is present.
  *
- * Checked rather than assumed so the feature can fail soft, the same way the n8n
- * webhooks do when their URLs are blank: chat and analysis report themselves as
+ * Checked rather than assumed so the feature can fail soft, the same way the
+ * other optional integrations do when they are blank: chat and analysis report themselves as
  * unavailable and the rest of the app keeps working. A missing key should not
  * take down the alert feed.
  */
@@ -70,7 +53,7 @@ export function anthropic(): Anthropic {
   if (!process.env.ANTHROPIC_API_KEY) {
     throw new Error(
       "ANTHROPIC_API_KEY is not set. Chat and on-demand analysis need it; " +
-        "the signal pipeline and briefings do not (n8n holds its own key). " +
+        "the signal pipeline and briefings do not (the worker holds its own key). " +
         "Add it to .env.local — see .env.local.example.",
     );
   }

@@ -250,21 +250,3 @@ Give the deeper impact reading and the alternatives.`,
 
   return { ok: true, analysis: saved as AlertAnalysis };
 }
-
-/** Read an existing analysis without generating one. Null when never requested. */
-export async function readAlertAnalysis(alertId: number): Promise<AlertAnalysis | null> {
-  await requireUser();
-
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("alert_analyses")
-    .select("*")
-    .eq("alert_id", alertId)
-    .maybeSingle();
-
-  if (error) {
-    console.error("[analysis] read failed:", error.message);
-    return null;
-  }
-  return (data as AlertAnalysis | null) ?? null;
-}

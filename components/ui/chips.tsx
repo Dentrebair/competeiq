@@ -260,17 +260,6 @@ export function BeforeAfter({
   );
 }
 
-/** A neutral outlined pill — counts, statuses, metadata. */
-export function Pill({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return (
-    <span
-      className={`inline-flex items-center gap-1.5 rounded-full border border-border-strong px-2.5 py-0.5 text-sm text-ink-muted ${className}`}
-    >
-      {children}
-    </span>
-  );
-}
-
 /** The live/reconnecting dot. A dead subscription looks exactly like a quiet day. */
 export function LiveDot({ state }: { state: "live" | "connecting" | "error" }) {
   const tone =

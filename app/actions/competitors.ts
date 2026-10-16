@@ -5,7 +5,8 @@ import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/dal";
 import { isPipelineLive } from "@/lib/pipeline-mode";
 import { enqueue, isQueueConfigured, setSchedule, clearSchedule } from "@/lib/queue/intake";
-import { scheduleFor } from "@/lib/scheduling";
+import { isUuid } from "@/lib/ids";
+import { isSchedulableFrequency, scheduleFor } from "@/lib/scheduling";
 import { BLOCKED_RUN_PREFIX } from "@/lib/scrape-runs";
 import {
   DEFAULT_FREQUENCY_HOURS,
@@ -129,12 +130,13 @@ async function syncCompetitorSchedule(
 }
 
 /**
- * Add a competitor and seed its seven signals.
+ * Add a competitor and seed a config row for every signal.
  *
  * Order matters, and the failure mode is deliberate: Supabase first, the
  * schedule sync second. If the sync fails we keep the competitor and report a
  * warning rather than rolling back — a competitor that exists but is not yet
- * scheduled is recoverable with one click (Sync), whereas losing the
+ * scheduled is recoverable (pause and resume it, or change a signal, and the schedule is
+ * written again), whereas losing the
  * operator's typed input to a transient queue error is not.
  *
  * Validation runs in two stages before any of that, because "wrong URL" and
@@ -238,7 +240,9 @@ export async function addCompetitor(
       competitor_id: competitor.id,
       signal_type: signalType,
       frequency_hours: DEFAULT_FREQUENCY_HOURS[signalType],
-      enabled: choseSignals ? picked.has(signalType) : true,
+      // A signal nothing collects yet is seeded off: an enabled row would be
+      // counted as monitored coverage that does not exist.
+      enabled: choseSignals ? picked.has(signalType) : isSignalLive(signalType),
     })),
   );
 
@@ -258,7 +262,7 @@ export async function addCompetitor(
     error: null,
     warning: synced.ok
       ? compatWarning
-      : `${name} was saved, but the schedule could not be set: ${synced.error} — use Sync to retry.`,
+      : `${name} was saved, but the schedule could not be set: ${synced.error} Pausing and resuming it will retry.`,
   };
 }
 
@@ -270,10 +274,32 @@ export async function updateSignalConfig(
 ): Promise<CompetitorActionState> {
   await requireUser();
 
+  // Validated before anything is written. The database only bounds the range, so
+  // a value like 30 would be stored and then fail at scheduling time, leaving a
+  // saved cadence that never takes effect.
+  if (!isUuid(competitorId)) return { ...EMPTY, error: "That competitor does not exist." };
+  if (!isKnownSignalType(signalType)) return { ...EMPTY, error: `"${signalType}" is not a signal.` };
+
+  const update: { frequency_hours?: number; enabled?: boolean } = {};
+  if (patch.frequency_hours !== undefined) {
+    if (!isSchedulableFrequency(patch.frequency_hours)) {
+      return {
+        ...EMPTY,
+        error: "Choose a whole number of hours between 1 and 168 that is under a day or a whole number of days.",
+      };
+    }
+    update.frequency_hours = patch.frequency_hours;
+  }
+  if (patch.enabled !== undefined) {
+    if (typeof patch.enabled !== "boolean") return { ...EMPTY, error: "enabled must be true or false." };
+    update.enabled = patch.enabled;
+  }
+  if (Object.keys(update).length === 0) return { ...EMPTY, error: "Nothing to change." };
+
   const supabase = await createClient();
   const { error } = await supabase
     .from("signal_configs")
-    .update(patch)
+    .update(update)
     .eq("competitor_id", competitorId)
     .eq("signal_type", signalType);
 
@@ -287,28 +313,15 @@ export async function updateSignalConfig(
   return {
     ok: true,
     error: null,
-    warning: synced.ok ? null : `Saved, but the schedule could not be updated: ${synced.error} — use Sync to retry.`,
+    warning: synced.ok ? null : `Saved, but the schedule could not be updated: ${synced.error} Pausing and resuming it will retry.`,
   };
-}
-
-/** Retry the schedule sync for a competitor whose schedule never registered. */
-export async function syncCompetitor(competitorId: string): Promise<CompetitorActionState> {
-  await requireUser();
-
-  const synced = await syncCompetitorSchedule(competitorId);
-  revalidatePath("/competitors");
-
-  return synced.ok
-    ? { ok: true, error: null, warning: null }
-    : { ...EMPTY, error: synced.error };
 }
 
 /**
  * Pause or resume a competitor.
  *
- * This is the everyday alternative to deleting — there is no delete button,
- * deliberately (see components/competitors/monitoring.tsx). Pausing clears
- * the pg-boss schedule immediately rather than waiting for a manual Sync,
+ * This is the everyday alternative to deleting (`deleteCompetitor` is for
+ * "added by mistake"). Pausing clears the pg-boss schedule immediately,
  * since the entire point of pausing is that scraping stops now.
  */
 export async function setCompetitorActive(
@@ -335,7 +348,7 @@ export async function setCompetitorActive(
     error: null,
     warning: synced.ok
       ? null
-      : `${active ? "Resumed" : "Paused"}, but the schedule could not be updated: ${synced.error} — use Sync to retry.`,
+      : `${active ? "Resumed" : "Paused"}, but the schedule could not be updated: ${synced.error} Pausing and resuming it will retry.`,
   };
 }
 
@@ -361,6 +374,16 @@ export async function runCompetitorNow(
   signalTypes?: SignalType[],
 ): Promise<CompetitorActionState> {
   await requireUser();
+
+  // Both end up in a queued job, so check them before they are queued: a bad id
+  // would fail inside the worker and be retried, and an unknown signal would
+  // silently filter every alert out of the run.
+  if (!isUuid(competitorId)) return { ...EMPTY, error: "That competitor does not exist." };
+  if (signalTypes !== undefined) {
+    if (signalTypes.length === 0) return { ...EMPTY, error: "Choose at least one signal to check." };
+    const bad = signalTypes.find((signal) => !isKnownSignalType(signal) || !isSignalLive(signal));
+    if (bad !== undefined) return { ...EMPTY, error: `"${bad}" cannot be checked.` };
+  }
 
   if (!isQueueConfigured()) {
     return { ...EMPTY, error: "The pipeline queue is not configured." };

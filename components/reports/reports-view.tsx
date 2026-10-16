@@ -200,7 +200,7 @@ export function ReportsView({ initialDigests }: { initialDigests: Digest[] }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  // A briefing is written by n8n minutes after it is requested, from outside
+  // A briefing is written by the worker minutes after it is requested, from outside
   // this session. Realtime is the only way the row's arrival reaches the page.
   useEffect(() => {
     const supabase = createClient();

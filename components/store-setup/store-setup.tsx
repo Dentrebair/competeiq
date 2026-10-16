@@ -7,11 +7,10 @@ import {
   readStoreDraftFromDescription,
   saveBrandProfile,
   suggestCompetitors,
-  type BrandProfileDraft,
 } from "@/app/actions/onboarding";
-import { Panel, PanelHeading } from "@/components/page-header";
 import { useCompetitorDiscovery } from "@/components/discovery/use-competitor-discovery";
 import { CompetitorPicker } from "@/components/store-setup/competitor-picker";
+import { MAX_DESCRIPTION_CHARS } from "@/lib/store-input";
 import type { BrandProfile, CompetitorSuggestion } from "@/lib/types/database";
 
 export function StoreSetup({
@@ -31,7 +30,7 @@ export function StoreSetup({
   const [error, setError] = useState<string | null>(null);
   const discovery = useCompetitorDiscovery(initialSuggestions ?? []);
   const [reading, startReading] = useTransition();
-  const [saving, startSaving] = useTransition();
+  const [, startSaving] = useTransition();
 
   const runDiscovery = async () => {
     setError(null);
@@ -196,12 +195,12 @@ export function StoreSetup({
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   rows={5}
-                  maxLength={400}
+                  maxLength={MAX_DESCRIPTION_CHARS}
                   placeholder="E.g., Premium outdoor gear for hikers and campers, 25-55 years old, eco-conscious buyers willing to pay for quality."
                   className="mt-3 w-full rounded-lg border border-border bg-surface px-4 py-3 text-base text-ink placeholder:text-ink-faint focus:border-accent focus:outline-2 focus:outline-offset-0 focus:outline-accent"
                 />
                 <p className="mt-2 text-xs text-ink-faint">
-                  {description.length}/400 characters
+                  {description.length}/{MAX_DESCRIPTION_CHARS} characters
                 </p>
               </div>
 
@@ -231,7 +230,7 @@ export function StoreSetup({
           openSlots={openSlots}
           searching={discovery.finding}
           onSearchAgain={() => void runDiscovery()}
-          onAdded={discovery.removeAdded}
+          onResolved={(ids) => discovery.remove(ids)}
         />
       </div>
     </main>

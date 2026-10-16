@@ -6,7 +6,7 @@ import { discoverFromInput, suggestCompetitors } from "@/app/actions/onboarding"
 import { useCompetitorDiscovery } from "@/components/discovery/use-competitor-discovery";
 import { Panel } from "@/components/page-header";
 import { CompetitorPicker } from "@/components/store-setup/competitor-picker";
-import { classifyStoreInput } from "@/lib/store-input";
+import { MAX_DESCRIPTION_CHARS, classifyStoreInput } from "@/lib/store-input";
 import type { CompetitorSuggestion } from "@/lib/types/database";
 
 /**
@@ -66,7 +66,7 @@ export function QuickCheck({
             type="text"
             value={value}
             onChange={(event) => setValue(event.target.value)}
-            maxLength={400}
+            maxLength={MAX_DESCRIPTION_CHARS}
             disabled={discovery.finding}
             aria-describedby={hintId}
             placeholder="yourstore.com, or describe what you sell and to whom"
@@ -119,7 +119,7 @@ export function QuickCheck({
         openSlots={openSlots}
         searching={discovery.finding}
         onSearchAgain={() => void searchFromSavedStore()}
-        onAdded={discovery.removeAdded}
+        onResolved={(ids) => discovery.remove(ids)}
       />
     </Panel>
   );

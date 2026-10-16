@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   checkShopifyCompat: vi.fn(),
   profile: { current: null as unknown },
   upserted: [] as Record<string, unknown>[],
+  stored: new Map<string, Record<string, unknown>>(),
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -31,24 +32,36 @@ vi.mock("@/lib/store-compat", () => ({ checkShopifyCompat: mocks.checkShopifyCom
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (table: string) => {
-      const result =
-        table === "brand_profile"
-          ? { data: mocks.profile.current, error: null }
-          : { data: [], error: null };
+      const filters: Record<string, unknown> = {};
+      let max = Infinity;
+      const resolve = () => {
+        if (table === "brand_profile") return { data: mocks.profile.current, error: null };
+        if (table === "competitor_suggestions" && filters.status) {
+          const open = [...mocks.stored.values()]
+            .filter((row) => row.status === filters.status)
+            .sort((a, b) => ((b.match_score as number) ?? -1) - ((a.match_score as number) ?? -1));
+          return { data: open.slice(0, max), error: null };
+        }
+        return { data: [], error: null };
+      };
       const builder: Record<string, unknown> = {
         select: () => builder,
-        limit: () => builder,
-        maybeSingle: () => Promise.resolve(result),
-        then: (resolve: (value: unknown) => unknown) => resolve(result),
+        limit: (n: number) => {
+          max = n;
+          return builder;
+        },
+        order: () => builder,
+        eq: (column: string, value: unknown) => {
+          filters[column] = value;
+          return builder;
+        },
+        maybeSingle: () => Promise.resolve(resolve()),
+        then: (done: (value: unknown) => unknown) => done(resolve()),
         upsert: (rows: Record<string, unknown>[]) => {
           mocks.upserted = rows;
-          return {
-            select: () =>
-              Promise.resolve({
-                data: rows.map((row) => ({ ...row, id: `id-${row.domain}` })),
-                error: null,
-              }),
-          };
+          const withIds = rows.map((row): Record<string, unknown> => ({ ...row, id: `id-${row.domain}` }));
+          for (const row of withIds) mocks.stored.set(row.domain as string, row);
+          return { select: () => Promise.resolve({ data: withIds, error: null }) };
         },
       };
       return builder;
@@ -136,6 +149,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.profile.current = PROFILE;
   mocks.upserted = [];
+  mocks.stored.clear();
 });
 
 describe("suggestCompetitors", () => {
@@ -311,5 +325,31 @@ describe("discoverFromInput", () => {
     expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/website address, or describe/) });
     expect(mocks.search).not.toHaveBeenCalled();
     expect(mocks.readStore).not.toHaveBeenCalled();
+  });
+});
+
+describe("what the screen shows after a search", () => {
+  it("includes suggestions still open from earlier searches, ranked together", async () => {
+    mocks.stored.set("older.example", {
+      id: "id-older.example", domain: "older.example", name: "older.example", status: "suggested", match_score: 91,
+    });
+    roundsOf([{ domain: "newer.example", fit: "partial", categories: ["wallets"], price: [60, 200] }]);
+
+    const result = await suggestCompetitors();
+
+    const domains = result.suggestions!.map((s) => s.domain);
+    expect(domains).toEqual(["older.example", "newer.example"]);
+  });
+
+  it("still shows earlier open suggestions when this search finds nothing new", async () => {
+    mocks.stored.set("older.example", {
+      id: "id-older.example", domain: "older.example", name: "older.example", status: "suggested", match_score: 88,
+    });
+    roundsOf([{ domain: "woo.example", shopify: false }], [], []);
+
+    const result = await suggestCompetitors();
+
+    expect(result.suggestions!.map((s) => s.domain)).toEqual(["older.example"]);
+    expect(result.rejected).toHaveLength(1);
   });
 });

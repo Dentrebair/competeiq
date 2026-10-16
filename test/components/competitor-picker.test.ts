@@ -44,7 +44,7 @@ const base = {
   openSlots: 2,
   searching: false,
   onSearchAgain: () => {},
-  onAdded: () => {},
+  onResolved: () => {},
 };
 
 const html = (props: Partial<ComponentProps<typeof CompetitorPicker>>) =>
@@ -95,6 +95,23 @@ describe("CompetitorPicker states", () => {
   it("says how many were set aside below the threshold", () => {
     const out = html({ belowThreshold: 3, suggestions: [suggestion({ id: "1", domain: "a.example" })] });
     expect(out).toContain("3 more stores were below a 40% match");
+  });
+
+  it("offers to dismiss a suggestion, and to search again only when that makes sense", () => {
+    const suggestions = [suggestion({ id: "1", domain: "a.example" })];
+    const withSearch = html({ suggestions });
+    expect(withSearch).toContain("Not a competitor");
+    expect(withSearch).toContain("Search for more competitors");
+    expect(html({ suggestions, onSearchAgain: undefined })).not.toContain("Search for more competitors");
+  });
+
+  it("uses a custom heading, and does not claim a ranking when nothing is scored", () => {
+    const out = html({
+      heading: "Try one of these instead",
+      suggestions: [suggestion({ id: "1", domain: "a.example", match_score: null, match_breakdown: [] })],
+    });
+    expect(out).toContain("Try one of these instead");
+    expect(out).not.toContain("Highest match first");
   });
 
   it("shows progress while searching, and nothing before any search", () => {

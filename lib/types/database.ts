@@ -4,7 +4,7 @@ import type { CompatResult, CompatStatus } from "@/lib/store-compat";
 /**
  * Database types, hand-authored to match the live Supabase schema.
  *
- * Baseline: supabase/00-existing-schema.reference.sql (owned by n8n)
+ * Baseline: supabase/00-existing-schema.reference.sql (the pipeline's tables)
  * Additions: supabase/01-app-layer.sql (read state, dedupe, digests)
  *
  * Once the Supabase CLI is linked, replace this file with generated output:

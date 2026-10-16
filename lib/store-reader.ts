@@ -619,27 +619,12 @@ export async function fetchPageText(url: string, maxChars = 12_000): Promise<str
 }
 
 /**
- * Whether a read is solid enough to justify offering the site as a competitor.
- *
- * Requires actual catalogue data, not merely a reachable domain — the evidence
- * line under a suggestion ("Shopify · 142 products · $12–$38") is what makes it
- * possible to reject a bad suggestion in a second, and there is nothing to show
- * without this.
- *
- * A site that is `reachable` but not monitorable is not a dead end: the operator
- * can still add it by hand, and the note explains why it could not be confirmed.
- */
-export function isMonitorable(read: StoreRead | null): boolean {
-  return Boolean(read && read.source !== null);
-}
-
-/**
  * Whether a read is solid enough that our *own scraping pipeline* can actually
- * monitor the site going forward — a stricter bar than {@link isMonitorable}.
+ * monitor the site going forward.
  *
  * The Apify actor wired into the worker (`trovevault/shopify-products-scraper`)
  * only reads Shopify stores. A WooCommerce or sitemap-only read is real enough
- * evidence to describe a business (see `isMonitorable`), but adding it as a
+ * evidence to describe a business, but adding it as a
  * competitor here would create the exact failure this function exists to
  * prevent: a competitor that looks added, and never produces a signal.
  */
