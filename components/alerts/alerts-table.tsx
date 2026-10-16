@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { markAlertRead, markAlertUnread } from "@/app/actions/alerts";
-import { analyzeAlert } from "@/app/actions/analysis";
+import { AnalysisProgress } from "@/components/analysis/analysis-progress";
+import { useAnalysis } from "@/components/analysis/use-analysis";
 import { DecisionOptions } from "@/components/decision-options";
 import { LiveDot, SeverityChip, SignalTag, severityRail } from "@/components/ui/chips";
 import { EvidenceBody, InsightBlock, WhyItMatters } from "@/components/ui/insight-blocks";
@@ -72,16 +73,7 @@ function ExpandedRow({
   onAnalysed: (analysis: AlertAnalysis) => void;
   onToggleRead: () => void;
 }) {
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
-
-  const generate = () =>
-    startTransition(async () => {
-      setError(null);
-      const result = await analyzeAlert(alert.id);
-      if (result.ok) onAnalysed(result.analysis);
-      else setError(result.error);
-    });
+  const run = useAnalysis(alert.id, onAnalysed);
 
   return (
     <div className="border-t border-border bg-surface-sunken px-6 py-5">
@@ -122,23 +114,26 @@ function ExpandedRow({
           alertId={alert.id}
         />
       ) : (
-        <div className="mt-5 flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-border-strong bg-surface px-4 py-3">
-          <p className="text-base text-ink-muted">No suggested decisions yet.</p>
-          <button
-            type="button"
-            onClick={generate}
-            disabled={pending}
-            className="ml-auto rounded-xl bg-solid px-4 py-2.5 text-base font-semibold text-solid-ink
-                       transition-all hover:bg-solid-hover hover:shadow-md disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {pending ? "Weighing the options…" : "Generate options"}
-          </button>
-          {error ? (
-            <p role="alert" className="w-full text-base text-sev-critical">
-              {error}
-            </p>
-          ) : null}
-        </div>
+        run.status === "running" ? (
+          <AnalysisProgress run={run} className="mt-5" />
+        ) : (
+          <div className="mt-5 flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-border-strong bg-surface px-4 py-3">
+            <p className="text-base text-ink-muted">No suggested decisions yet.</p>
+            <button
+              type="button"
+              onClick={run.start}
+              className="ml-auto rounded-xl bg-solid px-4 py-2.5 text-base font-semibold text-solid-ink
+                         transition-all hover:bg-solid-hover hover:shadow-md"
+            >
+              {run.error ? "Try again" : "Generate options"}
+            </button>
+            {run.error ? (
+              <p role="alert" className="w-full text-base text-sev-critical">
+                {run.error}
+              </p>
+            ) : null}
+          </div>
+        )
       )}
 
       <div className="mt-4 flex flex-wrap items-center gap-4">

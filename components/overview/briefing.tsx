@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 
-import { analyzeAlert } from "@/app/actions/analysis";
+import { AnalysisProgress } from "@/components/analysis/analysis-progress";
+import { useAnalysis } from "@/components/analysis/use-analysis";
 import { DecisionOptions } from "@/components/decision-options";
 import { Panel, PanelHeading } from "@/components/page-header";
 import { SeverityChip, SignalTag } from "@/components/ui/chips";
@@ -49,16 +50,7 @@ function Avatar({ name }: { name: string }) {
 function Row({ row }: { row: BriefingRow }) {
   const { alert } = row;
   const [analysis, setAnalysis] = useState(row.analysis);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
-
-  const generate = () =>
-    startTransition(async () => {
-      setError(null);
-      const result = await analyzeAlert(alert.id);
-      if (result.ok) setAnalysis(result.analysis);
-      else setError(result.error);
-    });
+  const run = useAnalysis(alert.id, setAnalysis);
 
   return (
     <div className="border-t border-border px-5 py-4 first:border-t-0">
@@ -100,23 +92,22 @@ function Row({ row }: { row: BriefingRow }) {
             <EvidenceBody alert={alert} />
           </InsightBlock>
 
-          <button
-            type="button"
-            onClick={generate}
-            disabled={pending}
-            className="mt-3 w-full rounded-lg bg-solid px-3 py-2 text-base font-medium text-solid-ink
-                       transition-colors hover:bg-solid-hover disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {pending
-              ? "Weighing the options…"
-              : analysis?.alternatives?.length
-                ? "Regenerate options"
-                : "Generate options"}
-          </button>
+          {run.status === "running" ? (
+            <AnalysisProgress run={run} className="mt-3" />
+          ) : (
+            <button
+              type="button"
+              onClick={run.start}
+              className="mt-3 w-full rounded-lg bg-solid px-3 py-2 text-base font-medium text-solid-ink
+                         transition-colors hover:bg-solid-hover"
+            >
+              {analysis?.alternatives?.length ? "Regenerate options" : run.error ? "Try again" : "Generate options"}
+            </button>
+          )}
 
-          {error ? (
+          {run.error && run.status !== "running" ? (
             <p role="alert" className="mt-2 text-sm text-sev-critical">
-              {error}
+              {run.error}
             </p>
           ) : null}
         </div>

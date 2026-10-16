@@ -6,7 +6,7 @@
  * One deliberate omission: `priority_action.alternatives`. The doc's own
  * closing note says to add it only once something displays it, and nothing
  * does — `alert_analyses.alternatives` (rendered by the UI) comes from
- * analyzeAlert(), a separate on-demand call, not from the digest. Writing a
+ * the analysis route, a separate on-demand call, not from the digest. Writing a
  * field nobody reads is exactly how the discarded `confidence` field started.
  */
 

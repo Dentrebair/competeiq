@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { ChatTarget } from "@/components/chat-provider";
+import { readNdjson } from "@/lib/ndjson";
 
 /**
  * The chat slide-over.
@@ -81,48 +82,23 @@ export function ChatPanel({ target, onClose }: { target: ChatTarget; onClose: ()
           throw new Error(detail?.error ?? `Chat failed (${response.status}).`);
         }
 
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = "";
-
-        // Frames are newline-delimited, and a chunk boundary can land anywhere —
-        // including mid-frame. Keep the remainder in the buffer rather than
-        // parsing whatever arrived, or roughly one reply in ten dies on a
-        // truncated JSON line.
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-
-          const lines = buffer.split("\n");
-          buffer = lines.pop() ?? "";
-
-          for (const line of lines) {
-            if (!line.trim()) continue;
-            let frame: Record<string, unknown>;
-            try {
-              frame = JSON.parse(line);
-            } catch {
-              continue;
-            }
-
-            if (frame.type === "conversation" && typeof frame.id === "string") {
-              conversationId.current = frame.id;
-            } else if (frame.type === "thinking" && typeof frame.text === "string") {
-              setThinking((prev) => prev + frame.text);
-            } else if (frame.type === "text" && typeof frame.text === "string") {
-              setThinking("");
-              setTurns((prev) => {
-                const next = [...prev];
-                const last = next[next.length - 1];
-                if (last?.role === "assistant") {
-                  next[next.length - 1] = { ...last, content: last.content + frame.text };
-                }
-                return next;
-              });
-            } else if (frame.type === "error" && typeof frame.message === "string") {
-              setError(frame.message);
-            }
+        for await (const frame of readNdjson(response.body)) {
+          if (frame.type === "conversation" && typeof frame.id === "string") {
+            conversationId.current = frame.id;
+          } else if (frame.type === "thinking" && typeof frame.text === "string") {
+            setThinking((prev) => prev + frame.text);
+          } else if (frame.type === "text" && typeof frame.text === "string") {
+            setThinking("");
+            setTurns((prev) => {
+              const next = [...prev];
+              const last = next[next.length - 1];
+              if (last?.role === "assistant") {
+                next[next.length - 1] = { ...last, content: last.content + frame.text };
+              }
+              return next;
+            });
+          } else if (frame.type === "error" && typeof frame.message === "string") {
+            setError(frame.message);
           }
         }
       } catch (caught) {

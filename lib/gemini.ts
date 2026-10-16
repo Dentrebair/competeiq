@@ -240,6 +240,16 @@ function stepsFor(turns: ChatTurn[]) {
   }));
 }
 
+export interface StreamOptions extends CallOptions {
+  /** Stops the request when the reader goes away. */
+  signal?: AbortSignal;
+  /**
+   * Make the streamed text JSON matching this schema. Reasoning summaries still
+   * stream first, so a long structured answer can show its progress.
+   */
+  schema?: object;
+}
+
 /**
  * Stream a reply to a conversation, as it is written.
  *
@@ -248,7 +258,7 @@ function stepsFor(turns: ChatTurn[]) {
  */
 export async function* geminiStream(
   turns: ChatTurn[],
-  options: CallOptions & { signal?: AbortSignal } = {},
+  options: StreamOptions = {},
 ): AsyncGenerator<StreamEvent> {
   const key = apiKey();
   const timeoutMs = options.timeoutMs ?? STREAM_TIMEOUT_MS;
@@ -258,6 +268,9 @@ export async function* geminiStream(
 
   const body = requestBody(stepsFor(turns), options, {
     stream: true,
+    ...(options.schema
+      ? { response_format: { type: "text", mime_type: "application/json", schema: options.schema } }
+      : {}),
     generation_config: {
       ...(options.maxOutputTokens !== undefined ? { max_output_tokens: options.maxOutputTokens } : {}),
       ...(options.thinking !== undefined ? { thinking_level: options.thinking } : {}),

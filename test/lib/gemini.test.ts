@@ -279,6 +279,27 @@ describe("geminiStream", () => {
     await expect(collect(geminiStream(turns))).rejects.not.toThrow(/secret-key/);
   });
 
+  it("can stream structured JSON, with reasoning summaries ahead of it", async () => {
+    const fetchMock = vi.fn(async () => sse([completed()]));
+    vi.stubGlobal("fetch", fetchMock);
+    const schema = { type: "object", properties: {} };
+
+    await collect(geminiStream(turns, { tier: "reasoning", thinking: "high", schema }));
+
+    const { body } = sent(fetchMock);
+    expect(body.response_format).toEqual({ type: "text", mime_type: "application/json", schema });
+    expect(body.generation_config).toMatchObject({ thinking_level: "high", thinking_summaries: "auto" });
+  });
+
+  it("sends no response format for an ordinary chat stream", async () => {
+    const fetchMock = vi.fn(async () => sse([completed()]));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await collect(geminiStream(turns));
+
+    expect(sent(fetchMock).body.response_format).toBeUndefined();
+  });
+
   it("hands the caller's abort signal to the request, so a closed panel stops the spend", async () => {
     const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
       expect(init?.signal).toBeInstanceOf(AbortSignal);

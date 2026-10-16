@@ -76,6 +76,12 @@ the webhook body.
   to `scrape_runs` as a failed row with a `blocked:` id (`lib/scrape-runs.ts`),
   so the card shows why. A bot-protection warning does not block — Apify's
   proxies are a different network from ours.
+- *(app, not the worker)* `/api/analysis` — "Generate options" / "Go deeper". Streams
+  the reasoning model's own step titles ("Evaluating the Options") as it works
+  through a 30–40 second analysis, then saves it. A route rather than a server action
+  for the same reason chat is: an action returns once, and a button saying "working…"
+  for 40 seconds reads as broken. Shared client side by `useAnalysis` and
+  `AnalysisProgress`.
 - `process_apify_run` — diffs the run against the Baseline, has the standard model
   write each change's summary (structured JSON, low thinking), writes alerts +
   Baseline in one transaction. With no key configured the alerts are still saved,
@@ -154,9 +160,11 @@ Run in order; every file is additive and idempotent.
 | `12`–`14` | The inventory signal (8th, with its widened CHECK constraints), a brand profile that needs no website, and a grants repair for `competitor_suggestions` |
 | `15`–`21` | Realtime for `signal_configs`, `scrape_runs.requested_signals`, run observability columns, `apify_status`, the `pipeline_worker` UPDATE policy on `scrape_runs` (19), and per-signal change tracking (`last_change_at`, `last_checked_at`, `change_count_30d`) |
 | `22-competitor-match-and-compat.sql` | Match score/breakdown/compat on `competitor_suggestions` (plus a `filtered` status), and the worker-owned `competitor_compat` table |
+| `23-digests-model-usage.sql` | `digests.claude_usage` → `model_usage`, now that nothing calls Claude (idempotent; 07's grant works on either side of it). Apply before the worker writes a briefing. |
+| `24-alert-analyses-conflict-key-grant.sql` | Grants UPDATE on `alert_analyses.alert_id`. supabase-js's upsert lists the conflict key in `DO UPDATE SET`, so without it every analysis was generated and then failed to save ("permission denied for table alert_analyses") |
 
 > **The original Supabase project was deleted** (found 2026-09-14). A new project
-> is built by running 00 → 22 in order (the migrations are additive and idempotent).
+> is built by running 00 → 24 in order (the migrations are additive and idempotent).
 
 > The Supabase SQL Editor shows **only the last statement's result**. Files with
 > several verification queries appear to run only the last one — they don't, but
@@ -288,6 +296,9 @@ Both pipeline URLs connect through the session pooler, with TLS verified against
 `certs/supabase-ca.crt`. Run the worker locally with `npm run dev:worker`, and the
 queue tests (local Postgres 16+) with `npm run test:queue` — they also run the
 worker's own SQL as the restricted `pipeline_worker` role against every migration.
+`npm run test:queue` also runs every write the app makes as the signed-in operator
+(`test/queue/operator-writes.integration.test.ts`), using the SQL shapes supabase-js
+sends: grants and RLS are only ever wrong in production otherwise.
 `npm run test:migrations` applies all migrations twice on a throwaway Postgres to check
 they are additive and idempotent.
 

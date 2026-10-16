@@ -1,8 +1,9 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useState } from "react";
 
-import { analyzeAlert } from "@/app/actions/analysis";
+import { AnalysisProgress } from "@/components/analysis/analysis-progress";
+import { useAnalysis } from "@/components/analysis/use-analysis";
 import { useChat } from "@/components/chat-provider";
 import { DecisionOptions } from "@/components/decision-options";
 import { TimeAgo } from "@/components/time-ago";
@@ -155,17 +156,8 @@ function Interpretation({
   onAnalysed: (analysis: AlertAnalysis) => void;
 }) {
   const { openChat } = useChat();
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const run = useAnalysis(alert.id, onAnalysed);
   const confidence = normalizeConfidence(alert.confidence);
-
-  const generate = () =>
-    startTransition(async () => {
-      setError(null);
-      const result = await analyzeAlert(alert.id);
-      if (result.ok) onAnalysed(result.analysis);
-      else setError(result.error);
-    });
 
   return (
     <div className="flex flex-col gap-4">
@@ -299,6 +291,9 @@ function Interpretation({
           columns={1}
         />
       ) : (
+        run.status === "running" ? (
+          <AnalysisProgress run={run} label="Going deeper" />
+        ) : (
         <div className="rounded-xl border border-dashed border-border-strong bg-surface p-5">
           <p className="eyebrow">Need another perspective?</p>
           <p className="mt-2 text-base text-ink-muted">
@@ -306,23 +301,22 @@ function Interpretation({
           </p>
           <button
             type="button"
-            onClick={generate}
-            disabled={pending}
+            onClick={run.start}
             className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-solid px-4 py-2.5
-                       text-base font-medium text-solid-ink transition-colors hover:bg-solid-hover
-                       disabled:cursor-not-allowed disabled:opacity-50"
+                       text-base font-medium text-solid-ink transition-colors hover:bg-solid-hover"
           >
-            {pending ? "Weighing the options…" : "Go deeper"}
+            {run.error ? "Try again" : "Go deeper"}
             <svg aria-hidden viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
               <path d="M8 2.2 9.3 5.4 12.5 6.7 9.3 8 8 11.2 6.7 8 3.5 6.7 6.7 5.4 8 2.2Z" />
             </svg>
           </button>
-          {error ? (
+          {run.error ? (
             <p role="alert" className="mt-2 text-base text-sev-critical">
-              {error}
+              {run.error}
             </p>
           ) : null}
         </div>
+        )
       )}
     </div>
   );
