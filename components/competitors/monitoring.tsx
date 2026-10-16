@@ -184,7 +184,7 @@ function runProgressPercent(status: ScrapeRun["status"]): number {
  * literal word (via scrape_runs.apify_status, supabase/18) rather than a
  * single generic "Error" for every kind of failure. Null apify_status means
  * Apify itself succeeded and our own processing failed afterward (empty
- * dataset, Claude errors) — that's still just "Error", since the fault is
+ * dataset, model errors) — that's still just "Error", since the fault is
  * ours, not something Apify reported.
  */
 function failureLabel(apifyStatus: string | null): string {

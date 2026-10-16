@@ -1,6 +1,6 @@
-import { CHAT_MODEL, anthropic, isAnthropicConfigured } from "@/lib/anthropic";
 import { brandContextBlock } from "@/lib/brand-profile";
 import { requireUserOrRespond } from "@/lib/dal";
+import { geminiStream, isGeminiConfigured } from "@/lib/gemini";
 import { signalTypeLabel } from "@/lib/signals";
 import { createClient } from "@/lib/supabase/server";
 import type {
@@ -18,8 +18,8 @@ import type {
  * return a value once; a chat reply that arrives all at once after eight seconds
  * of nothing reads as broken, however good the answer is.
  *
- * This is one of the two places the app calls Claude directly — see lib/anthropic.ts
- * for why. Everything automated runs in the worker.
+ * This is one of the two places the app calls the model directly — the other is
+ * on-demand alert analysis. Everything automated runs in the worker.
  *
  * Scope is deliberate and enforced below: every conversation is attached to an
  * alert or a digest. There is no general assistant. An unanchored chat has no
@@ -31,7 +31,8 @@ import type {
 const MAX_MESSAGE_CHARS = 4000;
 /** Older turns are dropped from context. Anchored chats do not run long. */
 const MAX_HISTORY_MESSAGES = 40;
-const MAX_REPLY_TOKENS = 8000;
+/** Includes the model's thinking tokens (see lib/gemini.ts), so it is not the length of the reply. */
+const MAX_REPLY_TOKENS = 12000;
 
 const SYSTEM_PROMPT = `You are advising the owner of a single ecommerce/D2C brand about one specific competitor signal.
 
@@ -153,12 +154,9 @@ export async function POST(request: Request) {
   const unauthorized = await requireUserOrRespond();
   if (unauthorized) return unauthorized;
 
-  if (!isAnthropicConfigured()) {
+  if (!isGeminiConfigured()) {
     return Response.json(
-      {
-        error:
-          "Chat is not set up yet — ANTHROPIC_API_KEY is missing. Alerts and briefings are unaffected.",
-      },
+      { error: "Chat is not set up yet — GEMINI_API_KEY is missing. The alerts themselves are unaffected." },
       { status: 503 },
     );
   }
@@ -306,13 +304,17 @@ export async function POST(request: Request) {
 
   let assistantText = "";
   let persisted = false;
+  // Stops the upstream request when the reader goes away, so closing the panel
+  // stops spending tokens on a reply nobody will see.
+  const upstream = new AbortController();
+  let cancelled = false;
 
   /**
    * Save whatever was generated, exactly once.
    *
    * Called on completion, on error, and on client disconnect. A reply that was
    * cut short is marked as such: without the flag, a dropped connection is
-   * indistinguishable in the transcript from Claude trailing off mid-sentence,
+   * indistinguishable in the transcript from the model trailing off mid-sentence,
    * and the record stops being trustworthy.
    */
   async function persist(truncated: boolean) {
@@ -332,65 +334,60 @@ export async function POST(request: Request) {
       controller.enqueue(encodeFrame({ type: "conversation", id: conversation.id }));
 
       try {
-        const claude = anthropic().messages.stream({
-          model: CHAT_MODEL,
-          max_tokens: MAX_REPLY_TOKENS,
-          // `summarized` rather than the default. Opus 5 thinks before answering,
-          // and with thinking omitted the operator watches an empty panel for
-          // several seconds with no indication anything is happening. Streaming
-          // the summary turns a dead pause into visible progress.
-          thinking: { type: "adaptive", display: "summarized" },
-          // Medium, not high: this is an interactive turn where latency is part
-          // of the answer's quality. The deep reasoning happens in "Go deeper",
-          // which is allowed to take its time.
-          output_config: { effort: "medium" },
-          system: [
-            // Stable prefix — cached. Everything volatile is in the second block
-            // and in the messages, both after the breakpoint.
-            { type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },
-            { type: "text", text: `${brandContext}${evidence}` },
-          ],
-          messages: turns,
-        });
+        let truncated = false;
 
-        for await (const event of claude) {
-          if (event.type !== "content_block_delta") continue;
-
-          if (event.delta.type === "text_delta") {
-            assistantText += event.delta.text;
-            controller.enqueue(encodeFrame({ type: "text", text: event.delta.text }));
-          } else if (event.delta.type === "thinking_delta") {
-            controller.enqueue(encodeFrame({ type: "thinking", text: event.delta.thinking }));
+        for await (const event of geminiStream(turns, {
+          tier: "reasoning",
+          // The stable instructions first, then everything that changes per turn.
+          system: `${SYSTEM_PROMPT}\n\n${brandContext}${evidence}`,
+          // Medium, not high: this is an interactive turn where latency is part of
+          // the answer's quality. The deep reasoning happens in "Go deeper", which
+          // is allowed to take its time.
+          thinking: "medium",
+          maxOutputTokens: MAX_REPLY_TOKENS,
+          signal: upstream.signal,
+        })) {
+          if (event.type === "text") {
+            assistantText += event.text;
+            controller.enqueue(encodeFrame({ type: "text", text: event.text }));
+          } else if (event.type === "thinking") {
+            // A summary of the reasoning, so a long think reads as progress
+            // rather than a dead panel.
+            controller.enqueue(encodeFrame({ type: "thinking", text: event.text }));
+          } else {
+            truncated = event.truncated;
           }
         }
 
-        const final = await claude.finalMessage();
-
-        if (final.stop_reason === "refusal") {
+        if (!assistantText.trim()) {
           controller.enqueue(
-            encodeFrame({
-              type: "error",
-              message: "Claude declined to answer that one.",
-            }),
+            encodeFrame({ type: "error", message: "The model gave no answer to that one. Try rephrasing it." }),
           );
         }
 
-        const truncated = final.stop_reason === "max_tokens";
         await persist(truncated);
         controller.enqueue(encodeFrame({ type: "done", truncated }));
       } catch (error) {
         // Keep the partial reply — half an answer plus an honest error beats
         // losing both.
         await persist(true);
+        // The reader is gone; there is nobody to tell.
+        if (cancelled) return;
         const detail = error instanceof Error ? error.message : "unknown error";
         controller.enqueue(encodeFrame({ type: "error", message: detail }));
       } finally {
-        controller.close();
+        try {
+          controller.close();
+        } catch {
+          // Already closed by the reader cancelling.
+        }
       }
     },
 
     /** The operator navigated away or closed the panel mid-reply. */
     async cancel() {
+      cancelled = true;
+      upstream.abort();
       await persist(true);
     },
   });

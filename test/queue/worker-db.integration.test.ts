@@ -185,4 +185,52 @@ describe.skipIf(!WORKER_URL || !ADMIN_URL)("worker database access", () => {
       }
     });
   });
+
+  describe("digests", () => {
+    const lock = async () =>
+      (await row<{ id: string }>("insert into public.digests (status) values ('generating') returning id")).id;
+
+    it("writes a ready briefing with the model's usage, under the renamed column", async () => {
+      const id = await lock();
+
+      await db.writeDigestReady({
+        digestId: id,
+        headline: "Ridge cut prices 28%.",
+        priorityAction: { action: "Hold", why_now: "Margin", competitor: "Ridge", related_alert_ids: ["1"] },
+        patterns: [],
+        quietCompetitors: ["Ekster"],
+        alertIds: [1, 2],
+        periodStart: new Date("2026-10-15T00:00:00Z"),
+        periodEnd: new Date("2026-10-16T00:00:00Z"),
+        modelUsage: { input_tokens: 1200, output_tokens: 258, thought_tokens: 1093, cached_tokens: 0 },
+      });
+
+      const digest = await row<{ status: string; headline: string; model_usage: unknown; alert_count: number }>(
+        "select status, headline, model_usage, alert_count from public.digests where id = $1",
+        [id],
+      );
+      expect(digest).toMatchObject({ status: "ready", headline: "Ridge cut prices 28%.", alert_count: 2 });
+      expect(digest.model_usage).toEqual({ input_tokens: 1200, output_tokens: 258, thought_tokens: 1093, cached_tokens: 0 });
+    });
+
+    it("records a failure, and the old column name is really gone", async () => {
+      const id = await lock();
+      await db.writeDigestFailure(id, "GEMINI_API_KEY is not set");
+
+      expect(await row("select status, error from public.digests where id = $1", [id])).toEqual({
+        status: "failed",
+        error: "GEMINI_API_KEY is not set",
+      });
+      await expect(admin.query("select claude_usage from public.digests")).rejects.toThrow(/does not exist/);
+    });
+
+    it("says so loudly when there is no generating row to fill in", async () => {
+      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      await db.writeDigestFailure("00000000-0000-0000-0000-000000000000", "x");
+
+      expect(spy).toHaveBeenCalledWith(expect.stringContaining("write_digest_failure_matched_no_row"));
+      spy.mockRestore();
+    });
+  });
 });

@@ -1,5 +1,5 @@
 /**
- * The system prompt and schema WF-03 sent to Claude Opus, copied verbatim from
+ * The system prompt and schema WF-03 sent its model, copied verbatim from
  * docs/n8n-claude-calls.md § 2 — that doc states the deployed workflow matches
  * this section closely (unlike WF-02, which diverged from its own spec).
  *
@@ -10,9 +10,23 @@
  * field nobody reads is exactly how the discarded `confidence` field started.
  */
 
-export const DIGEST_MODEL = "claude-opus-5";
-export const DIGEST_MAX_TOKENS = 16000;
-export const DIGEST_EFFORT = "high";
+import type { DigestPattern, PriorityAction } from "@/lib/types/database";
+
+/** What DIGEST_SCHEMA describes, for the code that receives it. */
+export interface DigestOutput {
+  headline: string;
+  priority_action: PriorityAction;
+  patterns: DigestPattern[];
+  quiet_competitors: string[];
+  period_start: string;
+  period_end: string;
+}
+
+/**
+ * Includes thinking tokens (see lib/gemini.ts): high thinking over a day of alerts
+ * can spend a large part of this before writing the answer, so it is generous.
+ */
+export const DIGEST_MAX_TOKENS = 32000;
 
 export const DIGEST_SYSTEM_PROMPT = `You write a single morning intelligence briefing for one ecommerce/D2C brand. You
 receive every unread competitor alert from the last 24 hours and you return one

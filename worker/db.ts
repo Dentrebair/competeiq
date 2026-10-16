@@ -6,7 +6,7 @@ import { databaseConnection } from "@/lib/queue/connection";
 import type { AlertRow, BaselineEntry, BaselineRow } from "@/lib/pipeline/signal-evaluation";
 import type { BaselineHistoryRow } from "@/lib/pipeline/baseline-history";
 import type { DigestAlertInput, BrandProfileInput } from "@/lib/pipeline/digest-request";
-import type { ClaudeUsage, DigestPattern, PriorityAction } from "@/lib/types/database";
+import type { DigestPattern, ModelUsage, PriorityAction } from "@/lib/types/database";
 
 /**
  * The worker's own connection to Postgres, as the scoped `pipeline_worker`
@@ -114,7 +114,7 @@ export type ScrapeRunStatus = "running" | "processing" | "succeeded" | "failed";
  * the two synthetic values for a failure Apify never confirmed —
  * UNREACHABLE, HUNG) — see supabase/18 and lib/types/database.ts. Left
  * unset for a failure that happened after Apify itself succeeded (empty
- * dataset, Claude errors): that fault is ours, not Apify's.
+ * dataset, model errors): that fault is ours, not Apify's.
  */
 export async function updateScrapeRunStatus(
   runId: string,
@@ -145,6 +145,17 @@ export async function updateScrapeRunStatus(
       runId,
       status,
     });
+  }
+}
+
+/**
+ * An UPDATE that matches no row reports success to Postgres, whether the row is
+ * gone or row-level security is silently filtering it. Say so rather than let a
+ * briefing sit "generating" with nothing in the logs.
+ */
+function warnIfNoRowMatched(rowCount: number | null, operation: string, id: string): void {
+  if (rowCount === 0) {
+    logError(`${operation}_matched_no_row`, new Error(`No digests row was updated for ${id}`), { id });
   }
 }
 
@@ -427,13 +438,13 @@ export interface WriteDigestReadyParams {
   alertIds: number[];
   periodStart: Date;
   periodEnd: Date;
-  claudeUsage: ClaudeUsage;
+  modelUsage: ModelUsage;
 }
 
 /** `where status = 'generating'` matches WF-03's own PATCH — updates the lock row, never inserts a new one. */
 export async function writeDigestReady(params: WriteDigestReadyParams): Promise<void> {
   const db = getPipelineDb();
-  await db.query(
+  const result = await db.query(
     `update public.digests set
        status = 'ready',
        headline = $2,
@@ -444,7 +455,7 @@ export async function writeDigestReady(params: WriteDigestReadyParams): Promise<
        alert_count = $7,
        period_start = $8,
        period_end = $9,
-       claude_usage = $10,
+       model_usage = $10,
        generated_at = now()
      where id = $1 and status = 'generating'`,
     [
@@ -457,9 +468,10 @@ export async function writeDigestReady(params: WriteDigestReadyParams): Promise<
       params.alertIds.length,
       params.periodStart.toISOString(),
       params.periodEnd.toISOString(),
-      JSON.stringify(params.claudeUsage),
+      JSON.stringify(params.modelUsage),
     ],
   );
+  warnIfNoRowMatched(result.rowCount, "write_digest_ready", params.digestId);
 }
 
 /**
@@ -468,8 +480,9 @@ export async function writeDigestReady(params: WriteDigestReadyParams): Promise<
  */
 export async function writeDigestFailure(digestId: string, message: string): Promise<void> {
   const db = getPipelineDb();
-  await db.query(
+  const result = await db.query(
     `update public.digests set status = 'failed', error = $2 where id = $1 and status = 'generating'`,
     [digestId, message],
   );
+  warnIfNoRowMatched(result.rowCount, "write_digest_failure", digestId);
 }

@@ -248,7 +248,7 @@ export function ReportsView({ initialDigests }: { initialDigests: Digest[] }) {
         <PanelHeading
           eyebrow="Create report"
           title="Generate a competitive brief"
-          description={`Claude reads the alerts in the period and writes one decision brief. Briefings older than ${DIGEST_STALE_AFTER_HOURS} hours regenerate automatically when you open the dashboard.`}
+          description={`AI reads the alerts in the period and writes one decision brief. Briefings older than ${DIGEST_STALE_AFTER_HOURS} hours regenerate automatically when you open the dashboard.`}
         />
 
         {/*

@@ -4,13 +4,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { JobData } from "@/lib/queue/jobs";
 
 /**
- * generate_digest against a mocked Claude client and database — no network,
- * no Postgres, no real Anthropic call.
+ * generate_digest against a mocked model and database — no network, no
+ * Postgres, no real model call.
  */
 
-const mockParse = vi.hoisted(() => vi.fn());
-vi.mock("@anthropic-ai/sdk", () => ({
-  default: vi.fn().mockImplementation(() => ({ messages: { parse: mockParse } })),
+const model = vi.hoisted(() => ({ run: vi.fn(), configured: { current: true } }));
+vi.mock("@/lib/gemini", () => ({
+  geminiJsonWithUsage: model.run,
+  isGeminiConfigured: () => model.configured.current,
 }));
 
 const db = vi.hoisted(() => ({
@@ -55,21 +56,22 @@ const PARSED_OUTPUT = {
   period_end: "2026-09-10T00:00:00.000Z",
 };
 
-function claudeSucceeds(usage: Partial<{ input_tokens: number; output_tokens: number }> = {}) {
-  mockParse.mockResolvedValue({
-    parsed_output: PARSED_OUTPUT,
+function modelSucceeds(usage: Partial<{ input_tokens: number; output_tokens: number; thought_tokens: number }> = {}) {
+  model.run.mockResolvedValue({
+    data: PARSED_OUTPUT,
+    model: "gemini-4-argon",
     usage: {
       input_tokens: usage.input_tokens ?? 1000,
       output_tokens: usage.output_tokens ?? 200,
-      cache_read_input_tokens: 0,
-      cache_creation_input_tokens: 0,
+      thought_tokens: usage.thought_tokens ?? 0,
+      cached_tokens: 0,
     },
   });
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
-  process.env.ANTHROPIC_API_KEY = "test-key";
+  model.configured.current = true;
   db.getDigestLock.mockResolvedValue({ id: "digest-1" });
   db.getUnreadAlertsForDigest.mockResolvedValue([ALERT]);
   db.getActiveCompetitorNames.mockResolvedValue(["Acme Co", "Other Co"]);
@@ -81,7 +83,7 @@ beforeEach(() => {
 
 describe("generateDigest", () => {
   it("writes the digest ready with the parsed output and real alert ids", async () => {
-    claudeSucceeds({ input_tokens: 5000, output_tokens: 800 });
+    modelSucceeds({ input_tokens: 5000, output_tokens: 800, thought_tokens: 3000 });
 
     await generateDigest(jobFor("digest-1"));
 
@@ -94,16 +96,12 @@ describe("generateDigest", () => {
     expect(call.quietCompetitors).toEqual(["Other Co"]);
     // Real bigint id from the DB row, not the string citation in priority_action.
     expect(call.alertIds).toEqual([42]);
-    expect(call.claudeUsage).toEqual({
-      input_tokens: 5000,
-      output_tokens: 800,
-      cache_read_input_tokens: 0,
-      cache_creation_input_tokens: 0,
-    });
+    // Thinking is billed separately from the answer, so it is recorded, not folded in.
+    expect(call.modelUsage).toEqual({ input_tokens: 5000, output_tokens: 800, thought_tokens: 3000, cached_tokens: 0 });
   });
 
   it("uses the previous ready digest's period_end as this one's period_start", async () => {
-    claudeSucceeds();
+    modelSucceeds();
     db.getLastReadyDigestPeriodEnd.mockResolvedValue(new Date("2026-09-08T12:00:00.000Z"));
 
     await generateDigest(jobFor("digest-1"));
@@ -113,7 +111,7 @@ describe("generateDigest", () => {
   });
 
   it("falls back to the earliest unread alert when there is no previous digest", async () => {
-    claudeSucceeds();
+    modelSucceeds();
     db.getUnreadAlertsForDigest.mockResolvedValue([
       { ...ALERT, id: 1, created_at: "2026-09-05T00:00:00.000Z" },
       { ...ALERT, id: 2, created_at: "2026-09-07T00:00:00.000Z" },
@@ -127,7 +125,7 @@ describe("generateDigest", () => {
   });
 
   it("falls back to 24 hours back when there is neither a previous digest nor any alerts", async () => {
-    claudeSucceeds();
+    modelSucceeds();
     db.getUnreadAlertsForDigest.mockResolvedValue([]);
 
     await generateDigest(jobFor("digest-1"));
@@ -138,23 +136,44 @@ describe("generateDigest", () => {
     expect(call.alertIds).toEqual([]);
   });
 
-  it("writes a terminal failure, without throwing, when Claude fails on every retry", async () => {
-    mockParse.mockRejectedValue(new Error("Opus is down"));
+  it("writes a terminal failure, without throwing, when the model fails on every retry", async () => {
+    model.run.mockRejectedValue(new Error("the model is down"));
 
     await expect(generateDigest(jobFor("digest-1"))).resolves.toBeUndefined();
 
-    expect(mockParse).toHaveBeenCalledTimes(2); // matches WF-03: Max Tries 2
+    expect(model.run).toHaveBeenCalledTimes(2); // matches WF-03: Max Tries 2
     expect(db.writeDigestReady).not.toHaveBeenCalled();
-    expect(db.writeDigestFailure).toHaveBeenCalledWith("digest-1", expect.stringContaining("Opus is down"));
+    expect(db.writeDigestFailure).toHaveBeenCalledWith("digest-1", expect.stringContaining("the model is down"));
   }, 10_000);
 
-  it("writes a terminal failure when Claude returns no parsed output", async () => {
-    mockParse.mockResolvedValue({ parsed_output: null, usage: { input_tokens: 1, output_tokens: 1 } });
+  it("writes a terminal failure when the model returns no output", async () => {
+    model.run.mockResolvedValue({ data: null, model: "m", usage: {} });
 
     await generateDigest(jobFor("digest-1"));
 
     expect(db.writeDigestReady).not.toHaveBeenCalled();
-    expect(db.writeDigestFailure).toHaveBeenCalledWith("digest-1", expect.stringContaining("no parsed output"));
+    expect(db.writeDigestFailure).toHaveBeenCalledWith("digest-1", expect.stringContaining("no output"));
+  });
+
+  it("uses the reasoning model at high thinking, with the briefing prompt and schema", async () => {
+    modelSucceeds();
+
+    await generateDigest(jobFor("digest-1"));
+
+    const [content, schema, options] = model.run.mock.calls[0];
+    expect(content).toContain("Acme Co");
+    expect(schema).toMatchObject({ required: expect.arrayContaining(["headline", "priority_action"]) });
+    expect(options).toMatchObject({ tier: "reasoning", thinking: "high" });
+    expect(options.system).toContain("morning intelligence briefing");
+  });
+
+  it("says plainly that the key is missing, instead of failing three ways", async () => {
+    model.configured.current = false;
+
+    await generateDigest(jobFor("digest-1"));
+
+    expect(model.run).not.toHaveBeenCalled();
+    expect(db.writeDigestFailure).toHaveBeenCalledWith("digest-1", expect.stringContaining("GEMINI_API_KEY"));
   });
 
   it("throws (for pg-boss to retry) rather than writing a failure when the lock is gone", async () => {
@@ -163,6 +182,6 @@ describe("generateDigest", () => {
     await expect(generateDigest(jobFor("digest-1"))).rejects.toThrow(/not.*'generating'/);
 
     expect(db.writeDigestFailure).not.toHaveBeenCalled();
-    expect(mockParse).not.toHaveBeenCalled();
+    expect(model.run).not.toHaveBeenCalled();
   });
 });

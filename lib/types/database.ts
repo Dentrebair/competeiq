@@ -83,7 +83,7 @@ export function normalizeConfidence(raw: string | null | undefined): Confidence 
  *
  * This module is reachable from lib/supabase/client.ts, which is a Client
  * Component. Importing the vocabulary through a server-only module (like
- * lib/anthropic.ts) would pull `server-only` into the browser bundle and fail
+ * an app-only module like lib/supabase/server.ts) would pull `server-only` into the browser bundle and fail
  * the build.
  */
 export type { SignalType } from "@/lib/signals";
@@ -124,10 +124,18 @@ export type DigestPattern = {
   evidence_alert_ids: string[];
 }
 
-/** Token accounting written by the worker from the Claude response. */
-export type ClaudeUsage = {
+/**
+ * Token accounting for one model call. Gemini reports thinking separately from the
+ * answer, and both are billed, so both are kept.
+ *
+ * The two `cache_*` fields exist only on rows written before the move from Claude,
+ * so those still type-check.
+ */
+export type ModelUsage = {
   input_tokens?: number;
   output_tokens?: number;
+  thought_tokens?: number;
+  cached_tokens?: number;
   cache_read_input_tokens?: number;
   cache_creation_input_tokens?: number;
 }
@@ -218,7 +226,7 @@ export type Alert = {
   delta_pct: number | null;
 
   /**
-   * false when the Claude call failed or was skipped. Such an alert is
+   * false when the model call failed or was skipped. Such an alert is
    * unclassified, not low-priority — the UI must not present it as graded.
    */
   ai_available: boolean;
@@ -228,7 +236,7 @@ export type Alert = {
   /**
    * Two or three sentences on what this change does to the operator's position.
    * Null on every alert written before WF-02 gained the field, and on any alert
-   * where the Claude call failed — so treat absence as "not available", never as
+   * where the model call failed — so treat absence as "not available", never as
    * "no impact".
    */
   impact: string | null;
@@ -261,7 +269,7 @@ export type Digest = {
   alert_count: number | null;
   period_start: string | null;
   period_end: string | null;
-  claude_usage: ClaudeUsage | null;
+  model_usage: ModelUsage | null;
   error: string | null;
   requested_at: string;
   generated_at: string | null;
@@ -298,7 +306,7 @@ export type SignalConfig = {
  *
  * Ownership inverts here. In everything above, the worker produces and the app
  * reads; these five are produced by the APP, because chat and on-demand analysis are
- * its own Claude calls. The Insert/Update shapes below mirror the column grants
+ * its own model calls. The Insert/Update shapes below mirror the column grants
  * in 05 exactly — anything absent from them is absent from the grant too, and
  * writing it fails at the database rather than in review.
  * =========================================================================== */
@@ -320,7 +328,7 @@ export type CatalogueSource = "confirmed" | "page_data" | "inferred" | "describe
  * The operator's own business. Exactly one row, enforced by a unique constraint
  * on `singleton` rather than by convention.
  *
- * Every field here exists to stop Claude reasoning about the operator's position
+ * Every field here exists to stop the model reasoning about the operator's position
  * from competitor data alone. generate_digest reads it as context (process_apify_run
  * never has — WF-02's real deployed prompt never gained that block either, see
  * docs/n8n-claude-calls.md), and so do the app's chat and analysis calls.
@@ -422,7 +430,7 @@ export type AlertAnalysis = {
   alternatives: AlertAlternative[];
   deeper_impact: string | null;
   model: string | null;
-  usage: ClaudeUsage | null;
+  usage: ModelUsage | null;
   created_at: string;
 }
 
@@ -451,7 +459,7 @@ export type Message = {
   content: string;
   /**
    * True when the reply was cut short. Without this a dropped stream is
-   * indistinguishable from Claude trailing off mid-thought, and the transcript
+   * indistinguishable from the model trailing off mid-thought, and the transcript
    * stops being trustworthy as a record.
    */
   truncated: boolean;

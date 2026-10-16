@@ -1,7 +1,7 @@
 /**
  * Building the digest's user message — ported from WF-03's "Build Digest
  * Request" Code node (docs/n8n-claude-calls.md § 2). Pure function, no I/O,
- * so it can be unit tested without a database or Claude.
+ * so it can be unit tested without a database or a model.
  */
 
 export interface DigestAlertInput {

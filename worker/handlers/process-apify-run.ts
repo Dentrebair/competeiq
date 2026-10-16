@@ -1,5 +1,4 @@
 import type { Job } from "pg-boss";
-import Anthropic from "@anthropic-ai/sdk";
 
 import type { JobData } from "@/lib/queue/jobs";
 import {
@@ -14,6 +13,8 @@ import type { ApifyProduct, Interpretation, DetectedChange } from "@/lib/pipelin
 import type { SignalType } from "@/lib/signals";
 import { baselineHistoryRows } from "@/lib/pipeline/baseline-history";
 import { requireEnv } from "@/lib/env";
+import { geminiJson, isGeminiConfigured } from "@/lib/gemini";
+import { INTERPRETATION_OUTPUT_SCHEMA } from "@/lib/pipeline/interpretation-prompt";
 import { log, logError } from "../log";
 import {
   getCompetitorForRun,
@@ -30,7 +31,7 @@ const APIFY_API_URL = "https://api.apify.com/v2";
  *
  * 1. Fetch the run and dataset from Apify API
  * 2. Evaluate signals: detect changes (price, catalog, promo)
- * 3. Call Claude Haiku for interpretation (with retries)
+ * 3. Have the model interpret each change (with retries)
  * 4. Persist in one transaction: alerts + baseline updates
  * 5. Deliver via Realtime to the browser
  */
@@ -60,7 +61,7 @@ async function processRun(job: Job<JobData["process_apify_run"]>): Promise<void>
 
   // Set once Apify's run is fetched, so a failure caught below can record
   // what Apify actually said (FAILED/TIMED_OUT/ABORTED) — distinct from a
-  // failure that happens after Apify succeeded (empty dataset, Claude
+  // failure that happens after Apify succeeded (empty dataset, model
   // errors), where this stays "SUCCEEDED" and the fault is ours.
   let apifyStatus: string | undefined;
 
@@ -106,7 +107,7 @@ async function processRun(job: Job<JobData["process_apify_run"]>): Promise<void>
     });
 
     const interpretations = await Promise.all(
-      changes.map((change) => callClaudeWithRetry(change)),
+      changes.map((change) => interpretWithRetry(change)),
     );
     const alerts = changes.map((change, i) => alertRow(change, interpretations[i], runId));
 
@@ -165,36 +166,43 @@ async function fetchApifyDataset(datasetId: string): Promise<ApifyProduct[]> {
   return items;
 }
 
-let anthropicClient: Anthropic | null = null;
+let warnedUnconfigured = false;
 
-function getAnthropicClient(): Anthropic {
-  anthropicClient ??= new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
-  return anthropicClient;
-}
-
-async function callClaudeWithRetry(
+/**
+ * The words for one change, or null when the model could not provide them — in
+ * which case the alert is still written, marked unclassified, rather than lost.
+ */
+async function interpretWithRetry(
   change: Parameters<typeof interpretationRequest>[0],
   maxRetries: number = 3,
 ): Promise<Interpretation | null> {
-  const client = getAnthropicClient();
-  const request = interpretationRequest(change);
+  // No key is not a transient failure. Retrying with backoff would only delay
+  // every alert by three seconds to arrive at the same answer.
+  if (!isGeminiConfigured()) {
+    if (!warnedUnconfigured) {
+      warnedUnconfigured = true;
+      logError("interpretation_not_configured", new Error("GEMINI_API_KEY is not set"), {
+        effect: "alerts are saved unclassified",
+      });
+    }
+    return null;
+  }
+
+  const { system, messages } = interpretationRequest(change);
 
   for (let attempt = 0; attempt < maxRetries; attempt++) {
     try {
-      const response = await client.messages.create({
-        ...request,
-        messages: request.messages,
+      // Low thinking: this is a two-sentence read of a figure that is already
+      // known, run on every change, and the budget includes thinking tokens.
+      const reply = await geminiJson<unknown>(messages[0].content, INTERPRETATION_OUTPUT_SCHEMA, {
+        system,
+        thinking: "low",
+        maxOutputTokens: 4000,
       });
-
-      const text = response.content
-        .filter((block) => block.type === "text")
-        .map((block) => (block.type === "text" ? block.text : ""))
-        .join("");
-
-      return parseInterpretation(text);
+      return parseInterpretation(JSON.stringify(reply));
     } catch (error) {
       if (attempt === maxRetries - 1) {
-        logError("claude_call_exhausted", error, {
+        logError("interpretation_call_exhausted", error, {
           change: change.product_title,
           competitor: change.competitor_name,
         });

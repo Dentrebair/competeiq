@@ -128,10 +128,28 @@ grant select, insert         on public.baseline_history    to pipeline_worker;
 
 -- The digest job fills in the row the app locked. Same columns WF-03 wrote.
 grant select on public.digests to pipeline_worker;
-grant update (
-  status, headline, priority_action, patterns, quiet_competitors, alert_ids,
-  alert_count, period_start, period_end, claude_usage, error, generated_at
-) on public.digests to pipeline_worker;
+-- The token-usage column is `claude_usage` until 23-digests-model-usage.sql renames
+-- it to `model_usage`, so the grant names whichever exists. That keeps this file
+-- re-runnable on either side of that rename.
+do $$
+declare
+  usage_column text;
+begin
+  select column_name into usage_column
+    from information_schema.columns
+   where table_schema = 'public' and table_name = 'digests'
+     and column_name in ('model_usage', 'claude_usage')
+   order by column_name desc
+   limit 1;
+
+  execute format(
+    'grant update (
+       status, headline, priority_action, patterns, quiet_competitors, alert_ids,
+       alert_count, period_start, period_end, %I, error, generated_at
+     ) on public.digests to pipeline_worker',
+    usage_column
+  );
+end $$;
 
 grant select              on public.pipeline_state to pipeline_worker;
 grant update (heartbeat_at) on public.pipeline_state to pipeline_worker;

@@ -6,7 +6,7 @@ import type { Digest } from "@/lib/types/database";
  * WF-03 ignores `last_digest_at` and `force_refresh` entirely: if the webhook
  * fires, it generates. That decision lives here instead, because the app is the
  * only side that knows whether an operator is actually looking at the page, and
- * because WF-03 is the Opus 5 call — the expensive one. See CLAUDE.md § Decisions.
+ * because the briefing is the reasoning-model call — the expensive one. See CLAUDE.md § Decisions.
  *
  * Type-only import, so this module stays free of runtime imports and can be
  * reached from both the browser panel and the server action.

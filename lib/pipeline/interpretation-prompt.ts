@@ -1,5 +1,5 @@
 /**
- * The system prompt WF-02 sent to Claude Haiku, copied verbatim from the last
+ * The system prompt WF-02 sent its model, copied verbatim from the last
  * deployed workflow (test/reference/wf-02-code-nodes.json, Build Claude Prompt).
  *
  * The parity test fails if this drifts from the reference. Changing the prompt
@@ -21,3 +21,20 @@ Specific enough to start today. Name the lever and the target: which SKU to repr
 
 Respond ONLY with valid JSON in this exact format:
 {"severity":"high|medium|low","summary":"2 sentences here","impact":"2-3 sentences here","recommended_action":"1 sentence here"}`;
+
+/**
+ * The shape the reply must take, enforced by the model API rather than hoped for
+ * from the prompt. Mirrors the format the prompt itself asks for. `severity` is
+ * part of it only because the prompt requests it; it is never used (ADR-0006).
+ */
+export const INTERPRETATION_OUTPUT_SCHEMA = {
+  type: "object",
+  properties: {
+    severity: { type: "string", enum: ["high", "medium", "low"] },
+    summary: { type: "string" },
+    impact: { type: "string" },
+    recommended_action: { type: "string" },
+  },
+  required: ["severity", "summary", "impact", "recommended_action"],
+  additionalProperties: false,
+} as const;

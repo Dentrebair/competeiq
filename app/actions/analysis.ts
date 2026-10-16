@@ -1,13 +1,8 @@
 "use server";
 
-import {
-  ANALYSIS_MODEL,
-  anthropic,
-  isAnthropicConfigured,
-  textFromMessage,
-} from "@/lib/anthropic";
 import { brandContextBlock } from "@/lib/brand-profile";
 import { requireUser } from "@/lib/dal";
+import { geminiJsonWithUsage, isGeminiConfigured } from "@/lib/gemini";
 import { signalTypeLabel } from "@/lib/signals";
 import { createClient } from "@/lib/supabase/server";
 import type { Alert, AlertAnalysis, AlertAlternative } from "@/lib/types/database";
@@ -30,7 +25,7 @@ export type AnalysisResult =
   | { ok: false; error: string };
 
 /**
- * The shape Claude must return.
+ * The shape the model must return.
  *
  * `strict`-style: every property required, `additionalProperties: false`. A model
  * that omits `tradeoff` produces an alternative the operator cannot choose
@@ -151,11 +146,10 @@ function alertContext(alert: Alert): string {
 export async function analyzeAlert(alertId: number): Promise<AnalysisResult> {
   await requireUser();
 
-  if (!isAnthropicConfigured()) {
+  if (!isGeminiConfigured()) {
     return {
       ok: false,
-      error:
-        "Deeper analysis is not set up yet — ANTHROPIC_API_KEY is missing. Alerts and briefings are unaffected.",
+      error: "Deeper analysis is not set up yet — GEMINI_API_KEY is missing. The alerts themselves are unaffected.",
     };
   }
 
@@ -173,55 +167,35 @@ export async function analyzeAlert(alertId: number): Promise<AnalysisResult> {
   const alert = alertRow as Alert;
   const brandContext = await brandContextBlock();
 
-  let message;
+  let result;
   try {
-    message = await anthropic().messages.create({
-      model: ANALYSIS_MODEL,
-      max_tokens: 16000,
-      // Adaptive thinking at high effort. This is the hardest reasoning the app
-      // does — weighing a competitor's move against the operator's own catalogue
-      // and margins — and it runs a handful of times a day, so depth is cheap
-      // here in a way it would not be in the signal pipeline.
-      thinking: { type: "adaptive" },
-      output_config: {
-        effort: "high",
-        format: { type: "json_schema", schema: ANALYSIS_SCHEMA },
-      },
-      // Stable prefix, cached. The brand profile and the alert go in the user
-      // message below — both change per request, and volatile content inside a
-      // cached prefix invalidates it on every call while appearing to work.
-      system: [
-        {
-          type: "text",
-          text: SYSTEM_PROMPT,
-          cache_control: { type: "ephemeral" },
-        },
-      ],
-      messages: [
-        {
-          role: "user",
-          content: `${brandContext}${alertContext(alert)}
+    result = await geminiJsonWithUsage<{ deeper_impact: string; alternatives: AlertAlternative[] }>(
+      `${brandContext}${alertContext(alert)}
 
 Give the deeper impact reading and the alternatives.`,
-        },
-      ],
-    });
+      ANALYSIS_SCHEMA,
+      {
+        tier: "reasoning",
+        // The hardest reasoning the app does — weighing a competitor's move against
+        // the operator's own catalogue and margins — and it runs a handful of times
+        // a day, so depth is cheap here in a way it would not be in the pipeline.
+        thinking: "high",
+        // Includes thinking tokens, so this is generous (see lib/gemini.ts).
+        maxOutputTokens: 24000,
+        system: SYSTEM_PROMPT,
+        timeoutMs: 240_000,
+      },
+    );
   } catch (error) {
     const detail = error instanceof Error ? error.message : "unknown error";
     return { ok: false, error: `Analysis call failed: ${detail}` };
   }
 
-  const text = textFromMessage(message);
-  if (!text.ok) return { ok: false, error: text.error };
-
-  let parsed: { deeper_impact: string; alternatives: AlertAlternative[] };
-  try {
-    parsed = JSON.parse(text.text);
-  } catch {
-    // Structured output makes this close to impossible, but a parse failure that
-    // silently writes an empty analysis is worse than an error the operator can
-    // retry from.
-    return { ok: false, error: "Claude's answer did not come back in the expected shape." };
+  const parsed = result.data;
+  // The schema makes this close to impossible, but an analysis with nothing in it
+  // written silently is worse than an error the operator can retry from.
+  if (!parsed || typeof parsed.deeper_impact !== "string" || !Array.isArray(parsed.alternatives)) {
+    return { ok: false, error: "The analysis did not come back in the expected shape. Try again." };
   }
 
   const { data: saved, error: saveError } = await supabase
@@ -231,13 +205,8 @@ Give the deeper impact reading and the alternatives.`,
         alert_id: alertId,
         alternatives: parsed.alternatives,
         deeper_impact: parsed.deeper_impact,
-        model: ANALYSIS_MODEL,
-        usage: {
-          input_tokens: message.usage.input_tokens,
-          output_tokens: message.usage.output_tokens,
-          cache_read_input_tokens: message.usage.cache_read_input_tokens ?? undefined,
-          cache_creation_input_tokens: message.usage.cache_creation_input_tokens ?? undefined,
-        },
+        model: result.model,
+        usage: result.usage,
       },
       { onConflict: "alert_id" },
     )

@@ -10,12 +10,14 @@ Single-client competitor intelligence platform for ecommerce and D2C brands. Mon
   pooler — the orchestration engine. n8n is fully retired; see "n8n retirement" below.
 - Apify (data collection — Shopify scraper today; FB Ads Library, Trustpilot,
   Website Change Monitor are still `coming_soon` in `lib/signals.ts`)
-- Gemini (Google) for competitor discovery only — the web search and the profile
-  reads behind it (`lib/gemini.ts`). Everything below stays on Claude.
-- Claude via the Anthropic API. Automated calls (signal interpretation, digests)
-  run in the worker — see `docs/n8n-claude-calls.md` for the prompts (ported
-  verbatim, still accurate). Operator-facing calls (chat, single-alert analysis)
-  run in the app through `lib/anthropic.ts`.
+- Gemini (Google) for every model call, through one small client, `lib/gemini.ts`
+  (plain `fetch` against the Interactions API). Two tiers: *standard*
+  (`gemini-3.8-flash`: discovery, reading a change into a summary) and *reasoning*
+  (`gemini-4-argon`: alert analysis, chat, the briefing). Automated calls run in the
+  worker; operator-facing ones (chat, analysis, discovery) in the app. The prompts
+  are in `docs/n8n-claude-calls.md` (written when the model was Claude; the text is
+  unchanged and the parity test pins it). The product used to call Claude, so older
+  rows and docs say so.
 - Resend (email delivery) — out of scope for the pipeline migration; not currently used by anything in this repo.
 
 **Node 22.12+ is required** (pg-boss 12). Use `nvm use 22` before any npm/next command.
@@ -50,7 +52,7 @@ repo's own code, not an external orchestrator.
 Worker's own pg-boss cron (per competitor, ADR-0005)
   └─ start_scrape ─> runs the Apify Actor directly
        └─ ACTOR.RUN.SUCCEEDED webhook ─> /api/webhooks/apify ─> enqueue process_apify_run
-            └─ diff vs previous Baseline ─> Claude ─> writes alerts + Baseline to Supabase
+            └─ diff vs previous Baseline ─> model ─> writes alerts + Baseline to Supabase
                                                           │
 browser <──── Supabase Realtime (WebSocket) ──────────────┘
   app ──── enqueue (pg-boss insert, as pipeline_intake) ────> worker   (outbound only)
@@ -74,10 +76,12 @@ the webhook body.
   to `scrape_runs` as a failed row with a `blocked:` id (`lib/scrape-runs.ts`),
   so the card shows why. A bot-protection warning does not block — Apify's
   proxies are a different network from ours.
-- `process_apify_run` — diffs the run against the Baseline, calls Claude Haiku,
-  writes alerts + Baseline in one transaction.
-- `generate_digest` — Claude Opus with thinking on, `effort: high`, structured
-  output via `jsonSchemaOutputFormat()`. Can run for minutes.
+- `process_apify_run` — diffs the run against the Baseline, has the standard model
+  write each change's summary (structured JSON, low thinking), writes alerts +
+  Baseline in one transaction. With no key configured the alerts are still saved,
+  unclassified, rather than retried or lost.
+- `generate_digest` — the reasoning model at high thinking with a JSON schema. Can
+  run for minutes.
 - `sweep_stale_runs` — the backstop for a lost completion webhook. Fixed,
   always-on schedule (once per minute, set up by the worker itself at
   startup — not per-competitor, never enqueued by the app). Finds any
@@ -173,7 +177,7 @@ Things that surprise people:
   survives its competitor being deleted.
 - `alerts.severity` and `signal_type` are **free text**, not enums. Use
   `normalizeSeverity()` from `lib/types/database.ts` before styling on severity.
-- `alerts.ai_available = false` means the Claude call failed — the alert is
+- `alerts.ai_available = false` means the model call failed — the alert is
   *unclassified*, not low priority. Never render it as graded.
 - `competitor_products` is the pricing diff store (per-product `last_price`).
   RLS on, zero policies for the app's roles: the app cannot read it, by design
@@ -197,7 +201,7 @@ Four are live (price, catalog, promotion, inventory); the rest are `coming_soon`
 
 `lib/signals.ts` deliberately has **no `server-only` marker and no imports** — the
 browser feed needs these strings too. Putting them in a server-only module (like
-`lib/anthropic.ts`) would drag `server-only` into the client bundle via
+`lib/supabase/server.ts`) would drag `server-only` into the client bundle via
 `lib/supabase/client.ts` → `lib/types/database.ts`.
 
 ### Who owns which column
@@ -270,8 +274,9 @@ See `.env.local.example`. Only these:
 ```
 NEXT_PUBLIC_SUPABASE_URL
 NEXT_PUBLIC_SUPABASE_ANON_KEY
-ANTHROPIC_API_KEY        # web AND worker both need their own copy — see .env.local.example
-GEMINI_API_KEY           # web service only — competitor discovery (search + profile reading)
+GEMINI_API_KEY           # web AND worker both need their own copy — see .env.local.example
+GEMINI_MODEL             # optional — standard-tier model id
+GEMINI_REASONING_MODEL   # optional — reasoning-tier model id
 APIFY_API_TOKEN          # worker service only
 APP_URL                  # worker service only — the WEB app's public URL, not the worker's
 APIFY_WEBHOOK_SECRET     # both services — worker sets it, web's webhook route checks it
@@ -332,7 +337,7 @@ Shopify store — proof the pipeline distinguishes a real scrape failure from
 **Never verified:** the digest Realtime path specifically — whether a
 `digests` UPDATE reaches a real browser tab. The `alerts` half of Realtime
 delivery is now confirmed live; digest generation has not been triggered
-against a real Claude Opus call outside unit tests yet. See
+against the real model outside unit tests yet. See
 `docs/WF-03-handoff.md` (written for the n8n era but the underlying Realtime
 mechanics are unchanged).
 

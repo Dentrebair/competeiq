@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { checkBrandProfileDraft } from "@/lib/brand-profile-draft";
+import { checkBrandProfileDraft, cleanBrandName } from "@/lib/brand-profile-draft";
 
 const good = {
   url: "https://shop.example",
@@ -51,5 +51,18 @@ describe("checkBrandProfileDraft", () => {
     ["a prose field over the limit", { ...good, audience: "x".repeat(1001) }],
   ])("refuses %s", (_label, input) => {
     expect(checkBrandProfileDraft(input).ok).toBe(false);
+  });
+});
+
+describe("cleanBrandName", () => {
+  it("keeps a real name, trimmed", () => {
+    expect(cleanBrandName("  Acme Coffee Co. ")).toBe("Acme Coffee Co.");
+    expect(cleanBrandName("Unclear Skies Co")).toBe("Unclear Skies Co");
+  });
+
+  it("drops the placeholders a model writes when a business gave no name", () => {
+    for (const placeholder of ["Unclear from the available data", "unknown", "Not provided", "N/A", "None", "No name given", "", "   ", null, undefined, 42]) {
+      expect(cleanBrandName(placeholder), String(placeholder)).toBeNull();
+    }
   });
 });

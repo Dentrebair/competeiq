@@ -17,9 +17,6 @@ import type { SignalType } from "@/lib/signals";
  * Pure functions with no I/O, so the worker and the tests share one copy.
  */
 
-export const INTERPRETATION_MODEL = "claude-haiku-4-5";
-export const INTERPRETATION_MAX_TOKENS = 700;
-
 /** A move smaller than this, in either direction, is not a price change. */
 const PRICE_THRESHOLD_PCT = 5;
 /** 10% off caught routine retail noise. 25% off is a deliberate commercial move. */
@@ -93,7 +90,7 @@ export interface DetectedChange {
   is_baseline?: boolean;
 }
 
-/** The words Claude writes. Signal type and severity are never taken from it (ADR-0006). */
+/** The words the model writes. Signal type and severity are never taken from it (ADR-0006). */
 export interface Interpretation {
   summary: string;
   impact: string | null;
@@ -408,9 +405,9 @@ export function interpretationRequest(change: DetectedChange) {
     inventory_status: `Product "${change.product_title}" is now ${change.in_stock ? "back in stock" : "out of stock"}`,
   }[change.signal_type];
 
+  // The prompt only. Which model reads it, and with what limits, is the caller's
+  // choice (lib/gemini.ts); the parity test pins this text, not those.
   return {
-    model: INTERPRETATION_MODEL,
-    max_tokens: INTERPRETATION_MAX_TOKENS,
     system: INTERPRETATION_SYSTEM_PROMPT,
     messages: [
       {
@@ -422,7 +419,7 @@ export function interpretationRequest(change: DetectedChange) {
 }
 
 /**
- * Claude's reply text, read as leniently as WF-02 read it.
+ * The model's reply text, read as leniently as WF-02 read it.
  *
  * Haiku often wraps its JSON in a ```json fence or a sentence despite being told
  * not to, so unwrap before parsing. An unparseable reply still yields an Alert
@@ -459,7 +456,7 @@ const text = (value: unknown): string =>
   typeof value === "string" ? value : value ? String(value) : "";
 
 /**
- * Severity from the size of the move, never from Claude (ADR-0006).
+ * Severity from the size of the move, never from the model (ADR-0006).
  *
  * Bands differ per signal: Diff Promo already floors at 25% off, so 25% off is
  * the floor of interest, whereas a 25% price move is extreme.
@@ -503,7 +500,7 @@ const toNumber = (value: unknown): number | null =>
   value === undefined || value === "" || value === null ? null : Number(value);
 
 /**
- * The Alert for one change. `interpretation` is null when Claude could not be
+ * The Alert for one change. `interpretation` is null when the model could not be
  * reached after retries: the Alert is still written, marked unavailable, and
  * the UI renders it as Unclassified.
  */

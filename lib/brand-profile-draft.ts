@@ -104,3 +104,27 @@ export function checkBrandProfileDraft(input: unknown): DraftCheck {
     },
   };
 }
+
+/**
+ * A brand name from the model, or null when it is really a placeholder.
+ *
+ * The profile schema reuses one instruction across fields ("say it is unclear
+ * rather than guessing"), and the model sometimes applies it to the name too,
+ * returning "Unclear from the available data" for a business that never gave
+ * one. Stored as it is, that becomes the brand's name on every screen.
+ */
+export function cleanBrandName(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const name = value.trim();
+  if (!name) return null;
+  // The whole string has to be a placeholder phrase, not merely start like one:
+  // "Unclear Skies Co" is a brand, "Unclear from the available data" is not.
+  if (
+    /^(unclear|unknown|not (given|provided|stated|specified|available)|no name( (given|provided))?|n\/a|none|unnamed|untitled)(\s+(from|in|given|provided|stated|specified|available)\b.*)?[.!]?$/i.test(
+      name,
+    )
+  ) {
+    return null;
+  }
+  return name;
+}

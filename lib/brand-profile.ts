@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import type { BrandProfile } from "@/lib/types/database";
 
 /**
- * The operator's own business, as context for every Claude call.
+ * The operator's own business, as context for every model call.
  *
  * Without this, every recommendation in the product is reasoning about the
  * operator's position purely from their competitor's website — which is how you
@@ -45,7 +45,7 @@ function formatPriceBand(profile: BrandProfile): string | null {
 }
 
 /**
- * How certain the catalogue figures are, in words Claude should act on.
+ * How certain the catalogue figures are, in words the model should act on.
  *
  * This matters more than it looks. At `inferred` the product count and price band
  * were read off marketing copy, and a recommendation that leans hard on "your

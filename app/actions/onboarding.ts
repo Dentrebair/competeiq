@@ -17,7 +17,7 @@ import {
   type StoreRead,
 } from "@/lib/store-reader";
 import { isKnownSignalType, isSignalLive, type SignalType } from "@/lib/signals";
-import { checkBrandProfileDraft } from "@/lib/brand-profile-draft";
+import { checkBrandProfileDraft, cleanBrandName } from "@/lib/brand-profile-draft";
 import { MAX_DESCRIPTION_CHARS, MAX_URL_CHARS, classifyStoreInput } from "@/lib/store-input";
 import { createClient } from "@/lib/supabase/server";
 import { FREE_TIER_MAX_COMPETITORS } from "@/lib/tier";
@@ -211,13 +211,17 @@ export async function readStoreDraft(rawUrl: string): Promise<DraftResult> {
       categories: string[];
       audience: string;
       positioning: string;
-    }>(await interpretationInput(read), INTERPRETATION_SCHEMA, INTERPRETATION_SYSTEM);
+    }>(await interpretationInput(read), INTERPRETATION_SCHEMA, {
+      system: INTERPRETATION_SYSTEM,
+      thinking: "low",
+      maxOutputTokens: 4000,
+    });
 
     return {
       ok: true,
       draft: {
         ...base,
-        name: parsed.name || base.name,
+        name: cleanBrandName(parsed.name) ?? base.name,
         categories: parsed.categories?.length ? parsed.categories : base.categories,
         audience: parsed.audience,
         positioning: parsed.positioning,
@@ -290,13 +294,17 @@ export async function readStoreDraftFromDescription(rawDescription: string): Pro
       categories: string[];
       audience: string;
       positioning: string;
-    }>(description, INTERPRETATION_SCHEMA, DESCRIPTION_SYSTEM);
+    }>(description, INTERPRETATION_SCHEMA, {
+      system: DESCRIPTION_SYSTEM,
+      thinking: "low",
+      maxOutputTokens: 4000,
+    });
 
     return {
       ok: true,
       draft: {
         ...base,
-        name: parsed.name || null,
+        name: cleanBrandName(parsed.name),
         categories: parsed.categories ?? [],
         audience: parsed.audience,
         positioning: parsed.positioning,
@@ -477,6 +485,7 @@ async function findCandidates(
     const parsed = await geminiJson<{ candidates?: Candidate[] }>(
       `Extract every competitor named below into structured form. Do not add any that are not mentioned.\n\n${prose}`,
       CANDIDATE_SCHEMA,
+      { thinking: "low", maxOutputTokens: 8000 },
     );
     return { ok: true, candidates: parsed.candidates ?? [] };
   } catch (error) {

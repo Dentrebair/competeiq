@@ -19,7 +19,7 @@
                accented thing on the page and stops meaning anything.
 
    `--sev-unclassified` is a fourth thing again, and violet rather than a step on
-   the ramp: an alert Claude failed to classify is *ungraded*, not low priority,
+   the ramp: an alert the model failed to classify is *ungraded*, not low priority,
    and putting it anywhere on a low→high scale asserts a judgement nothing made.
    --------------------------------------------------------------------------- */
 
