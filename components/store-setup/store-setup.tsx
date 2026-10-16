@@ -10,14 +10,18 @@ import {
   type BrandProfileDraft,
 } from "@/app/actions/onboarding";
 import { Panel, PanelHeading } from "@/components/page-header";
+import { CompetitorPicker } from "@/components/store-setup/competitor-picker";
 import type { BrandProfile, CompetitorSuggestion } from "@/lib/types/database";
 
 export function StoreSetup({
   profile,
   initialSuggestions,
+  openSlots,
 }: {
   profile: BrandProfile | null;
   initialSuggestions?: CompetitorSuggestion[];
+  /** Free-tier competitor slots still open. The picker cannot select more than this. */
+  openSlots: number;
 }) {
   const [mode, setMode] = useState<"url" | "description">(profile?.catalogue_source === "described" ? "description" : "url");
   const [url, setUrl] = useState(profile?.url ?? "");
@@ -25,8 +29,30 @@ export function StoreSetup({
   const [verified, setVerified] = useState(Boolean(profile?.url));
   const [error, setError] = useState<string | null>(null);
   const [competitors, setCompetitors] = useState<CompetitorSuggestion[]>(initialSuggestions ?? []);
+  const [rejected, setRejected] = useState<{ domain: string; reason: string }[]>([]);
+  const [belowThreshold, setBelowThreshold] = useState(0);
+  const [hasSearched, setHasSearched] = useState(false);
+  const [finding, setFinding] = useState(false);
   const [reading, startReading] = useTransition();
   const [saving, startSaving] = useTransition();
+
+  const runDiscovery = async () => {
+    setError(null);
+    setFinding(true);
+    try {
+      const result = await suggestCompetitors();
+      setHasSearched(true);
+      if (result.ok) {
+        setCompetitors(result.suggestions ?? []);
+        setRejected(result.rejected ?? []);
+        setBelowThreshold(result.belowThreshold ?? 0);
+      } else {
+        setError(result.error ?? "Could not find competitors.");
+      }
+    } finally {
+      setFinding(false);
+    }
+  };
 
   const verifyUrl = () =>
     startReading(async () => {
@@ -59,12 +85,7 @@ export function StoreSetup({
             return;
           }
           // Now discover competitors based on the saved profile
-          const suggestions = await suggestCompetitors();
-          if (suggestions.ok) {
-            setCompetitors(suggestions.suggestions ?? []);
-          } else {
-            setError(suggestions.error ?? "Could not find competitors.");
-          }
+          await runDiscovery();
         });
       } else {
         setError(result.error);
@@ -149,13 +170,21 @@ export function StoreSetup({
                 </div>
               </div>
 
-              {!verified && (
+              {!verified ? (
                 <button
                   onClick={verifyUrl}
                   disabled={reading || !url.trim()}
                   className="w-full rounded-lg bg-accent px-4 py-3 text-base font-semibold text-accent-contrast transition-all hover:bg-accent-hover disabled:opacity-60"
                 >
                   {reading ? "Verifying…" : "Verify store"}
+                </button>
+              ) : (
+                <button
+                  onClick={() => void runDiscovery()}
+                  disabled={finding}
+                  className="w-full rounded-lg bg-accent px-4 py-3 text-base font-semibold text-accent-contrast transition-all hover:bg-accent-hover disabled:opacity-60"
+                >
+                  {finding ? "Finding competitors…" : "Find competitors"}
                 </button>
               )}
 
@@ -193,10 +222,10 @@ export function StoreSetup({
 
               <button
                 onClick={discoverCompetitors}
-                disabled={reading || !description.trim()}
+                disabled={reading || finding || !description.trim()}
                 className="w-full rounded-lg bg-accent px-4 py-3 text-base font-semibold text-accent-contrast transition-all hover:bg-accent-hover disabled:opacity-60"
               >
-                {reading ? "Finding competitors…" : "Find competitors"}
+                {reading || finding ? "Finding competitors…" : "Find competitors"}
               </button>
 
               {error && (
@@ -208,48 +237,16 @@ export function StoreSetup({
           )}
         </div>
 
-        {/* Competitors section */}
-        {competitors.length > 0 && (
-          <div className="mt-12">
-            <div className="mb-6">
-              <h2 className="text-2xl font-bold text-ink">
-                Ready to monitor
-              </h2>
-              <p className="mt-2 text-ink-muted">
-                {competitors.length} competitor{competitors.length !== 1 ? 's' : ''} found in your category
-              </p>
-            </div>
-
-            <div className="grid gap-4">
-              {competitors.map((c) => (
-                <a
-                  key={c.url}
-                  href={c.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="group rounded-xl border border-border bg-surface p-5 transition-all hover:border-accent hover:bg-surface-sunken hover:shadow-md"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex-1 min-w-0">
-                      <h3 className="text-lg font-semibold text-ink group-hover:text-accent">
-                        {c.name}
-                      </h3>
-                      <p className="mt-1 text-sm text-ink-muted">{c.url}</p>
-                      {c.rationale && (
-                        <p className="mt-3 text-sm text-ink-faint leading-relaxed">
-                          {c.rationale}
-                        </p>
-                      )}
-                    </div>
-                    <div className="shrink-0 text-2xl text-accent opacity-0 transition-opacity group-hover:opacity-100">
-                      →
-                    </div>
-                  </div>
-                </a>
-              ))}
-            </div>
-          </div>
-        )}
+        <CompetitorPicker
+          suggestions={competitors}
+          rejected={rejected}
+          belowThreshold={belowThreshold}
+          hasSearched={hasSearched}
+          openSlots={openSlots}
+          searching={finding}
+          onSearchAgain={() => void runDiscovery()}
+          onAdded={(ids) => setCompetitors((prev) => prev.filter((c) => !ids.includes(c.id)))}
+        />
       </div>
     </main>
   );

@@ -65,6 +65,13 @@ the webhook body.
 ### Worker jobs (`lib/queue/jobs.ts`, handlers in `worker/handlers/`)
 - `start_scrape` — runs the Shopify scraper Actor for one competitor. Fired by
   that competitor's pg-boss schedule, or by Run Now (`runCompetitorNow()`).
+  Before starting the Actor it runs a cheap pre-check of the store
+  (`lib/store-compat.ts`) and records the verdict in `competitor_compat`.
+  Apify has no preflight of its own, so this is how a password-protected or
+  feedless store is refused *without* spending a run: the refusal is written
+  to `scrape_runs` as a failed row with a `blocked:` id (`lib/scrape-runs.ts`),
+  so the card shows why. A bot-protection warning does not block — Apify's
+  proxies are a different network from ours.
 - `process_apify_run` — diffs the run against the Baseline, calls Claude Haiku,
   writes alerts + Baseline in one transaction.
 - `generate_digest` — Claude Opus with thinking on, `effort: high`, structured
@@ -138,6 +145,8 @@ Run in order; every file is additive and idempotent.
 | `09-worker-reads-brand-profile.sql` | Grants `pipeline_worker` select on `brand_profile` (needed by `generate_digest`) |
 | `10-cutover-remove-apify.sql` | Drops `apify_task_id`, `apify_schedule_id`, and the delete-order trigger — destructive, gated on confirming the Apify console shows no live schedules/tasks first |
 | `11-run-progress-and-delete.sql` | Fixes `alerts`/`competitor_products` FKs to `competitors` so a hard delete works; adds `status`/`error`/`updated_at` to `scrape_runs` plus Realtime, so the UI can show "Run Now" progress live |
+| `15`–`21` | Realtime for `signal_configs`, `scrape_runs.requested_signals`, run observability columns, `apify_status`, the `pipeline_worker` UPDATE policy on `scrape_runs` (19), and per-signal change tracking (`last_change_at`, `last_checked_at`, `change_count_30d`) |
+| `22-competitor-match-and-compat.sql` | Match score/breakdown/compat on `competitor_suggestions` (plus a `filtered` status), and the worker-owned `competitor_compat` table |
 
 > **The original Supabase project was deleted** (found 2026-09-14). A new project
 > is built by running 00 → 11 in order.

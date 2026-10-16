@@ -19,6 +19,7 @@ import { SignalIcon, SignalTag } from "@/components/ui/chips";
 import { createClient } from "@/lib/supabase/client";
 import { SIGNAL_TYPES, SIGNAL_TYPE_LABELS, isSignalLive, type SignalType } from "@/lib/signals";
 import { fastestEnabledFrequency } from "@/lib/scheduling";
+import { isBlockedRun } from "@/lib/scrape-runs";
 import { FREE_TIER_CADENCE_HOURS, FREE_TIER_RUN_NOW_COOLDOWN_HOURS } from "@/lib/tier";
 import type { Alert, Competitor, CompetitorSuggestion, ScrapeRun, SignalConfig } from "@/lib/types/database";
 
@@ -207,7 +208,8 @@ function runStageLabel(run: ScrapeRun): string {
     case "succeeded":
       return "Finished";
     case "failed":
-      return failureLabel(run.apify_status);
+      // Refused by the pre-check: nothing was started, which is different from a run that failed.
+      return isBlockedRun(run.run_id) ? "Not started" : failureLabel(run.apify_status);
   }
 }
 
@@ -777,7 +779,8 @@ function CompetitorCard({
   // one Run Now per cooldown window, measured from the last row in
   // scrape_runs however it started. Surfaced here so the button says so
   // before the click, rather than erroring after it.
-  const cooldownApplies = pipelineLive && competitor.active && lastRunAt !== null && !scrapeActive;
+  const cooldownApplies =
+    pipelineLive && competitor.active && lastRunAt !== null && !scrapeActive && !isBlockedRun(run?.run_id);
   const cooldownEndsAt =
     cooldownApplies && lastRunAt !== null
       ? lastRunAt + FREE_TIER_RUN_NOW_COOLDOWN_HOURS * 3_600_000

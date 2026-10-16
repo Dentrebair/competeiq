@@ -1,0 +1,453 @@
+"use client";
+
+import Link from "next/link";
+import { useId, useMemo, useState, useTransition } from "react";
+
+import { addSuggestedCompetitors, type AddSuggestedResult } from "@/app/actions/onboarding";
+import { capabilitiesFor } from "@/lib/competitor-capabilities";
+import { MIN_MATCH_PCT } from "@/lib/competitor-match";
+import { formatPrice } from "@/lib/format";
+import { SIGNAL_TYPE_LABELS, type SignalType } from "@/lib/signals";
+import type { CompetitorSuggestion } from "@/lib/types/database";
+
+/**
+ * Pick which discovered competitors to monitor, and which signals for each.
+ *
+ * Ranked by match, highest first. Below the threshold a store is not shown at
+ * all, but the count is, so a short list reads as "set aside" rather than "the
+ * search found nothing". Selection is limited to the free slots left, and says
+ * so before the operator hits the limit, not after.
+ *
+ * What each store can be monitored for comes from its own feed (see
+ * lib/competitor-capabilities.ts), so a signal is offered only when the store
+ * can deliver it — never ticked by default on faith.
+ */
+
+export interface PickerProps {
+  suggestions: CompetitorSuggestion[];
+  rejected: { domain: string; reason: string }[];
+  belowThreshold: number;
+  /** Whether a search has run in this session. Distinguishes "nothing yet" from "nothing matched". */
+  hasSearched: boolean;
+  /** Free-tier slots still open. The selection cannot exceed this. */
+  openSlots: number;
+  searching: boolean;
+  onSearchAgain: () => void;
+  /** Called with the ids that were added, so the parent can drop them from the list. */
+  onAdded: (ids: string[]) => void;
+}
+
+function matchTone(score: number | null): string {
+  if (score === null) return "bg-surface-sunken text-ink-muted";
+  if (score >= 70) return "bg-sev-low-wash text-sev-low";
+  if (score >= 55) return "bg-sev-medium-wash text-sev-medium";
+  return "bg-surface-sunken text-ink-muted";
+}
+
+function evidenceBits(suggestion: CompetitorSuggestion): string[] {
+  const evidence = suggestion.evidence ?? {};
+  return [
+    typeof evidence.product_count === "number" ? `${evidence.product_count} products` : null,
+    typeof evidence.price_min === "number" && typeof evidence.price_max === "number"
+      ? `${formatPrice(evidence.price_min, evidence.currency ?? null)}–${formatPrice(
+          evidence.price_max,
+          evidence.currency ?? null,
+        )}`
+      : null,
+  ].filter((bit): bit is string => Boolean(bit));
+}
+
+function defaultSignals(suggestion: CompetitorSuggestion): Set<SignalType> {
+  return new Set(
+    capabilitiesFor(suggestion.compat?.evidence)
+      .filter((c) => c.available)
+      .map((c) => c.signal),
+  );
+}
+
+function MatchBadge({ score }: { score: number | null }) {
+  return (
+    <span
+      className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2.5 py-1 text-sm font-semibold tabular-nums ${matchTone(score)}`}
+    >
+      {score === null ? "Not scored" : `${score}% match`}
+    </span>
+  );
+}
+
+function WhyMatch({ suggestion }: { suggestion: CompetitorSuggestion }) {
+  const parts = suggestion.match_breakdown ?? [];
+  if (parts.length === 0) {
+    return (
+      <p className="mt-2 text-sm text-ink-faint">
+        This suggestion was made before matching existed, so it has no score.
+      </p>
+    );
+  }
+  return (
+    <ul className="mt-3 space-y-2 rounded-lg bg-surface-sunken p-3">
+      {parts.map((part) => (
+        <li key={part.key} className="text-sm">
+          <div className="flex items-center justify-between gap-3">
+            <span className="font-medium text-ink">{part.label}</span>
+            <span className="tabular-nums text-ink-muted">{Math.round(part.score * 100)}%</span>
+          </div>
+          <div aria-hidden className="mt-1 h-1.5 overflow-hidden rounded-full bg-border">
+            <div className="h-full rounded-full bg-accent" style={{ width: `${Math.round(part.score * 100)}%` }} />
+          </div>
+          <p className="mt-1 text-ink-faint">{part.note}</p>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function CompetitorPicker({
+  suggestions,
+  rejected,
+  belowThreshold,
+  hasSearched,
+  openSlots,
+  searching,
+  onSearchAgain,
+  onAdded,
+}: PickerProps) {
+  const groupId = useId();
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [signals, setSignals] = useState<Record<string, Set<SignalType>>>({});
+  const [whyOpen, setWhyOpen] = useState<string | null>(null);
+  const [adding, startAdding] = useTransition();
+  const [topError, setTopError] = useState<string | null>(null);
+  const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
+  const [added, setAdded] = useState<{ name: string; warning?: string }[]>([]);
+
+  const byId = useMemo(() => new Map(suggestions.map((s) => [s.id, s])), [suggestions]);
+  const atLimit = selected.size >= openSlots;
+  const chosen = suggestions.filter((s) => selected.has(s.id));
+
+  const signalsFor = (suggestion: CompetitorSuggestion) => signals[suggestion.id] ?? defaultSignals(suggestion);
+
+  const missingSignals = chosen.filter((s) => signalsFor(s).size === 0);
+  const canAdd = chosen.length > 0 && missingSignals.length === 0 && !adding;
+
+  const toggle = (suggestion: CompetitorSuggestion) => {
+    setTopError(null);
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(suggestion.id)) next.delete(suggestion.id);
+      else if (next.size < openSlots) next.add(suggestion.id);
+      return next;
+    });
+  };
+
+  const toggleSignal = (suggestion: CompetitorSuggestion, signal: SignalType) => {
+    setSignals((prev) => {
+      const current = new Set(prev[suggestion.id] ?? defaultSignals(suggestion));
+      if (current.has(signal)) current.delete(signal);
+      else current.add(signal);
+      return { ...prev, [suggestion.id]: current };
+    });
+  };
+
+  const submit = () =>
+    startAdding(async () => {
+      setTopError(null);
+      setRowErrors({});
+
+      const result = await addSuggestedCompetitors(
+        chosen.map((s) => ({ id: s.id, signals: [...signalsFor(s)] })),
+      );
+
+      if (result.error && result.results.length === 0) {
+        setTopError(result.error);
+        return;
+      }
+
+      const succeeded: AddSuggestedResult[] = result.results.filter((r) => r.ok);
+      const failed = result.results.filter((r) => !r.ok);
+
+      setAdded((prev) => [
+        ...prev,
+        ...succeeded.map((r) => ({ name: byId.get(r.id)?.name ?? "Competitor", warning: r.warning })),
+      ]);
+      setRowErrors(Object.fromEntries(failed.map((r) => [r.id, r.error ?? "Could not add this competitor."])));
+      setSelected(new Set(failed.map((r) => r.id)));
+
+      if (succeeded.length) onAdded(succeeded.map((r) => r.id));
+    });
+
+  if (searching) {
+    return (
+      <p role="status" className="mt-12 text-base text-ink-muted">
+        Finding competitors and checking each store. This can take up to a minute.
+      </p>
+    );
+  }
+
+  if (suggestions.length === 0 && !hasSearched && added.length === 0) return null;
+
+  return (
+    <section className="mt-12" aria-labelledby={`${groupId}-title`}>
+      <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 id={`${groupId}-title`} className="text-2xl font-bold text-ink">
+            {suggestions.length > 0
+              ? `${suggestions.length} ${suggestions.length === 1 ? "competitor matches" : "competitors match"} your business`
+              : added.length > 0
+                ? "Competitors added"
+                : "No competitors to show"}
+          </h2>
+          {suggestions.length > 0 ? (
+            <p className="mt-1 text-ink-muted">Highest match first. Only stores matching at least {MIN_MATCH_PCT}% are shown.</p>
+          ) : null}
+        </div>
+        {suggestions.length > 0 && openSlots > 0 ? (
+          <span className="whitespace-nowrap rounded-full bg-surface-sunken px-3 py-1 text-sm font-medium tabular-nums text-ink-muted" role="status">
+            {selected.size} of {openSlots} selected
+          </span>
+        ) : null}
+      </div>
+
+      {added.length > 0 ? (
+        <div role="status" className="mb-5 rounded-xl border border-sev-low bg-sev-low-wash px-4 py-3 text-base text-sev-low">
+          <p className="font-medium">
+            Added {added.map((a) => a.name).join(", ")}.
+          </p>
+          <p className="mt-1 text-sm">
+            Monitoring begins at its next scheduled check, or run it now from{" "}
+            <Link href="/competitors" className="font-medium underline underline-offset-2">
+              Competitors
+            </Link>
+            .
+          </p>
+          {added.some((a) => a.warning) ? (
+            <p className="mt-1 text-sm text-sev-medium">{added.find((a) => a.warning)?.warning}</p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {openSlots === 0 ? (
+        <p role="status" className="mb-5 rounded-xl border border-border bg-surface-sunken px-4 py-3 text-base text-ink-muted">
+          You have reached the free-tier limit of competitors. Remove one on the{" "}
+          <Link href="/competitors" className="font-medium text-accent underline underline-offset-2">
+            Competitors
+          </Link>{" "}
+          page to add another.
+        </p>
+      ) : null}
+
+      {topError ? (
+        <p role="alert" className="mb-5 rounded-xl border border-sev-critical bg-sev-critical-wash px-4 py-3 text-base text-sev-critical">
+          {topError}
+        </p>
+      ) : null}
+
+      {suggestions.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-border-strong bg-surface p-6">
+          <p className="text-base text-ink">
+            {added.length > 0
+              ? "Every competitor you chose has been added. Search again to find more."
+              : hasSearched
+                ? "No store matched well enough, or could be monitored."
+                : "There are no open suggestions."}
+          </p>
+          <p className="mt-1 text-ink-muted">
+            Only Shopify stores with a public catalogue can be monitored right now. You can search again, or add a
+            competitor you already know by its URL.
+          </p>
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={onSearchAgain}
+              className="rounded-lg bg-accent px-4 py-2.5 text-base font-semibold text-accent-contrast transition-colors hover:bg-accent-hover"
+            >
+              Search again
+            </button>
+            <Link href="/competitors" className="text-base font-medium text-accent underline-offset-4 hover:underline">
+              Add a competitor by URL
+            </Link>
+          </div>
+        </div>
+      ) : (
+        <ul className="grid gap-3">
+          {suggestions.map((suggestion) => {
+            const isSelected = selected.has(suggestion.id);
+            const disabled = !isSelected && (atLimit || openSlots === 0);
+            const bits = evidenceBits(suggestion);
+            const warning = suggestion.compat?.status === "warning" ? suggestion.compat.reasons?.[0] : null;
+            const open = whyOpen === suggestion.id;
+            const inputId = `${groupId}-${suggestion.id}`;
+
+            return (
+              <li
+                key={suggestion.id}
+                className={`rounded-xl border bg-surface p-4 transition-colors ${
+                  isSelected ? "border-accent bg-accent-wash/40" : "border-border"
+                } ${disabled ? "opacity-60" : ""}`}
+              >
+                <div className="flex items-start gap-3">
+                  <input
+                    id={inputId}
+                    type="checkbox"
+                    checked={isSelected}
+                    disabled={disabled}
+                    onChange={() => toggle(suggestion)}
+                    className="mt-1 size-5 shrink-0 accent-accent"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-start justify-between gap-3">
+                      <label htmlFor={inputId} className="min-w-0 cursor-pointer">
+                        <span className="block truncate text-lg font-semibold text-ink">{suggestion.name}</span>
+                        <span className="block truncate text-sm text-ink-faint">{suggestion.domain}</span>
+                      </label>
+                      <MatchBadge score={suggestion.match_score} />
+                    </div>
+
+                    {bits.length ? <p className="mt-2 text-sm text-ink-muted">{bits.join(" · ")}</p> : null}
+                    {suggestion.rationale ? (
+                      <p className="mt-2 text-base leading-relaxed text-ink-muted">{suggestion.rationale}</p>
+                    ) : null}
+
+                    {warning ? (
+                      <p className="mt-2 text-sm text-sev-medium">
+                        <span className="font-medium">Heads up:</span> {warning}
+                      </p>
+                    ) : null}
+
+                    <div className="mt-2 flex flex-wrap items-center gap-4">
+                      <button
+                        type="button"
+                        aria-expanded={open}
+                        onClick={() => setWhyOpen(open ? null : suggestion.id)}
+                        className="text-sm font-medium text-accent underline-offset-4 hover:underline"
+                      >
+                        {open ? "Hide why" : suggestion.match_score === null ? "About this score" : `Why ${suggestion.match_score}%?`}
+                      </button>
+                      <a
+                        href={suggestion.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-sm text-ink-muted underline-offset-4 hover:text-ink hover:underline"
+                      >
+                        Visit store
+                      </a>
+                    </div>
+
+                    {open ? <WhyMatch suggestion={suggestion} /> : null}
+
+                    {rowErrors[suggestion.id] ? (
+                      <p role="alert" className="mt-2 text-base text-sev-critical">
+                        {rowErrors[suggestion.id]}
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {chosen.length > 0 ? (
+        <div className="mt-6 rounded-xl border border-border bg-surface p-5">
+          <h3 className="text-lg font-semibold text-ink">What should we monitor?</h3>
+          <p className="mt-1 text-sm text-ink-muted">
+            Only signals each store can actually deliver are offered. Ticked ones are scheduled; you can change them later.
+          </p>
+
+          <div className="mt-4 grid gap-5">
+            {chosen.map((suggestion) => {
+              const capabilities = capabilitiesFor(suggestion.compat?.evidence);
+              const picked = signalsFor(suggestion);
+              return (
+                <fieldset key={suggestion.id} className="min-w-0">
+                  <legend className="text-base font-semibold text-ink">{suggestion.name}</legend>
+                  <div className="mt-2 grid gap-2">
+                    {capabilities.map((capability) => {
+                      const id = `${groupId}-${suggestion.id}-${capability.signal}`;
+                      return (
+                        <label
+                          key={capability.signal}
+                          htmlFor={id}
+                          className={`flex items-start gap-3 rounded-lg border border-border px-3 py-2.5 ${
+                            capability.available ? "cursor-pointer hover:bg-surface-sunken" : "opacity-60"
+                          }`}
+                        >
+                          <input
+                            id={id}
+                            type="checkbox"
+                            className="mt-0.5 size-4 shrink-0 accent-accent"
+                            disabled={!capability.available}
+                            checked={capability.available && picked.has(capability.signal)}
+                            onChange={() => toggleSignal(suggestion, capability.signal)}
+                          />
+                          <span className="min-w-0">
+                            <span className="block text-base font-medium text-ink">
+                              {SIGNAL_TYPE_LABELS[capability.signal]}
+                            </span>
+                            <span className="block text-sm text-ink-faint">{capability.note}</span>
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                  {picked.size === 0 ? (
+                    <p role="alert" className="mt-2 text-sm text-sev-critical">
+                      Choose at least one signal for {suggestion.name}.
+                    </p>
+                  ) : null}
+                </fieldset>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            onClick={submit}
+            disabled={!canAdd}
+            className="mt-5 w-full rounded-lg bg-accent px-4 py-3 text-base font-semibold text-accent-contrast transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {adding
+              ? "Adding…"
+              : `Add ${chosen.length} ${chosen.length === 1 ? "competitor" : "competitors"}`}
+          </button>
+        </div>
+      ) : null}
+
+      {belowThreshold > 0 || rejected.length > 0 ? (
+        <div className="mt-6 space-y-3 text-sm text-ink-faint">
+          {belowThreshold > 0 ? (
+            <p>
+              {belowThreshold} more {belowThreshold === 1 ? "store was" : "stores were"} below a {MIN_MATCH_PCT}% match and
+              {belowThreshold === 1 ? " isn't" : " aren't"} shown.
+            </p>
+          ) : null}
+          {rejected.length > 0 ? (
+            <details>
+              <summary className="cursor-pointer font-medium text-ink-muted">
+                Why were {rejected.length} other {rejected.length === 1 ? "store" : "stores"} left out?
+              </summary>
+              <ul className="mt-2 space-y-1">
+                {rejected.map((r) => (
+                  <li key={r.domain}>
+                    <span className="font-medium text-ink-muted">{r.domain}</span>: {r.reason}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
+        </div>
+      ) : null}
+
+      {suggestions.length > 0 ? (
+        <button
+          type="button"
+          onClick={onSearchAgain}
+          className="mt-6 text-sm font-medium text-ink-muted underline-offset-4 hover:text-ink hover:underline"
+        >
+          Search for more competitors
+        </button>
+      ) : null}
+    </section>
+  );
+}
