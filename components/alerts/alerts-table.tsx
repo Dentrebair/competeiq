@@ -5,14 +5,15 @@ import { useCallback, useEffect, useMemo, useState, useTransition } from "react"
 import { markAlertRead, markAlertUnread } from "@/app/actions/alerts";
 import { analyzeAlert } from "@/app/actions/analysis";
 import { DecisionOptions } from "@/components/decision-options";
-import { TimeAgo } from "@/components/time-ago";
 import { LiveDot, SeverityChip, SignalTag, severityRail } from "@/components/ui/chips";
 import { EvidenceBody, InsightBlock, WhyItMatters } from "@/components/ui/insight-blocks";
 import { alertTitle, severityReason } from "@/lib/alert-title";
+import { PriceSparkline } from "@/components/ui/price-sparkline";
+import { pricePosition, priceSeries, type PricePosition } from "@/lib/price-insight";
 import { getSignalStatus } from "@/lib/signal-status";
 import { signalTypeLabel } from "@/lib/signals";
 import { createClient } from "@/lib/supabase/client";
-import { normalizeSeverity, type Alert, type AlertAnalysis, type SignalConfig } from "@/lib/types/database";
+import { normalizeSeverity, type Alert, type AlertAnalysis, type BrandProfile, type SignalConfig } from "@/lib/types/database";
 
 /**
  * The triage queue.
@@ -59,11 +60,15 @@ function isHighImpact(alert: Alert): boolean {
 function ExpandedRow({
   alert,
   analysis,
+  position,
+  series,
   onAnalysed,
   onToggleRead,
 }: {
   alert: Alert;
   analysis: AlertAnalysis | null;
+  position: PricePosition | null;
+  series: number[] | null;
   onAnalysed: (analysis: AlertAnalysis) => void;
   onToggleRead: () => void;
 }) {
@@ -89,6 +94,23 @@ function ExpandedRow({
 
         <InsightBlock label="Evidence" className="rounded-xl border border-border bg-surface p-4">
           <EvidenceBody alert={alert} />
+          {series ? (
+            <div className="mt-3 flex items-center gap-3 border-t border-border pt-3">
+              <PriceSparkline values={series} currency={alert.currency} />
+              <p className="text-sm text-ink-muted">
+                {series.length - 1} price changes on this product
+              </p>
+            </div>
+          ) : null}
+          {position ? (
+            <p
+              className={`mt-3 border-t border-border pt-3 text-sm ${
+                position.tone === "below" ? "font-medium text-ink" : "text-ink-muted"
+              }`}
+            >
+              {position.text}
+            </p>
+          ) : null}
         </InsightBlock>
       </div>
 
@@ -146,12 +168,15 @@ export function AlertsTable({
   initialAlerts,
   initialAnalyses,
   initialConfigs,
+  brandProfile,
   initialCompetitor,
   initialSignalType,
 }: {
   initialAlerts: Alert[];
   initialAnalyses: AlertAnalysis[];
   initialConfigs: SignalConfig[];
+  /** The operator's own price range, for "where does this sit against mine". Null until Store setup is done. */
+  brandProfile: Pick<BrandProfile, "price_min" | "price_max" | "currency"> | null;
   /** Deep-linked from a signal chip on the Competitors page — see app/(app)/alerts/page.tsx. */
   initialCompetitor?: string;
   initialSignalType?: string;
@@ -498,10 +523,10 @@ export function AlertsTable({
                     );
 
                     const colorClass = {
-                      red: "text-sev-high font-medium",
-                      yellow: "text-yellow-600 font-medium",
-                      green: "text-sev-low",
-                      gray: "text-ink-faint",
+                      fresh: "text-accent font-medium",
+                      watch: "text-sev-medium font-medium",
+                      stable: "text-sev-low",
+                      quiet: "text-ink-faint",
                     }[color];
 
                     return (
@@ -530,6 +555,8 @@ export function AlertsTable({
                   <ExpandedRow
                     alert={alert}
                     analysis={analyses.get(alert.id) ?? null}
+                    position={pricePosition(alert, brandProfile)}
+                    series={priceSeries(alerts, alert)}
                     onAnalysed={(analysis) =>
                       setAnalyses((prev) => new Map(prev).set(analysis.alert_id, analysis))
                     }

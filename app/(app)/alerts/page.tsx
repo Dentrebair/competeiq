@@ -105,7 +105,7 @@ export default async function AlertsPage(props: PageProps<"/alerts">) {
   const initialSignalType =
     typeof searchParams.signal === "string" ? searchParams.signal : undefined;
 
-  const [alertsResult, configsResult, competitorsResult] = await Promise.all([
+  const [alertsResult, configsResult, competitorsResult, profileResult] = await Promise.all([
     supabase
       .from("alerts")
       .select("*")
@@ -113,6 +113,7 @@ export default async function AlertsPage(props: PageProps<"/alerts">) {
       .limit(PAGE_SIZE),
     supabase.from("signal_configs").select("*"),
     supabase.from("competitors").select("*").eq("active", true),
+    supabase.from("brand_profile").select("price_min, price_max, currency").maybeSingle(),
   ]);
 
   const alerts = (alertsResult.data ?? []) as Alert[];
@@ -154,6 +155,7 @@ export default async function AlertsPage(props: PageProps<"/alerts">) {
             initialAlerts={alerts}
             initialAnalyses={(analysisRows ?? []) as AlertAnalysis[]}
             initialConfigs={(configsResult.data ?? []) as SignalConfig[]}
+            brandProfile={profileResult.data ?? null}
             initialCompetitor={initialCompetitor}
             initialSignalType={initialSignalType}
           />

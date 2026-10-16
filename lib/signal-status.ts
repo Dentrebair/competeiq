@@ -3,7 +3,16 @@
  * Detects: fresh changes, repeated changes, stability, noise.
  */
 
-export type SignalStatusColor = "red" | "yellow" | "green" | "gray";
+/**
+ * Deliberately not red/amber/green severity colours: red already means
+ * "critical" in this product, and a status chip that is also red makes a
+ * routine "Just changed" read as an emergency beside a severity chip.
+ *   fresh  - new or just changed (accent)
+ *   watch  - changed again, or noisy (amber)
+ *   stable - quiet for a long time (green)
+ *   quiet  - old, no history worth highlighting (muted)
+ */
+export type SignalStatusColor = "fresh" | "watch" | "stable" | "quiet";
 
 export interface SignalStatus {
   message: string;
@@ -36,13 +45,13 @@ export function getSignalStatus(
       // Fresh detection: < 24h
       const msg =
         minutesAgo < 60 ? `New signal ${minutesAgo}m ago` : `New signal ${hoursAgo}h ago`;
-      return { message: msg, color: "red" };
+      return { message: msg, color: "fresh" };
     } else if (daysAgo < 7) {
       // Older signal, no history tracked
-      return { message: `Signal since ${daysAgo}d ago`, color: "gray" };
+      return { message: `Signal since ${daysAgo}d ago`, color: "quiet" };
     } else {
       // Very old, no history
-      return { message: `Signal since ${weeksAgo}w ago`, color: "gray" };
+      return { message: `Signal since ${weeksAgo}w ago`, color: "quiet" };
     }
   }
 
@@ -59,7 +68,7 @@ export function getSignalStatus(
   if (change_count_30d >= NOISE_THRESHOLD) {
     return {
       message: `Noise: ${change_count_30d} changes this month`,
-      color: "red",
+      color: "watch",
     };
   }
 
@@ -74,21 +83,21 @@ export function getSignalStatus(
         : daysSince === 1
           ? "Changed again yesterday"
           : `Changed again ${daysSince}d ago`;
-    return { message: msg, color: "yellow" };
+    return { message: msg, color: "watch" };
   }
 
   // Normal patterns: just changed or stable
   if (minutesSince < 5) {
-    return { message: "Just changed", color: "red" };
+    return { message: "Just changed", color: "fresh" };
   } else if (minutesSince < 60) {
-    return { message: `Changed ${minutesSince}m ago`, color: "red" };
+    return { message: `Changed ${minutesSince}m ago`, color: "fresh" };
   } else if (hoursSince < 4) {
-    return { message: `Changed ${hoursSince}h ago`, color: "red" };
+    return { message: `Changed ${hoursSince}h ago`, color: "fresh" };
   } else if (hoursSince < 24) {
-    return { message: `Changed ${hoursSince}h ago`, color: "gray" };
+    return { message: `Changed ${hoursSince}h ago`, color: "quiet" };
   } else if (daysSince < 7) {
-    return { message: `Changed ${daysSince}d ago`, color: "gray" };
+    return { message: `Changed ${daysSince}d ago`, color: "quiet" };
   } else {
-    return { message: `Stable for ${weeksSince}w`, color: "green" };
+    return { message: `Stable for ${weeksSince}w`, color: "stable" };
   }
 }
