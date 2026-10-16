@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import type { DiscoveryState } from "@/components/discovery/use-discovery";
+import { ProgressRing } from "@/components/ui/progress-ring";
 
 /**
  * What the operator sees while competitors are being found (one to three minutes):
@@ -14,10 +15,6 @@ import type { DiscoveryState } from "@/components/discovery/use-discovery";
  * turning while a long stage is in flight so it never looks stalled.
  */
 
-const RING = 56;
-const STROKE = 6;
-const RADIUS = (RING - STROKE) / 2;
-const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 const VISIBLE_LINES = 6;
 
 export function formatElapsed(totalSeconds: number): string {
@@ -33,45 +30,6 @@ function useElapsedSeconds(startedAt: number | null): number {
     return () => clearInterval(id);
   }, [startedAt]);
   return startedAt === null ? 0 : Math.max(0, Math.floor((now - startedAt) / 1000));
-}
-
-function Ring({ percent }: { percent: number }) {
-  const clamped = Math.min(100, Math.max(0, Math.round(percent)));
-  return (
-    <div className="relative size-14 shrink-0" role="img" aria-label={`${clamped}% complete`}>
-      <svg viewBox={`0 0 ${RING} ${RING}`} className="size-14 -rotate-90">
-        <circle cx={RING / 2} cy={RING / 2} r={RADIUS} fill="none" strokeWidth={STROKE} className="stroke-border" />
-        <circle
-          cx={RING / 2}
-          cy={RING / 2}
-          r={RADIUS}
-          fill="none"
-          strokeWidth={STROKE}
-          strokeLinecap="round"
-          className="stroke-accent transition-[stroke-dashoffset] duration-700 ease-out"
-          strokeDasharray={CIRCUMFERENCE}
-          strokeDashoffset={CIRCUMFERENCE * (1 - clamped / 100)}
-        />
-      </svg>
-      <svg
-        viewBox={`0 0 ${RING} ${RING}`}
-        aria-hidden
-        className="absolute inset-0 size-14 motion-safe:animate-spin motion-reduce:hidden [animation-duration:2.4s]"
-      >
-        <circle
-          cx={RING / 2}
-          cy={RING / 2}
-          r={RADIUS}
-          fill="none"
-          strokeWidth={2}
-          strokeLinecap="round"
-          className="stroke-accent/40"
-          strokeDasharray={`${CIRCUMFERENCE * 0.12} ${CIRCUMFERENCE}`}
-        />
-      </svg>
-      <span className="absolute inset-0 grid place-items-center text-sm font-semibold tabular-nums text-ink">{clamped}%</span>
-    </div>
-  );
 }
 
 function Mark({ tone }: { tone: "info" | "ok" | "skip" }) {
@@ -109,7 +67,7 @@ export function DiscoveryProgress({
   return (
     <div role="status" aria-live="polite" className={`rounded-xl border border-border bg-surface p-4 ${className}`}>
       <div className="flex items-start gap-4">
-        <Ring percent={state.percent} />
+        <ProgressRing percent={state.percent} spinning />
 
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3">

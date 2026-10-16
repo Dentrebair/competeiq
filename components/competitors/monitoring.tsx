@@ -16,6 +16,7 @@ import { useDiscovery } from "@/components/discovery/use-discovery";
 import { Panel, PanelHeading } from "@/components/page-header";
 import { CompetitorPicker } from "@/components/store-setup/competitor-picker";
 import { TimeAgo } from "@/components/time-ago";
+import { ProgressRing } from "@/components/ui/progress-ring";
 import { SignalIcon, SignalTag } from "@/components/ui/chips";
 import { createClient } from "@/lib/supabase/client";
 import { SIGNAL_TYPES, SIGNAL_TYPE_LABELS, isMonitored, isSignalLive, type SignalType } from "@/lib/signals";
@@ -377,30 +378,21 @@ function RunProgress({ run }: { run: ScrapeRun | null }) {
   const color = runStageColor(run.status);
 
   return (
-    <div className="flex flex-col gap-1">
-      <div
-        className="flex items-center gap-2"
-        role="progressbar"
-        aria-valuenow={percent}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-label={`${stage}, ${percent}%`}
-      >
-        <div className="h-1.5 w-full max-w-32 overflow-hidden rounded-full bg-surface-sunken">
-          <div
-            className={`h-full rounded-full transition-all duration-700 ease-out ${color.bar} ${
-              active ? "animate-pulse" : ""
-            }`}
-            style={{ width: `${percent}%` }}
-          />
-        </div>
-        <span className={`tabular shrink-0 text-sm font-medium ${color.text}`}>{percent}%</span>
-      </div>
-      <span className={`text-sm font-medium ${color.text}`} title={run.error ?? undefined}>
+    <div className="flex items-center gap-3">
+      {failed ? (
+        <span
+          role="img"
+          aria-label="Failed"
+          className="grid size-9 shrink-0 place-items-center rounded-full bg-sev-critical-wash text-base font-bold text-sev-critical"
+        >
+          !
+        </span>
+      ) : (
+        <ProgressRing percent={percent} size={36} spinning={active} label={`${stage}, ${percent}%`} />
+      )}
+      <span className={`min-w-0 text-sm font-medium ${color.text}`} title={run.error ?? undefined}>
         {stage}
-        {failed && run.error ? (
-          <span className="ml-1 font-normal">— {run.error}</span>
-        ) : null}
+        {failed && run.error ? <span className="ml-1 font-normal">— {run.error}</span> : null}
         {!active ? (
           <>
             {" · "}
