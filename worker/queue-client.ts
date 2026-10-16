@@ -3,6 +3,7 @@ import { PgBoss, type SendOptions } from "pg-boss";
 import { requireEnv } from "@/lib/env";
 import { databaseConnection } from "@/lib/queue/connection";
 import type { JobData, JobName } from "@/lib/queue/jobs";
+import { logError } from "./log";
 
 /**
  * The worker's own way to enqueue a job from inside a handler — e.g. the
@@ -28,10 +29,7 @@ function queue(): Promise<PgBoss> {
       supervise: false,
       schedule: false,
     });
-    boss.on("error", (error) => {
-       
-      console.error(JSON.stringify({ event: "queue_error", message: error.message }));
-    });
+    boss.on("error", (error) => logError("queue_error", error));
     return boss.start();
   })().catch((error: unknown) => {
     client = null;
