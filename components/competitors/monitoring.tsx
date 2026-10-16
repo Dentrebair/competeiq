@@ -19,7 +19,7 @@ import { SignalIcon, SignalTag } from "@/components/ui/chips";
 import { createClient } from "@/lib/supabase/client";
 import { SIGNAL_TYPES, SIGNAL_TYPE_LABELS, isSignalLive, type SignalType } from "@/lib/signals";
 import { fastestEnabledFrequency } from "@/lib/scheduling";
-import { FREE_TIER_CADENCE_HOURS } from "@/lib/tier";
+import { FREE_TIER_CADENCE_HOURS, FREE_TIER_RUN_NOW_COOLDOWN_HOURS } from "@/lib/tier";
 import type { Alert, Competitor, CompetitorSuggestion, ScrapeRun, SignalConfig } from "@/lib/types/database";
 
 /**
@@ -773,8 +773,19 @@ function CompetitorCard({
     competitor.active && cadenceHours !== null && lastRunAt !== null
       ? lastRunAt + cadenceHours * 3_600_000
       : null;
-  const now = useNow(nextRunAt !== null && !scrapeActive);
+  // Mirrors the server's own check in runCompetitorNow(): once live, at most
+  // one Run Now per cooldown window, measured from the last row in
+  // scrape_runs however it started. Surfaced here so the button says so
+  // before the click, rather than erroring after it.
+  const cooldownApplies = pipelineLive && competitor.active && lastRunAt !== null && !scrapeActive;
+  const cooldownEndsAt =
+    cooldownApplies && lastRunAt !== null
+      ? lastRunAt + FREE_TIER_RUN_NOW_COOLDOWN_HOURS * 3_600_000
+      : null;
+  const now = useNow((nextRunAt !== null || cooldownApplies) && !scrapeActive);
   const remainingMs = nextRunAt !== null ? nextRunAt - now : null;
+  const cooldownRemainingMs = cooldownEndsAt !== null ? cooldownEndsAt - now : null;
+  const coolingDown = cooldownRemainingMs !== null && cooldownRemainingMs > 0;
   const togglePending = togglingId === competitor.id;
 
   return (
@@ -806,7 +817,11 @@ function CompetitorCard({
           <button
             type="button"
             disabled={
-              scrapeActive ? togglePending : !competitor.active ? togglePending : runPending
+              scrapeActive
+                ? togglePending
+                : !competitor.active
+                  ? togglePending
+                  : runPending || coolingDown
             }
             onClick={(event) => {
               event.stopPropagation();
@@ -823,7 +838,9 @@ function CompetitorCard({
                 ? "A run is in progress — pause to stop future scheduled runs"
                 : !competitor.active
                   ? "Paused — click to resume monitoring"
-                  : "Run now"
+                  : coolingDown
+                    ? `Run now is available again in ${formatCountdown(cooldownRemainingMs ?? 0)}`
+                    : "Run now"
             }
             className={`grid size-9 place-items-center rounded-full border transition-all hover:scale-105 disabled:opacity-40 ${
               scrapeActive
@@ -844,7 +861,13 @@ function CompetitorCard({
               <RunIcon />
             )}
             <span className="sr-only">
-              {scrapeActive ? "Pause monitoring" : !competitor.active ? "Resume monitoring" : "Run now"}
+              {scrapeActive
+                ? "Pause monitoring"
+                : !competitor.active
+                  ? "Resume monitoring"
+                  : coolingDown
+                    ? "Run now is unavailable during the cooldown"
+                    : "Run now"}
             </span>
           </button>
 
@@ -879,6 +902,15 @@ function CompetitorCard({
               <span className="tabular font-medium text-ink-muted">{formatCountdown(remainingMs)}</span>
             </>
           )}
+        </p>
+      ) : null}
+
+      {coolingDown ? (
+        <p className="mt-1 text-sm text-ink-faint">
+          Run now again in{" "}
+          <span className="tabular font-medium text-ink-muted">
+            {formatCountdown(cooldownRemainingMs ?? 0)}
+          </span>
         </p>
       ) : null}
 

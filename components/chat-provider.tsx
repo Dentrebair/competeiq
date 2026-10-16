@@ -58,7 +58,16 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   return (
     <ChatContext.Provider value={value}>
-      {children}
+      {/*
+        The panel is fixed to the right edge, 420px wide, on desktop. Reserving
+        that width here makes the page narrow beside it instead of sitting
+        underneath — otherwise it covers whatever the operator opened it to
+        discuss, the decision options included. Below md the panel is a full
+        overlay and this does nothing.
+      */}
+      <div className={`transition-[padding] duration-200 ${target ? "md:pr-[420px]" : ""}`}>
+        {children}
+      </div>
       {target ? <ChatPanel target={target} onClose={() => setTarget(null)} /> : null}
     </ChatContext.Provider>
   );
