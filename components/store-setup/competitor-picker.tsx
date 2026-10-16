@@ -6,6 +6,7 @@ import { useId, useMemo, useState, useTransition } from "react";
 import { addSuggestedCompetitors, type AddSuggestedResult } from "@/app/actions/onboarding";
 import { capabilitiesFor } from "@/lib/competitor-capabilities";
 import { MIN_MATCH_PCT } from "@/lib/competitor-match";
+import { MIN_STRONG_MATCHES, SHOWN_SUGGESTIONS, STRONG_MATCH_PCT } from "@/lib/discovery-config";
 import { formatPrice } from "@/lib/format";
 import { SIGNAL_TYPE_LABELS, type SignalType } from "@/lib/signals";
 import type { CompetitorSuggestion } from "@/lib/types/database";
@@ -13,24 +14,34 @@ import type { CompetitorSuggestion } from "@/lib/types/database";
 /**
  * Pick which discovered competitors to monitor, and which signals for each.
  *
- * Ranked by match, highest first. Below the threshold a store is not shown at
- * all, but the count is, so a short list reads as "set aside" rather than "the
- * search found nothing". Selection is limited to the free slots left, and says
- * so before the operator hits the limit, not after.
+ * Ranked by match, highest first, and cut to `maxShown`: discovery gathers up
+ * to eight, but the free tier has room for two, so two are shown and the rest
+ * are said to exist rather than silently dropped. Below the match threshold a
+ * store is not shown at all, but the count is.
  *
- * What each store can be monitored for comes from its own feed (see
- * lib/competitor-capabilities.ts), so a signal is offered only when the store
- * can deliver it — never ticked by default on faith.
+ * What each store can be monitored for comes from its own public feed (see
+ * lib/competitor-capabilities.ts), so it is known before anything runs and
+ * before any credits are spent. A signal is offered only when the store can
+ * deliver it, never ticked by default on faith, and the signals nobody collects
+ * yet are listed as coming soon so the set is never silently shortened.
+ *
+ * Two densities of the same behaviour: `full` for Store Setup, `compact` for the
+ * Overview's quick check.
  */
 
 export interface PickerProps {
   suggestions: CompetitorSuggestion[];
   rejected: { domain: string; reason: string }[];
   belowThreshold: number;
+  /** How many reached the strong-match bar. Null when nothing was scored. */
+  strongMatches?: number | null;
   /** Whether a search has run in this session. Distinguishes "nothing yet" from "nothing matched". */
   hasSearched: boolean;
   /** Free-tier slots still open. The selection cannot exceed this. */
   openSlots: number;
+  /** How many to show. Defaults to the configured display count. */
+  maxShown?: number;
+  variant?: "full" | "compact";
   searching: boolean;
   onSearchAgain: () => void;
   /** Called with the ids that were added, so the parent can drop them from the list. */
@@ -39,7 +50,7 @@ export interface PickerProps {
 
 function matchTone(score: number | null): string {
   if (score === null) return "bg-surface-sunken text-ink-muted";
-  if (score >= 70) return "bg-sev-low-wash text-sev-low";
+  if (score >= STRONG_MATCH_PCT) return "bg-sev-low-wash text-sev-low";
   if (score >= 55) return "bg-sev-medium-wash text-sev-medium";
   return "bg-surface-sunken text-ink-muted";
 }
@@ -106,12 +117,16 @@ export function CompetitorPicker({
   suggestions,
   rejected,
   belowThreshold,
+  strongMatches = null,
   hasSearched,
   openSlots,
+  maxShown = SHOWN_SUGGESTIONS,
+  variant = "full",
   searching,
   onSearchAgain,
   onAdded,
 }: PickerProps) {
+  const compact = variant === "compact";
   const groupId = useId();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [signals, setSignals] = useState<Record<string, Set<SignalType>>>({});
@@ -121,9 +136,16 @@ export function CompetitorPicker({
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
   const [added, setAdded] = useState<{ name: string; warning?: string }[]>([]);
 
-  const byId = useMemo(() => new Map(suggestions.map((s) => [s.id, s])), [suggestions]);
+  const ranked = useMemo(
+    () => [...suggestions].sort((a, b) => (b.match_score ?? -1) - (a.match_score ?? -1)),
+    [suggestions],
+  );
+  const shown = ranked.slice(0, maxShown);
+  const hidden = ranked.length - shown.length;
+  const byId = useMemo(() => new Map(shown.map((s) => [s.id, s])), [shown]);
+
   const atLimit = selected.size >= openSlots;
-  const chosen = suggestions.filter((s) => selected.has(s.id));
+  const chosen = shown.filter((s) => selected.has(s.id));
 
   const signalsFor = (suggestion: CompetitorSuggestion) => signals[suggestion.id] ?? defaultSignals(suggestion);
 
@@ -176,9 +198,11 @@ export function CompetitorPicker({
       if (succeeded.length) onAdded(succeeded.map((r) => r.id));
     });
 
+  const gap = compact ? "mt-4" : "mt-12";
+
   if (searching) {
     return (
-      <p role="status" className="mt-12 text-base text-ink-muted">
+      <p role="status" className={`${gap} text-base text-ink-muted`}>
         Finding competitors and checking each store. This can take up to a minute.
       </p>
     );
@@ -186,33 +210,44 @@ export function CompetitorPicker({
 
   if (suggestions.length === 0 && !hasSearched && added.length === 0) return null;
 
+  const strongNote =
+    strongMatches !== null && shown.length > 0 && strongMatches < MIN_STRONG_MATCHES
+      ? `Only ${strongMatches} ${strongMatches === 1 ? "store" : "stores"} matched at ${STRONG_MATCH_PCT}% or more, so this includes the best of the rest.`
+      : null;
+
   return (
-    <section className="mt-12" aria-labelledby={`${groupId}-title`}>
-      <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+    <section className={gap} aria-labelledby={`${groupId}-title`}>
+      <div className={`${compact ? "mb-3" : "mb-5"} flex flex-wrap items-end justify-between gap-3`}>
         <div>
-          <h2 id={`${groupId}-title`} className="text-2xl font-bold text-ink">
-            {suggestions.length > 0
-              ? `${suggestions.length} ${suggestions.length === 1 ? "competitor matches" : "competitors match"} your business`
+          <h2 id={`${groupId}-title`} className={compact ? "text-lg font-semibold text-ink" : "text-2xl font-bold text-ink"}>
+            {shown.length > 0
+              ? `${shown.length} ${shown.length === 1 ? "competitor matches" : "competitors match"} your business`
               : added.length > 0
                 ? "Competitors added"
                 : "No competitors to show"}
           </h2>
-          {suggestions.length > 0 ? (
-            <p className="mt-1 text-ink-muted">Highest match first. Only stores matching at least {MIN_MATCH_PCT}% are shown.</p>
+          {shown.length > 0 ? (
+            <p className={`mt-1 ${compact ? "text-sm" : ""} text-ink-muted`}>
+              Highest match first.
+              {hidden > 0 ? ` Showing your top ${shown.length} of ${ranked.length}.` : ""}
+            </p>
           ) : null}
         </div>
-        {suggestions.length > 0 && openSlots > 0 ? (
-          <span className="whitespace-nowrap rounded-full bg-surface-sunken px-3 py-1 text-sm font-medium tabular-nums text-ink-muted" role="status">
+        {shown.length > 0 && openSlots > 0 ? (
+          <span
+            className="whitespace-nowrap rounded-full bg-surface-sunken px-3 py-1 text-sm font-medium tabular-nums text-ink-muted"
+            role="status"
+          >
             {selected.size} of {openSlots} selected
           </span>
         ) : null}
       </div>
 
+      {strongNote ? <p className="mb-3 text-sm text-ink-faint">{strongNote}</p> : null}
+
       {added.length > 0 ? (
-        <div role="status" className="mb-5 rounded-xl border border-sev-low bg-sev-low-wash px-4 py-3 text-base text-sev-low">
-          <p className="font-medium">
-            Added {added.map((a) => a.name).join(", ")}.
-          </p>
+        <div role="status" className="mb-4 rounded-xl border border-sev-low bg-sev-low-wash px-4 py-3 text-base text-sev-low">
+          <p className="font-medium">Added {added.map((a) => a.name).join(", ")}.</p>
           <p className="mt-1 text-sm">
             Monitoring begins at its next scheduled check, or run it now from{" "}
             <Link href="/competitors" className="font-medium underline underline-offset-2">
@@ -227,7 +262,7 @@ export function CompetitorPicker({
       ) : null}
 
       {openSlots === 0 ? (
-        <p role="status" className="mb-5 rounded-xl border border-border bg-surface-sunken px-4 py-3 text-base text-ink-muted">
+        <p role="status" className="mb-4 rounded-xl border border-border bg-surface-sunken px-4 py-3 text-base text-ink-muted">
           You have reached the free-tier limit of competitors. Remove one on the{" "}
           <Link href="/competitors" className="font-medium text-accent underline underline-offset-2">
             Competitors
@@ -237,13 +272,13 @@ export function CompetitorPicker({
       ) : null}
 
       {topError ? (
-        <p role="alert" className="mb-5 rounded-xl border border-sev-critical bg-sev-critical-wash px-4 py-3 text-base text-sev-critical">
+        <p role="alert" className="mb-4 rounded-xl border border-sev-critical bg-sev-critical-wash px-4 py-3 text-base text-sev-critical">
           {topError}
         </p>
       ) : null}
 
-      {suggestions.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-border-strong bg-surface p-6">
+      {shown.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-border-strong bg-surface p-5">
           <p className="text-base text-ink">
             {added.length > 0
               ? "Every competitor you chose has been added. Search again to find more."
@@ -251,7 +286,7 @@ export function CompetitorPicker({
                 ? "No store matched well enough, or could be monitored."
                 : "There are no open suggestions."}
           </p>
-          <p className="mt-1 text-ink-muted">
+          <p className="mt-1 text-sm text-ink-muted">
             Only Shopify stores with a public catalogue can be monitored right now. You can search again, or add a
             competitor you already know by its URL.
           </p>
@@ -269,8 +304,8 @@ export function CompetitorPicker({
           </div>
         </div>
       ) : (
-        <ul className="grid gap-3">
-          {suggestions.map((suggestion) => {
+        <ul className={`grid ${compact ? "gap-2" : "gap-3"}`}>
+          {shown.map((suggestion) => {
             const isSelected = selected.has(suggestion.id);
             const disabled = !isSelected && (atLimit || openSlots === 0);
             const bits = evidenceBits(suggestion);
@@ -281,7 +316,7 @@ export function CompetitorPicker({
             return (
               <li
                 key={suggestion.id}
-                className={`rounded-xl border bg-surface p-4 transition-colors ${
+                className={`rounded-xl border bg-surface ${compact ? "p-3" : "p-4"} transition-colors ${
                   isSelected ? "border-accent bg-accent-wash/40" : "border-border"
                 } ${disabled ? "opacity-60" : ""}`}
               >
@@ -297,14 +332,16 @@ export function CompetitorPicker({
                   <div className="min-w-0 flex-1">
                     <div className="flex items-start justify-between gap-3">
                       <label htmlFor={inputId} className="min-w-0 cursor-pointer">
-                        <span className="block truncate text-lg font-semibold text-ink">{suggestion.name}</span>
+                        <span className={`block truncate font-semibold text-ink ${compact ? "text-base" : "text-lg"}`}>
+                          {suggestion.name}
+                        </span>
                         <span className="block truncate text-sm text-ink-faint">{suggestion.domain}</span>
                       </label>
                       <MatchBadge score={suggestion.match_score} />
                     </div>
 
-                    {bits.length ? <p className="mt-2 text-sm text-ink-muted">{bits.join(" · ")}</p> : null}
-                    {suggestion.rationale ? (
+                    {bits.length ? <p className="mt-1.5 text-sm text-ink-muted">{bits.join(" · ")}</p> : null}
+                    {!compact && suggestion.rationale ? (
                       <p className="mt-2 text-base leading-relaxed text-ink-muted">{suggestion.rationale}</p>
                     ) : null}
 
@@ -333,7 +370,14 @@ export function CompetitorPicker({
                       </a>
                     </div>
 
-                    {open ? <WhyMatch suggestion={suggestion} /> : null}
+                    {open ? (
+                      <>
+                        {compact && suggestion.rationale ? (
+                          <p className="mt-3 text-sm text-ink-muted">{suggestion.rationale}</p>
+                        ) : null}
+                        <WhyMatch suggestion={suggestion} />
+                      </>
+                    ) : null}
 
                     {rowErrors[suggestion.id] ? (
                       <p role="alert" className="mt-2 text-base text-sev-critical">
@@ -349,29 +393,33 @@ export function CompetitorPicker({
       )}
 
       {chosen.length > 0 ? (
-        <div className="mt-6 rounded-xl border border-border bg-surface p-5">
-          <h3 className="text-lg font-semibold text-ink">What should we monitor?</h3>
+        <div className={`mt-5 rounded-xl border border-border bg-surface ${compact ? "p-4" : "p-5"}`}>
+          <h3 className="text-base font-semibold text-ink">What should we monitor?</h3>
           <p className="mt-1 text-sm text-ink-muted">
-            Only signals each store can actually deliver are offered. Ticked ones are scheduled; you can change them later.
+            These come from each store&apos;s public product feed, so they are known before anything runs and cost
+            nothing. The first check confirms them. Ticked signals are scheduled, and you can change them later.
           </p>
 
           <div className="mt-4 grid gap-5">
             {chosen.map((suggestion) => {
               const capabilities = capabilitiesFor(suggestion.compat?.evidence);
+              const live = capabilities.filter((c) => !c.comingSoon);
+              const soon = capabilities.filter((c) => c.comingSoon);
               const picked = signalsFor(suggestion);
               return (
                 <fieldset key={suggestion.id} className="min-w-0">
                   <legend className="text-base font-semibold text-ink">{suggestion.name}</legend>
-                  <div className="mt-2 grid gap-2">
-                    {capabilities.map((capability) => {
+                  <div className={compact ? "mt-2 flex flex-wrap gap-2" : "mt-2 grid gap-2"}>
+                    {live.map((capability) => {
                       const id = `${groupId}-${suggestion.id}-${capability.signal}`;
                       return (
                         <label
                           key={capability.signal}
                           htmlFor={id}
-                          className={`flex items-start gap-3 rounded-lg border border-border px-3 py-2.5 ${
-                            capability.available ? "cursor-pointer hover:bg-surface-sunken" : "opacity-60"
-                          }`}
+                          title={capability.note}
+                          className={`flex items-start gap-3 rounded-lg border border-border ${
+                            compact ? "items-center px-3 py-1.5" : "px-3 py-2.5"
+                          } ${capability.available ? "cursor-pointer hover:bg-surface-sunken" : "opacity-60"}`}
                         >
                           <input
                             id={id}
@@ -385,12 +433,28 @@ export function CompetitorPicker({
                             <span className="block text-base font-medium text-ink">
                               {SIGNAL_TYPE_LABELS[capability.signal]}
                             </span>
-                            <span className="block text-sm text-ink-faint">{capability.note}</span>
+                            {compact ? null : <span className="block text-sm text-ink-faint">{capability.note}</span>}
                           </span>
                         </label>
                       );
                     })}
                   </div>
+                  {compact ? (
+                    <ul className="mt-2 space-y-0.5 text-sm text-ink-faint">
+                      {live
+                        .filter((c) => picked.has(c.signal) || !c.available)
+                        .map((c) => (
+                          <li key={c.signal}>
+                            <span className="font-medium text-ink-muted">{SIGNAL_TYPE_LABELS[c.signal]}:</span> {c.note}
+                          </li>
+                        ))}
+                    </ul>
+                  ) : null}
+                  {soon.length > 0 ? (
+                    <p className="mt-2 text-sm text-ink-faint">
+                      Coming soon: {soon.map((c) => SIGNAL_TYPE_LABELS[c.signal]).join(", ")}.
+                    </p>
+                  ) : null}
                   {picked.size === 0 ? (
                     <p role="alert" className="mt-2 text-sm text-sev-critical">
                       Choose at least one signal for {suggestion.name}.
@@ -407,15 +471,13 @@ export function CompetitorPicker({
             disabled={!canAdd}
             className="mt-5 w-full rounded-lg bg-accent px-4 py-3 text-base font-semibold text-accent-contrast transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {adding
-              ? "Adding…"
-              : `Add ${chosen.length} ${chosen.length === 1 ? "competitor" : "competitors"}`}
+            {adding ? "Adding…" : `Add ${chosen.length} ${chosen.length === 1 ? "competitor" : "competitors"}`}
           </button>
         </div>
       ) : null}
 
       {belowThreshold > 0 || rejected.length > 0 ? (
-        <div className="mt-6 space-y-3 text-sm text-ink-faint">
+        <div className="mt-5 space-y-3 text-sm text-ink-faint">
           {belowThreshold > 0 ? (
             <p>
               {belowThreshold} more {belowThreshold === 1 ? "store was" : "stores were"} below a {MIN_MATCH_PCT}% match and
@@ -439,11 +501,11 @@ export function CompetitorPicker({
         </div>
       ) : null}
 
-      {suggestions.length > 0 ? (
+      {shown.length > 0 ? (
         <button
           type="button"
           onClick={onSearchAgain}
-          className="mt-6 text-sm font-medium text-ink-muted underline-offset-4 hover:text-ink hover:underline"
+          className="mt-5 text-sm font-medium text-ink-muted underline-offset-4 hover:text-ink hover:underline"
         >
           Search for more competitors
         </button>

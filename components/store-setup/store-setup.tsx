@@ -10,6 +10,7 @@ import {
   type BrandProfileDraft,
 } from "@/app/actions/onboarding";
 import { Panel, PanelHeading } from "@/components/page-header";
+import { useCompetitorDiscovery } from "@/components/discovery/use-competitor-discovery";
 import { CompetitorPicker } from "@/components/store-setup/competitor-picker";
 import type { BrandProfile, CompetitorSuggestion } from "@/lib/types/database";
 
@@ -28,30 +29,14 @@ export function StoreSetup({
   const [description, setDescription] = useState("");
   const [verified, setVerified] = useState(Boolean(profile?.url));
   const [error, setError] = useState<string | null>(null);
-  const [competitors, setCompetitors] = useState<CompetitorSuggestion[]>(initialSuggestions ?? []);
-  const [rejected, setRejected] = useState<{ domain: string; reason: string }[]>([]);
-  const [belowThreshold, setBelowThreshold] = useState(0);
-  const [hasSearched, setHasSearched] = useState(false);
-  const [finding, setFinding] = useState(false);
+  const discovery = useCompetitorDiscovery(initialSuggestions ?? []);
   const [reading, startReading] = useTransition();
   const [saving, startSaving] = useTransition();
 
   const runDiscovery = async () => {
     setError(null);
-    setFinding(true);
-    try {
-      const result = await suggestCompetitors();
-      setHasSearched(true);
-      if (result.ok) {
-        setCompetitors(result.suggestions ?? []);
-        setRejected(result.rejected ?? []);
-        setBelowThreshold(result.belowThreshold ?? 0);
-      } else {
-        setError(result.error ?? "Could not find competitors.");
-      }
-    } finally {
-      setFinding(false);
-    }
+    const failure = await discovery.run(suggestCompetitors);
+    if (failure) setError(failure);
   };
 
   const verifyUrl = () =>
@@ -99,7 +84,7 @@ export function StoreSetup({
         <div className="mb-10">
           <h1 className="text-4xl font-bold tracking-tight text-ink">Tell us about your business</h1>
           <p className="mt-3 text-lg text-ink-muted">
-            We'll find competitors to monitor and help you stay ahead.
+            We&apos;ll find competitors to monitor and help you stay ahead.
           </p>
         </div>
 
@@ -181,10 +166,10 @@ export function StoreSetup({
               ) : (
                 <button
                   onClick={() => void runDiscovery()}
-                  disabled={finding}
+                  disabled={discovery.finding}
                   className="w-full rounded-lg bg-accent px-4 py-3 text-base font-semibold text-accent-contrast transition-all hover:bg-accent-hover disabled:opacity-60"
                 >
-                  {finding ? "Finding competitors…" : "Find competitors"}
+                  {discovery.finding ? "Finding competitors…" : "Find competitors"}
                 </button>
               )}
 
@@ -204,7 +189,7 @@ export function StoreSetup({
                   Describe your business
                 </label>
                 <p className="mt-1 text-sm text-ink-faint">
-                  What you sell, your target customers, and how you'd position yourself
+                  What you sell, your target customers, and how you&apos;d position yourself
                 </p>
                 <textarea
                   id="description"
@@ -222,10 +207,10 @@ export function StoreSetup({
 
               <button
                 onClick={discoverCompetitors}
-                disabled={reading || finding || !description.trim()}
+                disabled={reading || discovery.finding || !description.trim()}
                 className="w-full rounded-lg bg-accent px-4 py-3 text-base font-semibold text-accent-contrast transition-all hover:bg-accent-hover disabled:opacity-60"
               >
-                {reading || finding ? "Finding competitors…" : "Find competitors"}
+                {reading || discovery.finding ? "Finding competitors…" : "Find competitors"}
               </button>
 
               {error && (
@@ -238,14 +223,15 @@ export function StoreSetup({
         </div>
 
         <CompetitorPicker
-          suggestions={competitors}
-          rejected={rejected}
-          belowThreshold={belowThreshold}
-          hasSearched={hasSearched}
+          suggestions={discovery.suggestions}
+          rejected={discovery.rejected}
+          belowThreshold={discovery.belowThreshold}
+          strongMatches={discovery.strongMatches}
+          hasSearched={discovery.hasSearched}
           openSlots={openSlots}
-          searching={finding}
+          searching={discovery.finding}
           onSearchAgain={() => void runDiscovery()}
-          onAdded={(ids) => setCompetitors((prev) => prev.filter((c) => !ids.includes(c.id)))}
+          onAdded={discovery.removeAdded}
         />
       </div>
     </main>

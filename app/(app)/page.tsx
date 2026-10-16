@@ -6,17 +6,20 @@ import {
   type HistoryPoint,
   type SignalCoverage,
 } from "@/components/overview/signal-history";
+import { QuickCheck } from "@/components/overview/quick-check";
 import { WhoMoved } from "@/components/overview/who-moved";
 import { LiveDot } from "@/components/ui/chips";
 import { requireUser } from "@/lib/dal";
 import { SIGNAL_TYPES, isSignalLive, type SignalType } from "@/lib/signals";
 import { createClient } from "@/lib/supabase/server";
+import { FREE_TIER_MAX_COMPETITORS } from "@/lib/tier";
 import {
   normalizeSeverity,
   SEVERITY_ORDER,
   type Alert,
   type AlertAnalysis,
   type Competitor,
+  type CompetitorSuggestion,
   type SignalConfig,
 } from "@/lib/types/database";
 
@@ -49,17 +52,26 @@ export default async function OverviewPage() {
   // eslint-disable-next-line react-hooks/purity
   const since = new Date(Date.now() - HISTORY_DAYS * 86_400_000).toISOString();
 
-  const [alertsResult, competitorsResult, configsResult, digest] = await Promise.all([
-    supabase
-      .from("alerts")
-      .select("*")
-      .gte("created_at", since)
-      .order("created_at", { ascending: false })
-      .limit(2000),
-    supabase.from("competitors").select("*").eq("active", true).order("name"),
-    supabase.from("signal_configs").select("*"),
-    readLatestDigest(),
-  ]);
+  const [alertsResult, competitorsResult, configsResult, digest, totalResult, profileResult, suggestionsResult] =
+    await Promise.all([
+      supabase
+        .from("alerts")
+        .select("*")
+        .gte("created_at", since)
+        .order("created_at", { ascending: false })
+        .limit(2000),
+      supabase.from("competitors").select("*").eq("active", true).order("name"),
+      supabase.from("signal_configs").select("*"),
+      readLatestDigest(),
+      // Every competitor, active or not: the free-tier limit counts them all.
+      supabase.from("competitors").select("id", { count: "exact", head: true }),
+      supabase.from("brand_profile").select("name, url").limit(1).maybeSingle(),
+      supabase
+        .from("competitor_suggestions")
+        .select("*")
+        .eq("status", "suggested")
+        .order("match_score", { ascending: false, nullsFirst: false }),
+    ]);
 
   if (alertsResult.error) {
     return (
@@ -211,6 +223,22 @@ export default async function OverviewPage() {
     }),
   ) as Record<SignalType, SignalCoverage>;
 
+  // Room left on the free tier. When there is none, the quick check would only
+  // offer what cannot be added, so it is not shown.
+  const openSlots = Math.max(0, FREE_TIER_MAX_COMPETITORS - (totalResult.count ?? 0));
+  const savedStore = profileResult.data as { name: string | null; url: string | null } | null;
+  const savedStoreLabel = savedStore
+    ? (savedStore.name ?? savedStore.url?.replace(/^https?:\/\//, "").replace(/\/$/, "") ?? null)
+    : null;
+  const quickCheck =
+    openSlots > 0 ? (
+      <QuickCheck
+        openSlots={openSlots}
+        savedStoreLabel={savedStoreLabel}
+        initialSuggestions={(suggestionsResult.data ?? []) as CompetitorSuggestion[]}
+      />
+    ) : null;
+
   const historyPoints: HistoryPoint[] = alerts.map((alert) => ({
     signal_type: alert.signal_type,
     severity: alert.severity,
@@ -227,7 +255,12 @@ export default async function OverviewPage() {
       />
 
       <div className="flex flex-col gap-4 px-8">
+        {/* First thing a new operator needs; an afterthought once there is something to watch. */}
+        {competitors.length === 0 ? quickCheck : null}
+
         <WhoMoved latest={latest} monitoredCount={competitors.length} />
+
+        {competitors.length > 0 ? quickCheck : null}
 
         <DailyBriefing
           rows={briefingRows}

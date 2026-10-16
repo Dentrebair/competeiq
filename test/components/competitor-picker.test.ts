@@ -2,7 +2,11 @@ import { createElement, type ComponentProps, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@/app/actions/onboarding", () => ({ addSuggestedCompetitors: vi.fn() }));
+vi.mock("@/app/actions/onboarding", () => ({
+  addSuggestedCompetitors: vi.fn(),
+  discoverFromInput: vi.fn(),
+  suggestCompetitors: vi.fn(),
+}));
 vi.mock("next/link", () => ({
   default: ({ href, children }: { href: string; children: ReactNode }) => createElement("a", { href }, children),
 }));
@@ -96,5 +100,47 @@ describe("CompetitorPicker states", () => {
   it("shows progress while searching, and nothing before any search", () => {
     expect(html({ searching: true })).toContain("Finding competitors");
     expect(html({ hasSearched: false })).toBe("");
+  });
+
+  describe("how many are shown", () => {
+    const five = ["a", "b", "c", "d", "e"].map((x, i) =>
+      suggestion({ id: x, domain: `${x}.example`, match_score: 95 - i * 5 }),
+    );
+
+    it("shows only the top two by default and says there are more", () => {
+      const out = html({ suggestions: five });
+      expect(out).toContain("a.example");
+      expect(out).toContain("b.example");
+      expect(out).not.toContain("c.example");
+      expect(out).toContain("2 competitors match your business");
+      expect(out).toContain("Showing your top 2 of 5");
+    });
+
+    it("can show all eight when asked to, so raising the limit later is one constant", () => {
+      const eight = Array.from({ length: 8 }, (_, i) => suggestion({ id: `${i}`, domain: `s${i}.example`, match_score: 99 - i }));
+      const out = html({ suggestions: eight, maxShown: 8, openSlots: 8 });
+      for (let i = 0; i < 8; i++) expect(out).toContain(`s${i}.example`);
+      expect(out).not.toContain("Showing your top");
+    });
+
+    it("ranks by score even when given out of order", () => {
+      const out = html({ suggestions: [five[3], five[0], five[2]] });
+      expect(out.indexOf("a.example")).toBeLessThan(out.indexOf("c.example"));
+      expect(out).not.toContain("d.example");
+    });
+  });
+
+  it("says plainly when fewer than three strong matches were found", () => {
+    const out = html({ strongMatches: 1, suggestions: [suggestion({ id: "1", domain: "a.example" })] });
+    expect(out).toContain("Only 1 store matched at 85% or more");
+    expect(html({ strongMatches: 3, suggestions: [suggestion({ id: "1", domain: "a.example" })] })).not.toContain("Only");
+  });
+
+  it("renders a denser variant without the long rationale", () => {
+    const suggestions = [suggestion({ id: "1", domain: "a.example", rationale: "A long explanation of overlap." })];
+    expect(html({ suggestions, variant: "full" })).toContain("A long explanation of overlap.");
+    const compact = html({ suggestions, variant: "compact" });
+    expect(compact).not.toContain("A long explanation of overlap.");
+    expect(compact).toContain("% match");
   });
 });
