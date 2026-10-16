@@ -21,14 +21,12 @@ interface ApifyWebhookBody {
   resource?: { id?: unknown };
 }
 
-// Timing-safe comparison: always reads both strings in full, never shorts out early.
-function constantTimeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) {
-    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  }
-  return diff === 0;
+// Both sides are hashed to a fixed length first, so timingSafeEqual never sees
+// unequal inputs: neither the secret nor its length can leak through timing.
+function secretsMatch(provided: string, expected: string): boolean {
+  const a = crypto.createHash("sha256").update(provided).digest();
+  const b = crypto.createHash("sha256").update(expected).digest();
+  return crypto.timingSafeEqual(a, b);
 }
 
 export async function POST(request: Request) {
@@ -36,7 +34,7 @@ export async function POST(request: Request) {
   const headerSecret = request.headers.get("x-webhook-secret");
   const expectedSecret = requireEnv("APIFY_WEBHOOK_SECRET");
 
-  if (!headerSecret || !constantTimeEqual(headerSecret, expectedSecret)) {
+  if (!headerSecret || !secretsMatch(headerSecret, expectedSecret)) {
     // Never log either secret value — just enough to tell "no header sent" apart
     // from "header sent, but doesn't match", since those point at different fixes.
     console.error(
@@ -77,6 +75,7 @@ export async function POST(request: Request) {
     // Apify will retry on 5xx. 500 is safest here — transient queue failures
     // should be retried; if the queue is misconfigured, Apify's retry is the
     // least-bad outcome.
-    return Response.json({ error: detail }, { status: 500 });
+    // The detail is logged above; the caller only needs to know to retry.
+    return Response.json({ error: "Could not queue the run" }, { status: 500 });
   }
 }

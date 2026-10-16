@@ -2,7 +2,7 @@
  * The signal vocabulary — one set of strings for the whole system.
  *
  * Deliberately has NO "server-only" marker and no imports. Both the browser feed
- * and the server-side n8n layer need these strings, so they cannot live in a
+ * and the server (actions, the worker) need these strings, so they cannot live in a
  * server-only module: importing one from a Client Component is a build error, and
  * `lib/types/database.ts` is reachable from `lib/supabase/client.ts`.
  *
@@ -13,9 +13,9 @@
  * same string that lands in `alerts.signal_type` when that monitoring fires —
  * no translation between "what we monitor" and "what happened".
  *
- * These strings are a wire contract with n8n's Config Loader, which maps each to
- * an Apify actor and a cron expression. Renaming one here silently stops that
- * signal being scheduled, with no error on either side.
+ * These strings are also stored: `signal_configs` and `alerts` hold them, and a
+ * CHECK constraint on `signal_configs.signal_type` lists them. Renaming one here
+ * needs a migration, or existing rows stop matching with no error on either side.
  */
 
 export const SIGNAL_TYPES = [
@@ -95,6 +95,15 @@ export const SIGNAL_AVAILABILITY: Record<SignalType, "live" | "coming_soon"> = {
 
 export function isSignalLive(signal: SignalType): boolean {
   return SIGNAL_AVAILABILITY[signal] === "live";
+}
+
+/**
+ * Whether a signal config is actually being monitored: switched on *and* a signal
+ * something collects. A row can be enabled for a signal that is still coming soon,
+ * and counting it as monitored is the lie this exists to prevent.
+ */
+export function isMonitored(config: { enabled: boolean; signal_type: SignalType }): boolean {
+  return config.enabled && isSignalLive(config.signal_type);
 }
 
 /**

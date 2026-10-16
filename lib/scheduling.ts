@@ -1,4 +1,4 @@
-import { isSignalLive } from "@/lib/signals";
+import { MAX_FREQUENCY_HOURS, MIN_FREQUENCY_HOURS, isMonitored } from "@/lib/signals";
 import type { SignalType } from "@/lib/signals";
 
 /**
@@ -22,7 +22,7 @@ export interface SignalConfigForScheduling {
  */
 export function fastestEnabledFrequency(configs: SignalConfigForScheduling[]): number | null {
   const hours = configs
-    .filter((c) => c.enabled && isSignalLive(c.signal_type))
+    .filter(isMonitored)
     .map((c) => c.frequency_hours);
   return hours.length > 0 ? Math.min(...hours) : null;
 }
@@ -37,13 +37,34 @@ export function fastestEnabledFrequency(configs: SignalConfigForScheduling[]): n
  * instead. Throws rather than silently producing a wrong cadence for a value
  * that doesn't divide cleanly (e.g. 30) — none of the UI's choices hit that case.
  */
+/** Whether an interval maps onto a clean cron: whole hours under a day, or whole days. */
+function convertsCleanly(hours: number): boolean {
+  return hours < 24 || hours % 24 === 0;
+}
+
+/**
+ * Whether a cadence can actually be saved and scheduled: within the allowed
+ * range *and* expressible as a cron. Checked before a value is written, because
+ * one that fails only at scheduling time (30h, say) would be stored and then
+ * silently never take effect.
+ */
+export function isSchedulableFrequency(hours: unknown): hours is number {
+  return (
+    typeof hours === "number" &&
+    Number.isInteger(hours) &&
+    hours >= MIN_FREQUENCY_HOURS &&
+    hours <= MAX_FREQUENCY_HOURS &&
+    convertsCleanly(hours)
+  );
+}
+
 export function frequencyToCron(hours: number): string {
   if (!Number.isInteger(hours) || hours < 1) {
     throw new Error(`frequency_hours must be a positive integer, got ${hours}`);
   }
   if (hours < 24) return `0 */${hours} * * *`;
   if (hours === 24) return "0 0 * * *";
-  if (hours % 24 === 0) return `0 0 */${hours / 24} * *`;
+  if (convertsCleanly(hours)) return `0 0 */${hours / 24} * *`;
   throw new Error(
     `frequency_hours ${hours} does not convert cleanly to cron (must be <24, exactly 24, or a multiple of 24)`,
   );

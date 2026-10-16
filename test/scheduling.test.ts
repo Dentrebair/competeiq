@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { fastestEnabledFrequency, frequencyToCron, scheduleFor } from "@/lib/scheduling";
+import { fastestEnabledFrequency, frequencyToCron, isSchedulableFrequency, scheduleFor } from "@/lib/scheduling";
 import type { SignalConfigForScheduling } from "@/lib/scheduling";
 
 const config = (
@@ -78,5 +78,24 @@ describe("scheduleFor", () => {
 
   it("returns null for an active competitor with nothing enabled", () => {
     expect(scheduleFor(true, [config("sku_price_change", 6, false)])).toBeNull();
+  });
+});
+
+describe("isSchedulableFrequency", () => {
+  it("accepts every cadence that can become a cron, within the allowed range", () => {
+    for (const hours of [1, 3, 12, 23, 24, 48, 72, 168]) expect(isSchedulableFrequency(hours), String(hours)).toBe(true);
+  });
+
+  it("refuses what would save and then never schedule, or is out of range or not a number", () => {
+    for (const bad of [0, -1, 30, 25, 100, 169, 336, 1.5, NaN, "24", null, undefined]) {
+      expect(isSchedulableFrequency(bad), String(bad)).toBe(false);
+    }
+  });
+
+  it("agrees with frequencyToCron, so the two cannot drift apart", () => {
+    for (let hours = 1; hours <= 168; hours++) {
+      const converts = (() => { try { frequencyToCron(hours); return true; } catch { return false; } })();
+      expect(isSchedulableFrequency(hours), String(hours)).toBe(converts);
+    }
   });
 });

@@ -19,7 +19,7 @@ import type {
  * of nothing reads as broken, however good the answer is.
  *
  * This is one of the two places the app calls Claude directly — see lib/anthropic.ts
- * for why that exception exists. Everything automated still runs in n8n.
+ * for why. Everything automated runs in the worker.
  *
  * Scope is deliberate and enforced below: every conversation is attached to an
  * alert or a digest. There is no general assistant. An unanchored chat has no
