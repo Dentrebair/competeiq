@@ -139,23 +139,61 @@ async function preflight(url: string): Promise<CompatResult> {
   }
 }
 
+/**
+ * Apify rejects a webhook whose address is not publicly reachable ("requestUrl
+ * must be a valid URL", a 400 for the whole run), which is what a local
+ * `http://localhost:3000` APP_URL is. Leaving the webhook off is safe: the
+ * once-a-minute stale-run sweep re-polls Apify and hands the finished run to
+ * process_apify_run, a few minutes later than the webhook would have.
+ */
+export function isPublicWebhookUrl(appUrl: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(appUrl);
+  } catch {
+    return false;
+  }
+  const host = parsed.hostname;
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
+  return !(
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host === "0.0.0.0" ||
+    host === "::1" ||
+    host === "[::1]" ||
+    /^127\./.test(host) ||
+    /^10\./.test(host) ||
+    /^192\.168\./.test(host) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+  );
+}
+
 async function startApifyRun(url: string): Promise<{ id: string }> {
   // Trailing slash on APP_URL (easy to paste in as-is from a browser address
   // bar) would otherwise double up before /api/webhooks/apify.
   const appUrl = requireEnv("APP_URL").replace(/\/+$/, "");
-  const webhooks = [
-    {
-      eventTypes: ["ACTOR.RUN.SUCCEEDED"],
-      requestUrl: `${appUrl}/api/webhooks/apify`,
-      payloadTemplate: "{\"resource\":{{resource}}}",
-      // Never in the URL (ADR-0005) — the route reads this header in constant time.
-      headersTemplate: JSON.stringify({ "x-webhook-secret": requireEnv("APIFY_WEBHOOK_SECRET") }),
-    },
-  ];
-  const webhooksParam = Buffer.from(JSON.stringify(webhooks)).toString("base64");
+  const secret = requireEnv("APIFY_WEBHOOK_SECRET");
+
+  let webhookQuery = "";
+  if (isPublicWebhookUrl(appUrl)) {
+    const webhooks = [
+      {
+        eventTypes: ["ACTOR.RUN.SUCCEEDED"],
+        requestUrl: `${appUrl}/api/webhooks/apify`,
+        payloadTemplate: "{\"resource\":{{resource}}}",
+        // Never in the URL (ADR-0005) — the route reads this header in constant time.
+        headersTemplate: JSON.stringify({ "x-webhook-secret": secret }),
+      },
+    ];
+    webhookQuery = `webhooks=${encodeURIComponent(Buffer.from(JSON.stringify(webhooks)).toString("base64"))}&`;
+  } else {
+    log("start_scrape_webhook_skipped", {
+      reason: "APP_URL is not publicly reachable, so Apify cannot call it; the stale-run sweep will pick up the result",
+    });
+  }
 
   const res = await fetch(
-    `${APIFY_API_URL}/actors/${ACTOR_ID}/runs?webhooks=${encodeURIComponent(webhooksParam)}&timeout=${RUN_TIMEOUT_SECONDS}`,
+    `${APIFY_API_URL}/actors/${ACTOR_ID}/runs?${webhookQuery}timeout=${RUN_TIMEOUT_SECONDS}`,
     {
       method: "POST",
       headers: {
@@ -171,7 +209,12 @@ async function startApifyRun(url: string): Promise<{ id: string }> {
   );
 
   if (!res.ok) {
-    throw new Error(`Failed to start Apify run for ${url}: ${res.status} ${res.statusText}`);
+    // Apify says exactly what it objected to; "400 Bad Request" alone hides it.
+    const detail = await res
+      .json()
+      .then((body: { error?: { message?: string } }) => body.error?.message)
+      .catch(() => undefined);
+    throw new Error(`Failed to start Apify run for ${url}: ${res.status} ${res.statusText}${detail ? ` — ${detail}` : ""}`);
   }
 
   const body = (await res.json()) as { data: { id: string } };

@@ -23,7 +23,7 @@ vi.mock("@/worker/db", () => db);
 const compat = vi.hoisted(() => ({ checkShopifyCompat: vi.fn() }));
 vi.mock("@/lib/store-compat", () => compat);
 
-const { startScrape } = await import("@/worker/handlers/start-scrape");
+const { startScrape, isPublicWebhookUrl } = await import("@/worker/handlers/start-scrape");
 
 const COMPETITOR = { id: "comp-1", name: "Acme Co", url: "https://acme.example" };
 
@@ -217,5 +217,41 @@ describe("startScrape", () => {
 
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe("webhook address", () => {
+  it.each([
+    ["https://app.example", true],
+    ["https://abc123.ngrok.app", true],
+    ["http://localhost:3000", false],
+    ["http://127.0.0.1:3000", false],
+    ["http://192.168.1.5:3000", false],
+    ["http://10.0.0.2", false],
+    ["http://172.20.1.1", false],
+    ["not a url", false],
+  ])("%s -> public: %s", (url, expected) => {
+    expect(isPublicWebhookUrl(url)).toBe(expected);
+  });
+
+  it("starts the run without a webhook when APP_URL is local, leaving it to the sweep", async () => {
+    process.env.APP_URL = "http://localhost:3000";
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ data: { id: "run-local" } }), { status: 201 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await startScrape(jobFor("comp-1"));
+
+    const url = (fetchMock.mock.calls[0] as unknown as [string])[0];
+    expect(url).not.toContain("webhooks=");
+    expect(url).toContain("timeout=300");
+    expect(db.recordScrapeRun).toHaveBeenCalledWith("run-local", "comp-1", undefined, undefined);
+  });
+
+  it("puts Apify's own explanation in the error when it refuses a run", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ error: { message: "Input is not valid" } }), { status: 400, statusText: "Bad Request" })),
+    );
+    await expect(startScrape(jobFor("comp-1"))).rejects.toThrow(/400 Bad Request — Input is not valid/);
   });
 });
