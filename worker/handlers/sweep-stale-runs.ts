@@ -1,6 +1,3 @@
-import type { Job } from "pg-boss";
-
-import type { JobData } from "@/lib/queue/jobs";
 import { requireEnv } from "@/lib/env";
 import { log, logError } from "../log";
 import { getStaleRuns, updateScrapeRunStatus } from "../db";
@@ -53,17 +50,14 @@ const APIFY_CHECK_RETRY_DELAY_MS = 10_000;
  * process_apify_run so the normal success path (alerts, baseline) still
  * owns writing "succeeded".
  */
-export async function sweepStaleRuns(jobs: Job<JobData["sweep_stale_runs"]>[]): Promise<void> {
-  // No payload to read (JobData["sweep_stale_runs"] is empty) — the loop
-  // exists only to match every other handler's shape and to run once per
-  // batched job, same as the rest.
-  for (const _job of jobs) {
-    try {
-      await runSweep();
-    } catch (error) {
-      logError("sweep_stale_runs_failed", error);
-      throw error;
-    }
+export async function sweepStaleRuns(): Promise<void> {
+  // The job carries no payload and its queue runs one at a time, so one sweep
+  // per invocation is the whole job.
+  try {
+    await runSweep();
+  } catch (error) {
+    logError("sweep_stale_runs_failed", error);
+    throw error;
   }
 }
 

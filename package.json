@@ -13,7 +13,8 @@
     "start:worker": "tsx worker/index.ts",
     "lint": "eslint",
     "test": "vitest run",
-    "test:queue": "bash scripts/test-queue.sh"
+    "test:queue": "bash scripts/test-queue.sh",
+    "test:migrations": "bash scripts/test-migrations.sh"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.120.0",

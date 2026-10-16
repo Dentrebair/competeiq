@@ -1,6 +1,7 @@
 import { Pool } from "pg";
 
 import { requireEnv } from "@/lib/env";
+import { logError } from "./log";
 import { databaseConnection } from "@/lib/queue/connection";
 import type { AlertRow, BaselineEntry, BaselineRow } from "@/lib/pipeline/signal-evaluation";
 import type { BaselineHistoryRow } from "@/lib/pipeline/baseline-history";
@@ -27,16 +28,6 @@ export function getPipelineDb(): Pool {
 export interface CompetitorRow {
   id: string;
   name: string;
-}
-
-/** `pipeline_worker` has select on competitors (07, PART 4). */
-export async function getCompetitor(competitorId: string): Promise<CompetitorRow | null> {
-  const db = getPipelineDb();
-  const { rows } = await db.query<CompetitorRow>(
-    `select id, name from public.competitors where id = $1`,
-    [competitorId],
-  );
-  return rows[0] ?? null;
 }
 
 export interface ScrapeTargetRow {
@@ -134,7 +125,7 @@ export async function updateScrapeRunStatus(
 ): Promise<void> {
   const db = getPipelineDb();
   const terminal = status === "succeeded" || status === "failed";
-  await db.query(
+  const result = await db.query(
     `update public.scrape_runs
         set status = $2,
             error = $3,
@@ -145,6 +136,16 @@ export async function updateScrapeRunStatus(
       where run_id = $1`,
     [runId, status, error ?? null, datasetId ?? null, terminal, apifyStatus ?? null],
   );
+
+  // An update that matches no row reports success to Postgres, whether the row is
+  // missing or row-level security is silently filtering it out. The latter is how
+  // every status write once went nowhere while runs looked stuck, so say so loudly.
+  if (result.rowCount === 0) {
+    logError("scrape_run_update_matched_no_row", new Error(`No scrape_runs row updated for ${runId}`), {
+      runId,
+      status,
+    });
+  }
 }
 
 export interface StaleRunRow {
@@ -205,7 +206,6 @@ export interface PersistRunParams {
  * are what actually prevent that, not this function.
  */
 export async function persistProcessedRun({
-  runId,
   competitorId,
   alerts,
   baseline,
