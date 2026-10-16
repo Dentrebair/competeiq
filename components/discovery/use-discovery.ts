@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { DiscoveryFrame, DiscoveryRequest, DiscoveryStage } from "@/lib/discovery-frames";
 import { readNdjson } from "@/lib/ndjson";
+import { holdAtComplete } from "@/lib/progress-color";
 import type { CompetitorSuggestion } from "@/lib/types/database";
 
 /**
@@ -145,7 +146,14 @@ export function useDiscovery(initial: CompetitorSuggestion[] = []) {
       } finally {
         running.current = false;
         if (!abort.signal.aborted) {
-          setState((prev) => ({ ...prev, status: "idle", percent: finished && !prev.error ? 100 : prev.percent }));
+          let failed = false;
+          setState((prev) => {
+            failed = prev.error !== null;
+            return failed || !finished ? prev : { ...prev, percent: 100 };
+          });
+          // A search that finished rests at 100% for a moment before the progress gives way to the results.
+          if (finished && !failed) await holdAtComplete();
+          if (!abort.signal.aborted) setState((prev) => ({ ...prev, status: "idle" }));
         }
       }
     })();

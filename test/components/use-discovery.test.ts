@@ -44,6 +44,16 @@ describe("useDiscovery", () => {
     expect(state.error).toBeNull();
   });
 
+  it("stays running at 100% for a moment before giving way to the results", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => stream([results(true)])));
+    const { result } = renderHook(() => useDiscovery());
+    act(() => result.current.start({ mode: "profile" }));
+
+    await waitFor(() => expect(result.current.state.percent).toBe(100));
+    expect(result.current.state.status).toBe("running");
+    await waitFor(() => expect(result.current.state.status).toBe("idle"));
+  });
+
   it("never lets the percent move backwards", async () => {
     vi.stubGlobal("fetch", vi.fn(async () =>
       stream([

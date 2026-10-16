@@ -207,6 +207,25 @@ describe("useAnalysis", () => {
     expect(signal?.aborted).toBe(true);
   });
 
+  it("rests at 100% before handing over the result", async () => {
+    const live = liveResponse();
+    fetchMock.mockResolvedValue(live.response);
+    const onAnalysed = vi.fn();
+    const { result } = renderHook(() => useAnalysis(7, onAnalysed));
+
+    act(() => result.current.start());
+    await waitFor(() => expect(result.current.status).toBe("running"));
+    live.send({ type: "done", analysis: ANALYSIS });
+    live.close();
+
+    await waitFor(() => expect(result.current.completing).toBe(true));
+    expect(onAnalysed).not.toHaveBeenCalled();
+    expect(result.current.status).toBe("running");
+
+    await waitFor(() => expect(onAnalysed).toHaveBeenCalledWith(ANALYSIS));
+    await waitFor(() => expect(result.current.status).toBe("idle"));
+  });
+
   it("stops on request: aborts the call, goes idle, and shows no error", async () => {
     const live = liveResponse();
     let signal: AbortSignal | undefined;

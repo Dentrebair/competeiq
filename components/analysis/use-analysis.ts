@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { AnalysisFrame } from "@/lib/analysis";
 import { readNdjson } from "@/lib/ndjson";
+import { holdAtComplete } from "@/lib/progress-color";
 import type { AlertAnalysis } from "@/lib/types/database";
 
 /**
@@ -20,6 +21,8 @@ export interface AnalysisRun {
   status: "idle" | "running";
   /** The reasoning steps reached so far, in order. */
   phases: string[];
+  /** The analysis is saved and the ring is resting at 100% before the result replaces it. */
+  completing: boolean;
   /** The reasoning is finished and the answer is being written. */
   writing: boolean;
   /** When this run began, for the elapsed clock. */
@@ -34,6 +37,7 @@ export function useAnalysis(alertId: number, onAnalysed: (analysis: AlertAnalysi
   const [status, setStatus] = useState<"idle" | "running">("idle");
   const [phases, setPhases] = useState<string[]>([]);
   const [writing, setWriting] = useState(false);
+  const [completing, setCompleting] = useState(false);
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -55,6 +59,7 @@ export function useAnalysis(alertId: number, onAnalysed: (analysis: AlertAnalysi
     setStatus("running");
     setPhases([]);
     setWriting(false);
+    setCompleting(false);
     setError(null);
     setStartedAt(Date.now());
 
@@ -81,6 +86,10 @@ export function useAnalysis(alertId: number, onAnalysed: (analysis: AlertAnalysi
             setWriting(true);
           } else if (frame.type === "done") {
             finished = true;
+            // Show it complete, then hand over: the ring reaching 100% is the cue that it worked.
+            setCompleting(true);
+            await holdAtComplete();
+            if (abort.signal.aborted) return;
             onDone.current(frame.analysis as AlertAnalysis);
           } else if (frame.type === "error") {
             finished = true;
@@ -107,7 +116,8 @@ export function useAnalysis(alertId: number, onAnalysed: (analysis: AlertAnalysi
     setStatus("idle");
     setPhases([]);
     setWriting(false);
+    setCompleting(false);
   }, []);
 
-  return { status, phases, writing, startedAt, error, start, stop };
+  return { status, phases, writing, completing, startedAt, error, start, stop };
 }

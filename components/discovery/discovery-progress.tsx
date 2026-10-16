@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 
 import type { DiscoveryState } from "@/components/discovery/use-discovery";
-import { ProgressRing } from "@/components/ui/progress-ring";
+import { ProgressPanel } from "@/components/ui/progress-ring";
 
 /**
  * What the operator sees while competitors are being found (one to three minutes):
@@ -63,53 +63,34 @@ export function DiscoveryProgress({
   const lines = state.activity.slice(-VISIBLE_LINES);
   const offset = state.activity.length - lines.length;
   const hasResults = state.suggestions.length > 0;
+  const manyRounds = state.round !== null && state.rounds !== null && state.rounds > 1;
 
   return (
-    <div role="status" aria-live="polite" className={`rounded-xl border border-border bg-surface p-4 ${className}`}>
-      <div className="flex items-start gap-4">
-        <ProgressRing percent={state.percent} spinning />
+    <ProgressPanel
+      percent={state.percent}
+      title={state.label || "Starting"}
+      detail={manyRounds ? `Round ${state.round} of up to ${state.rounds}` : undefined}
+      trailing={<span className="text-sm tabular-nums text-ink-muted">{formatElapsed(elapsed)}</span>}
+      onStop={onStop}
+      stopLabel={hasResults ? "Stop and keep these" : "Cancel"}
+      className={className}
+    >
+      {lines.length > 0 ? (
+        <ul className="mt-2 space-y-1 text-sm">
+          {lines.map((line, index) => (
+            <li key={offset + index} className={`flex items-start gap-2 ${index === lines.length - 1 ? "text-ink" : "text-ink-muted"}`}>
+              <Mark tone={line.tone} />
+              <span className="min-w-0 break-words">{line.text}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
 
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-            <p className="text-base font-semibold text-ink">{state.label || "Starting"}</p>
-            <span className="text-sm tabular-nums text-ink-muted">{formatElapsed(elapsed)}</span>
-          </div>
-
-          {state.round !== null && state.rounds !== null && state.rounds > 1 ? (
-            <p className="text-sm text-ink-muted">
-              Round {state.round} of up to {state.rounds}
-            </p>
-          ) : null}
-
-          {lines.length > 0 ? (
-            <ul className="mt-2 space-y-1 text-sm">
-              {lines.map((line, index) => (
-                <li
-                  key={offset + index}
-                  className={`flex items-start gap-2 ${index === lines.length - 1 ? "text-ink" : "text-ink-muted"}`}
-                >
-                  <Mark tone={line.tone} />
-                  <span className="min-w-0 break-words">{line.text}</span>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-
-          <p className="mt-3 text-sm text-ink-faint">
-            {hasResults
-              ? "The first matches are below and it is still looking for stronger ones."
-              : "Usually one to three minutes. The first matches appear as soon as the first round finishes."}
-          </p>
-
-          <button
-            type="button"
-            onClick={onStop}
-            className="mt-2 text-sm font-medium text-ink-muted underline-offset-4 hover:text-ink hover:underline"
-          >
-            {hasResults ? "Stop here and keep these" : "Cancel"}
-          </button>
-        </div>
-      </div>
-    </div>
+      <p className="mt-3 text-sm text-ink-faint">
+        {hasResults
+          ? "The first matches are below and it is still looking for stronger ones."
+          : "Usually one to three minutes. The first matches appear as soon as the first round finishes."}
+      </p>
+    </ProgressPanel>
   );
 }

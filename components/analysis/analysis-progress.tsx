@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 
 import type { AnalysisRun } from "@/components/analysis/use-analysis";
-import { ProgressRing } from "@/components/ui/progress-ring";
+import { ProgressPanel } from "@/components/ui/progress-ring";
 
 /**
  * What the operator sees while the deeper analysis runs (30 to 40 seconds): the
@@ -11,8 +11,8 @@ import { ProgressRing } from "@/components/ui/progress-ring";
  *
  * The model cannot say how far along it is, so the percent is an estimate: it
  * eases towards 90 over the time these usually take, and jumps forward when the
- * model's own reasoning steps arrive and when it starts writing. It never reaches
- * 100 here; the box simply gives way to the result.
+ * model's own reasoning steps arrive and when it starts writing. It reaches 100 only
+ * when the analysis is saved, rests there briefly, and then gives way to the result.
  */
 
 const TYPICAL_SECONDS = 25;
@@ -47,28 +47,13 @@ export function AnalysisProgress({
   label = "Working out your options",
   className = "",
 }: {
-  run: Pick<AnalysisRun, "phases" | "writing" | "startedAt" | "stop">;
+  run: Pick<AnalysisRun, "phases" | "writing" | "startedAt" | "stop"> & { completing?: boolean };
   label?: string;
   className?: string;
 }) {
   const elapsed = useElapsedSeconds(run.startedAt);
-  const percent = analysisPercent(elapsed, run.phases.length, run.writing);
-  const doing = run.writing ? "Writing the options" : (run.phases.at(-1) ?? "Getting started");
+  const percent = run.completing ? 100 : analysisPercent(elapsed, run.phases.length, run.writing);
+  const doing = run.completing ? "Done" : run.writing ? "Writing the options" : (run.phases.at(-1) ?? "Getting started");
 
-  return (
-    <div role="status" aria-live="polite" className={`flex items-center gap-4 rounded-xl border border-border bg-surface p-4 ${className}`}>
-      <ProgressRing percent={percent} spinning label={`${label}, about ${percent}% done`} />
-      <div className="min-w-0 flex-1">
-        <p className="text-base font-semibold text-ink">{label}</p>
-        <p className="truncate text-sm text-ink-muted">{doing}</p>
-      </div>
-      <button
-        type="button"
-        onClick={run.stop}
-        className="shrink-0 rounded-lg border border-border px-3 py-1.5 text-sm font-medium text-ink-muted transition-colors hover:border-border-strong hover:text-ink"
-      >
-        Stop
-      </button>
-    </div>
-  );
+  return <ProgressPanel percent={percent} title={label} detail={doing} onStop={run.stop} className={`items-center ${className}`} />;
 }

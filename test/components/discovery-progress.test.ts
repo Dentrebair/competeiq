@@ -47,7 +47,7 @@ describe("DiscoveryProgress", () => {
   it("offers Cancel with nothing found yet, and keeping results once there are some", () => {
     expect(render()).toContain("Cancel");
     const out = render({ suggestions: [{ id: "1" }] as never });
-    expect(out).toContain("Stop here and keep these");
+    expect(out).toContain("Stop and keep these");
     expect(out).not.toContain("Cancel");
   });
 });

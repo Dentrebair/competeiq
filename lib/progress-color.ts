@@ -1,16 +1,34 @@
 /**
- * The colour of a progress indicator at `percent`: red at the start, through
- * yellow and orange, to green at the end. Built from the severity tokens, so it
- * follows the theme (including dark mode) instead of carrying its own hex values.
+ * The app's progress palette: a light red at the start, through yellow and
+ * orange, to a grass green at 100%. Fixed colours rather than theme tokens so it
+ * reads as the same bright, friendly ramp in light and dark mode.
+ *
+ * Interpolated in HSL, so the orange-to-green stretch passes through lime instead
+ * of muddying to brown.
  */
-const STOPS = ["var(--sev-critical)", "var(--sev-medium)", "var(--sev-high)", "var(--sev-low)"] as const;
+type Stop = { at: number; h: number; s: number; l: number };
+
+export const PROGRESS_STOPS: readonly Stop[] = [
+  { at: 0, h: 2, s: 90, l: 68 }, // light red
+  { at: 33, h: 48, s: 96, l: 62 }, // yellow
+  { at: 66, h: 27, s: 96, l: 64 }, // orange
+  { at: 100, h: 100, s: 62, l: 46 }, // grass green
+];
 
 export function progressColor(percent: number): string {
-  const clamped = Math.min(100, Math.max(0, Number.isFinite(percent) ? percent : 0));
-  const position = (clamped / 100) * (STOPS.length - 1);
-  const index = Math.min(STOPS.length - 2, Math.floor(position));
-  const into = Math.round((position - index) * 100);
-  if (into === 0) return STOPS[index];
-  if (into === 100) return STOPS[index + 1];
-  return `color-mix(in oklab, ${STOPS[index + 1]} ${into}%, ${STOPS[index]})`;
+  const p = Math.min(100, Math.max(0, Number.isFinite(percent) ? percent : 0));
+  const upper = PROGRESS_STOPS.findIndex((stop) => p <= stop.at);
+  const to = PROGRESS_STOPS[upper === -1 ? PROGRESS_STOPS.length - 1 : upper];
+  const from = PROGRESS_STOPS[Math.max(0, (upper === -1 ? PROGRESS_STOPS.length - 1 : upper) - 1)];
+  const t = to.at === from.at ? 1 : (p - from.at) / (to.at - from.at);
+  const mix = (a: number, b: number) => Math.round((a + (b - a) * t) * 10) / 10;
+  return `hsl(${mix(from.h, to.h)} ${mix(from.s, to.s)}% ${mix(from.l, to.l)}%)`;
 }
+
+/**
+ * How long a finished ring rests at 100% before the result replaces it, so the
+ * operator sees it complete rather than vanish at 80%.
+ */
+export const COMPLETE_HOLD_MS = 700;
+
+export const holdAtComplete = (ms: number = COMPLETE_HOLD_MS) => new Promise<void>((resolve) => setTimeout(resolve, ms));
