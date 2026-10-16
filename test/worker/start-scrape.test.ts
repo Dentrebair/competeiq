@@ -20,6 +20,9 @@ const db = vi.hoisted(() => ({
 }));
 vi.mock("@/worker/db", () => db);
 
+const follow = vi.hoisted(() => ({ followRun: vi.fn(async () => {}) }));
+vi.mock("@/worker/follow-run", () => follow);
+
 const compat = vi.hoisted(() => ({ checkShopifyCompat: vi.fn() }));
 vi.mock("@/lib/store-compat", () => compat);
 
@@ -123,6 +126,12 @@ describe("startScrape", () => {
         headersTemplate: JSON.stringify({ "x-webhook-secret": "test-secret" }),
       },
     ]);
+  });
+
+  it("does not watch the run itself when a webhook will announce it", async () => {
+    mockApifyRunStart({ runId: "run-hooked" });
+    await startScrape(jobFor("comp-1"));
+    expect(follow.followRun).not.toHaveBeenCalled();
   });
 
   it("strips a trailing slash from APP_URL rather than double-slashing the webhook path", async () => {
@@ -245,6 +254,7 @@ describe("webhook address", () => {
     const url = (fetchMock.mock.calls[0] as unknown as [string])[0];
     expect(url).not.toContain("webhooks=");
     expect(url).toContain("timeout=300");
+    expect(follow.followRun).toHaveBeenCalledWith("run-local");
     expect(db.recordScrapeRun).toHaveBeenCalledWith("run-local", "comp-1", undefined, undefined);
   });
 

@@ -6,6 +6,7 @@ import type { JobData } from "@/lib/queue/jobs";
 import { requireEnv } from "@/lib/env";
 import { FREE_TIER_MAX_PRODUCTS_PER_COMPETITOR } from "@/lib/tier";
 import { log, logError } from "../log";
+import { followRun } from "../follow-run";
 import { describeStartFailure } from "../start-errors";
 import { BLOCKED_RUN_PREFIX } from "@/lib/scrape-runs";
 import { checkShopifyCompat, type CompatResult } from "@/lib/store-compat";
@@ -137,6 +138,11 @@ async function runStartScrape(
   const run = await startApifyRun(competitor.url);
   await recordScrapeRun(run.id, competitor.id, signalTypes, retryCount);
 
+  // No webhook will announce this run's end, so watch it ourselves rather than
+  // leave the card waiting for the sweep. Not awaited: the job is done once the run
+  // is started, and the sweep covers a restart mid-watch.
+  if (!run.webhook) void followRun(run.id);
+
   log("start_scrape_run_created", { competitorId, runId: run.id });
 }
 
@@ -194,7 +200,7 @@ export function isPublicWebhookUrl(appUrl: string): boolean {
   );
 }
 
-async function startApifyRun(url: string): Promise<{ id: string }> {
+async function startApifyRun(url: string): Promise<{ id: string; webhook: boolean }> {
   // Trailing slash on APP_URL (easy to paste in as-is from a browser address
   // bar) would otherwise double up before /api/webhooks/apify.
   const appUrl = requireEnv("APP_URL").replace(/\/+$/, "");
@@ -244,5 +250,5 @@ async function startApifyRun(url: string): Promise<{ id: string }> {
   }
 
   const body = (await res.json()) as { data: { id: string } };
-  return body.data;
+  return { id: body.data.id, webhook: webhookQuery !== "" };
 }
