@@ -14,4 +14,5 @@ for file in $(cd "$ROOT/supabase" && ls | grep -E '^[0-9]{2}-.*\.sql$' | sort); 
 done
 
 cd "$ROOT"
-npx vitest run test/queue
+# One file at a time: these tests share one database and clear its tables.
+npx vitest run test/queue --no-file-parallelism

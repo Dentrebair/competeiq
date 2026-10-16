@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   profile: { current: null as unknown },
   upserted: [] as Record<string, unknown>[],
   stored: new Map<string, Record<string, unknown>>(),
+  upsertOptions: undefined as Record<string, unknown> | undefined,
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -57,8 +58,9 @@ vi.mock("@/lib/supabase/server", () => ({
         },
         maybeSingle: () => Promise.resolve(resolve()),
         then: (done: (value: unknown) => unknown) => done(resolve()),
-        upsert: (rows: Record<string, unknown>[]) => {
+        upsert: (rows: Record<string, unknown>[], options?: Record<string, unknown>) => {
           mocks.upserted = rows;
+          mocks.upsertOptions = options;
           const withIds = rows.map((row): Record<string, unknown> => ({ ...row, id: `id-${row.domain}` }));
           for (const row of withIds) mocks.stored.set(row.domain as string, row);
           return { select: () => Promise.resolve({ data: withIds, error: null }) };
@@ -351,5 +353,15 @@ describe("what the screen shows after a search", () => {
 
     expect(result.suggestions!.map((s) => s.domain)).toEqual(["older.example"]);
     expect(result.rejected).toHaveLength(1);
+  });
+});
+
+describe("saving suggestions", () => {
+  it("ignores duplicates instead of merging, because the operator cannot update the dedupe key", async () => {
+    roundsOf([{ domain: "a.example", fit: "strong" }]);
+
+    await suggestCompetitors();
+
+    expect(mocks.upsertOptions).toEqual({ onConflict: "domain", ignoreDuplicates: true });
   });
 });

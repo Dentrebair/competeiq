@@ -663,7 +663,11 @@ async function searchAndVerifyCompetitors(
   if (kept.length) {
     const { data, error } = await supabase
       .from("competitor_suggestions")
-      .upsert(kept, { onConflict: "domain" })
+      // Ignore duplicates rather than update them. Every kept domain is one not seen
+      // before (they are excluded up front), so there is nothing to rewrite, and a
+      // merge would need UPDATE on `domain`, which is deliberately not granted: it is
+      // the dedupe key (supabase/05).
+      .upsert(kept, { onConflict: "domain", ignoreDuplicates: true })
       .select();
     if (error) return { ok: false, error: error.message };
     saved = (data ?? []) as CompetitorSuggestion[];
