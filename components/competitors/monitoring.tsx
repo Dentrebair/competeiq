@@ -391,9 +391,9 @@ function RunProgress({ run }: { run: ScrapeRun | null }) {
         >
           !
         </span>
-      ) : (
-        <ProgressRing percent={percent} size={36} spinning={active} label={`${stage}, ${percent}%`} />
-      )}
+      ) : active ? (
+        <ProgressRing percent={percent} size={36} spinning label={`${stage}, ${percent}%`} />
+      ) : null}
       <span className={`min-w-0 text-sm font-medium ${color.text}`} title={run.error ?? undefined}>
         {stage}
         {failed && run.error ? <span className="ml-1 font-normal">— {run.error}</span> : null}
@@ -827,7 +827,7 @@ function CompetitorCard({
               className="mr-1.5 flex items-center gap-2"
               title={`${coverage.tracked} of ${coverage.possible} signals tracked`}
             >
-              <ProgressRing percent={coverage.percent} size={36} label={`${coverage.percent}% of signals tracked`} />
+              <ProgressRing percent={coverage.percent} size={44} label={`${coverage.percent}% of signals tracked`} />
               <span className="tabular text-sm font-semibold leading-tight text-ink">
                 {coverage.tracked}/{coverage.possible}
                 <span className="block text-xs font-normal text-ink-faint">signals</span>
@@ -908,31 +908,32 @@ function CompetitorCard({
 
       <p className="mt-4 text-lg font-semibold text-ink">{competitor.name}</p>
       <p className="truncate text-sm text-ink-faint">{competitor.domain}</p>
-      <div className="mt-2">
+      <div className="mt-2 flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
         <RunProgress run={run} />
+
+        <div className="ml-auto text-right text-sm text-ink-faint">
+          {!scrapeActive && remainingMs !== null ? (
+            <p>
+              {remainingMs <= 0 ? (
+                "Next check due any moment"
+              ) : (
+                <>
+                  Next check in{" "}
+                  <span className="tabular font-medium text-ink-muted">{formatCountdown(remainingMs)}</span>
+                </>
+              )}
+            </p>
+          ) : null}
+          {coolingDown ? (
+            <p className="mt-0.5">
+              Run now again in{" "}
+              <span className="tabular font-medium text-ink-muted">
+                {formatCountdown(cooldownRemainingMs ?? 0)}
+              </span>
+            </p>
+          ) : null}
+        </div>
       </div>
-
-      {!scrapeActive && remainingMs !== null ? (
-        <p className="mt-1.5 text-sm text-ink-faint">
-          {remainingMs <= 0 ? (
-            "Next check due any moment"
-          ) : (
-            <>
-              Next check in{" "}
-              <span className="tabular font-medium text-ink-muted">{formatCountdown(remainingMs)}</span>
-            </>
-          )}
-        </p>
-      ) : null}
-
-      {coolingDown ? (
-        <p className="mt-1 text-sm text-ink-faint">
-          Run now again in{" "}
-          <span className="tabular font-medium text-ink-muted">
-            {formatCountdown(cooldownRemainingMs ?? 0)}
-          </span>
-        </p>
-      ) : null}
 
       <div className="mt-3.5 flex flex-wrap gap-1.5">
         {configs

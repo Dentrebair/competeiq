@@ -86,7 +86,7 @@ export function ProgressRing({
       ) : null}
       <span
         className="absolute inset-0 grid place-items-center font-semibold tabular-nums text-ink"
-        style={{ fontSize: Math.max(10, Math.round(size / 4.5)) }}
+        style={{ fontSize: Math.max(9, Math.round(size * 0.25)) }}
       >
         {clamped}%
       </span>
