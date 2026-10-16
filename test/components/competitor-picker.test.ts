@@ -42,7 +42,6 @@ const base = {
   belowThreshold: 0,
   hasSearched: true,
   openSlots: 2,
-  searching: false,
   onSearchAgain: () => {},
   onResolved: () => {},
 };
@@ -114,9 +113,8 @@ describe("CompetitorPicker states", () => {
     expect(out).not.toContain("Highest match first");
   });
 
-  it("shows progress while searching, and nothing before any search", () => {
-    expect(html({ searching: true })).toContain("Finding competitors");
-    expect(html({ hasSearched: false })).toBe("");
+  it("shows nothing before any search", () => {
+    expect(html({ hasSearched: false, suggestions: [] })).toBe("");
   });
 
   describe("how many are shown", () => {

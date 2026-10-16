@@ -4,8 +4,6 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/app/actions/onboarding", () => ({
   addSuggestedCompetitors: vi.fn(),
-  discoverFromInput: vi.fn(),
-  suggestCompetitors: vi.fn(),
 }));
 vi.mock("next/link", () => ({
   default: ({ href, children }: { href: string; children: ReactNode }) => createElement("a", { href }, children),

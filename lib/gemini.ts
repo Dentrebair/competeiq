@@ -169,6 +169,20 @@ export function usageOf(response: unknown): ModelUsage {
   };
 }
 
+/**
+ * The heading of a reasoning summary, e.g. "Evaluating the Options".
+ *
+ * Gemini streams its reasoning as short markdown paragraphs that open with a bold
+ * title. The title is what a person watching wants to read; the paragraph under it
+ * is too long and too much the model talking to itself. Null for a continuation
+ * chunk with no title, so it is not shown as a step of its own.
+ */
+export function thoughtTitle(summary: string): string | null {
+  const match = /^\s*\*\*(.+?)\*\*/.exec(summary);
+  const title = match?.[1].trim();
+  return title ? title : null;
+}
+
 /** Ask a question that needs the live web. Returns prose. */
 export async function geminiSearch(prompt: string, options: CallOptions = {}): Promise<string> {
   const response = await interact(
@@ -229,6 +243,8 @@ export interface ChatTurn {
 
 export type StreamEvent =
   | { type: "text"; text: string }
+  /** The model ran a web search. The query is not exposed while streaming; the fact of it is the progress. */
+  | { type: "search" }
   /** A summary of the model's reasoning so far, so a long think is not a silent pause. */
   | { type: "thinking"; text: string }
   | { type: "done"; usage: ModelUsage; truncated: boolean; model: string };
@@ -248,6 +264,12 @@ export interface StreamOptions extends CallOptions {
    * stream first, so a long structured answer can show its progress.
    */
   schema?: object;
+  /**
+   * Let the model search the web (Google Search grounding). Works together with
+   * `schema`, which is what lets one call both research and answer in structure,
+   * with no second call to extract the answer from prose.
+   */
+  search?: boolean;
 }
 
 /**
@@ -268,6 +290,7 @@ export async function* geminiStream(
 
   const body = requestBody(stepsFor(turns), options, {
     stream: true,
+    ...(options.search ? { tools: [{ type: "google_search" }] } : {}),
     ...(options.schema
       ? { response_format: { type: "text", mime_type: "application/json", schema: options.schema } }
       : {}),
@@ -333,6 +356,11 @@ export async function* geminiStream(
         if (event.event_type === "error") {
           const message = (event.error as { message?: string } | undefined)?.message;
           throw new GeminiError(`Gemini stopped the reply${message ? `: ${message}` : "."}`);
+        }
+
+        if (event.event_type === "step.start") {
+          const step = event.step as { type?: string } | undefined;
+          if (step?.type === "google_search_call") yield { type: "search" };
         }
 
         if (event.event_type === "step.delta") {

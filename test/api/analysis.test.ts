@@ -20,7 +20,8 @@ vi.mock("@/lib/dal", () => ({
   requireUserOrRespond: async () => (mocks.authorized.current ? null : Response.json({ error: "no" }, { status: 401 })),
 }));
 vi.mock("@/lib/brand-profile", () => ({ brandContextBlock: async () => "<brand>Mine</brand>\n" }));
-vi.mock("@/lib/gemini", () => ({
+vi.mock("@/lib/gemini", async (original) => ({
+  ...(await original<typeof import("@/lib/gemini")>()),
   isGeminiConfigured: () => mocks.configured.current,
   geminiStream: mocks.stream,
 }));

@@ -523,7 +523,21 @@ async function readPageData(origin: string): Promise<Partial<StoreRead> | null> 
  * model and record the result as `inferred`, so the uncertainty travels with the
  * data instead of being forgotten one screen later.
  */
-export async function readStore(input: string): Promise<StoreRead | null> {
+export interface ReadStoreOptions {
+  /**
+   * Stop after the Shopify check. For callers that can only use a Shopify store
+   * (competitor discovery), a store that is not one is rejected either way, and
+   * probing WooCommerce, page data and the homepage for it only adds waiting: one
+   * candidate took 10.7s of exactly that.
+   *
+   * A store that fails the check comes back with a note saying so, and with
+   * `platform: "unknown"`; it is not claimed to be reachable or unreachable,
+   * because the cheap check cannot tell those apart.
+   */
+  shopifyOnly?: boolean;
+}
+
+export async function readStore(input: string, options: ReadStoreOptions = {}): Promise<StoreRead | null> {
   const origin = normaliseStoreUrl(input);
   if (!origin) return null;
 
@@ -548,6 +562,10 @@ export async function readStore(input: string): Promise<StoreRead | null> {
   // declined to answer.
   const shopify = await readShopify(origin.origin);
   if (shopify) return { ...base, ...shopify, reachable: true };
+
+  if (options.shopifyOnly) {
+    return { ...base, reachable: false, note: "No public Shopify product feed was found." };
+  }
 
   const woo = await readWooCommerce(origin.origin);
   if (woo) return { ...base, ...woo, reachable: true };

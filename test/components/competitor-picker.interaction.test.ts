@@ -48,7 +48,6 @@ function mount(props: Partial<ComponentProps<typeof CompetitorPicker>> = {}) {
       belowThreshold: 0,
       hasSearched: true,
       openSlots: 2,
-      searching: false,
       onSearchAgain: () => {},
       onResolved,
       ...props,

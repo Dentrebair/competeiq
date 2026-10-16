@@ -42,7 +42,6 @@ export interface PickerProps {
   /** How many to show. Defaults to the configured display count. */
   maxShown?: number;
   variant?: "full" | "compact";
-  searching: boolean;
   /** Leave out where searching again makes no sense, e.g. alternatives to one specific site. */
   onSearchAgain?: () => void;
   /** Replaces the default heading, for suggestions that are not "matches for your business". */
@@ -125,7 +124,6 @@ export function CompetitorPicker({
   openSlots,
   maxShown = SHOWN_SUGGESTIONS,
   variant = "full",
-  searching,
   onSearchAgain,
   heading,
   onResolved,
@@ -224,14 +222,6 @@ export function CompetitorPicker({
   };
 
   const gap = compact ? "mt-4" : "mt-12";
-
-  if (searching) {
-    return (
-      <p role="status" className={`${gap} text-base text-ink-muted`}>
-        Finding competitors and checking each store. This can take up to a minute.
-      </p>
-    );
-  }
 
   if (suggestions.length === 0 && !hasSearched && added.length === 0) return null;
 

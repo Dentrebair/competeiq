@@ -11,7 +11,8 @@ import {
   runCompetitorNow,
   type CompetitorActionState,
 } from "@/app/actions/competitors";
-import { suggestAlternativesFor } from "@/app/actions/onboarding";
+import { DiscoveryProgress } from "@/components/discovery/discovery-progress";
+import { useDiscovery } from "@/components/discovery/use-discovery";
 import { Panel, PanelHeading } from "@/components/page-header";
 import { CompetitorPicker } from "@/components/store-setup/competitor-picker";
 import { TimeAgo } from "@/components/time-ago";
@@ -25,7 +26,7 @@ import {
   FREE_TIER_MAX_COMPETITORS,
   FREE_TIER_RUN_NOW_COOLDOWN_HOURS,
 } from "@/lib/tier";
-import type { Alert, Competitor, CompetitorSuggestion, ScrapeRun, SignalConfig } from "@/lib/types/database";
+import type { Alert, Competitor, ScrapeRun, SignalConfig } from "@/lib/types/database";
 
 /**
  * Who is monitored, and how often.
@@ -626,12 +627,10 @@ function AddCompetitor({
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
   const [state, setState] = useState<CompetitorActionState | null>(null);
-  const [alternatives, setAlternatives] = useState<CompetitorSuggestion[] | null>(null);
-  const [findingAlternatives, startAlternativesTransition] = useTransition();
+  const alt = useDiscovery();
 
   const reset = () => {
     setState(null);
-    setAlternatives(null);
   };
 
   if (!open) {
@@ -671,10 +670,7 @@ function AddCompetitor({
             // same-category competitor that actually runs on Shopify, rather
             // than leaving the operator with only a dead end.
             if (result.notShopify) {
-              startAlternativesTransition(async () => {
-                const alt = await suggestAlternativesFor(name, url);
-                setAlternatives(alt.suggestions ?? []);
-              });
+              alt.start({ mode: "alternatives", name, url });
             }
           })
         }
@@ -716,24 +712,23 @@ function AddCompetitor({
         ) : null}
       </form>
 
-      {findingAlternatives ? (
-        <p className="text-base text-ink-muted">Looking for a competitor in the same category we can actually monitor…</p>
+      {alt.state.status === "running" ? (
+        <DiscoveryProgress state={alt.state} onStop={alt.stop} />
       ) : null}
 
-      {alternatives ? (
-        alternatives.length ? (
+      {alt.state.hasSearched || alt.state.suggestions.length > 0 ? (
+        alt.state.suggestions.length ? (
           <div>
             <CompetitorPicker
               variant="compact"
               heading="Try one of these instead"
-              suggestions={alternatives}
+              suggestions={alt.state.suggestions}
               rejected={[]}
               belowThreshold={0}
               hasSearched
               openSlots={openSlots}
-              searching={false}
               onResolved={(ids, outcome) => {
-                setAlternatives((prev) => prev?.filter((s) => !ids.includes(s.id)) ?? null);
+                alt.remove(ids);
                 if (outcome === "added") {
                   onDone({ ok: true, error: null, warning: null });
                   setOpen(false);
@@ -741,12 +736,11 @@ function AddCompetitor({
               }}
             />
           </div>
-        ) : (
+        ) : alt.state.status === "idle" ? (
           <p className="text-base text-ink-faint">
-            No monitorable alternative turned up either. You can keep looking and add one by
-            hand once you find a Shopify store.
+            {alt.state.error ?? "No monitorable alternative turned up either. You can keep looking and add one by hand once you find a Shopify store."}
           </p>
-        )
+        ) : null
       ) : null}
     </div>
   );

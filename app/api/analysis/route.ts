@@ -4,12 +4,11 @@ import {
   ANALYSIS_SYSTEM_PROMPT,
   alertContext,
   parseAnalysis,
-  phaseTitle,
   type AnalysisFrame,
 } from "@/lib/analysis";
 import { brandContextBlock } from "@/lib/brand-profile";
 import { requireUserOrRespond } from "@/lib/dal";
-import { geminiStream, isGeminiConfigured, type StreamEvent } from "@/lib/gemini";
+import { geminiStream, isGeminiConfigured, thoughtTitle, type StreamEvent } from "@/lib/gemini";
 import { createClient } from "@/lib/supabase/server";
 import type { Alert } from "@/lib/types/database";
 
@@ -99,7 +98,7 @@ Give the deeper impact reading and the alternatives.`;
           signal: upstream.signal,
         })) {
           if (event.type === "thinking") {
-            const title = phaseTitle(event.text);
+            const title = thoughtTitle(event.text);
             if (title && title !== lastTitle) {
               lastTitle = title;
               send({ type: "phase", title });
@@ -110,7 +109,7 @@ Give the deeper impact reading and the alternatives.`;
               writing = true;
               send({ type: "writing" });
             }
-          } else {
+          } else if (event.type === "done") {
             finished = event;
           }
         }

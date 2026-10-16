@@ -354,7 +354,7 @@ export async function POST(request: Request) {
             // A summary of the reasoning, so a long think reads as progress
             // rather than a dead panel.
             controller.enqueue(encodeFrame({ type: "thinking", text: event.text }));
-          } else {
+          } else if (event.type === "done") {
             truncated = event.truncated;
           }
         }

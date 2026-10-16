@@ -9,6 +9,7 @@ import {
   isGeminiConfigured,
   modelFor,
   textOf,
+  thoughtTitle,
   usageOf,
   type StreamEvent,
 } from "@/lib/gemini";
@@ -128,6 +129,20 @@ describe("geminiJson and geminiJsonWithUsage", () => {
   it("says so when the reply is not JSON", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => ok(answer("sorry, here is prose"))));
     await expect(geminiJson("x", schema)).rejects.toThrow(/not valid JSON/);
+  });
+});
+
+describe("thoughtTitle", () => {
+  it("reads the bold title a reasoning summary opens with", () => {
+    expect(thoughtTitle("**Evaluating Potential Moves**\n\nI've quantified the impact of a price match.")).toBe("Evaluating Potential Moves");
+    expect(thoughtTitle("  **Analyzing the Deal**\n\nText")).toBe("Analyzing the Deal");
+  });
+
+  it("returns null for a continuation chunk with no title, so it is not shown as a step", () => {
+    expect(thoughtTitle("Dropping to $90 cuts profit per unit to $42.")).toBeNull();
+    expect(thoughtTitle("")).toBeNull();
+    expect(thoughtTitle("Some text **not at the start** of the chunk")).toBeNull();
+    expect(thoughtTitle("****")).toBeNull();
   });
 });
 
@@ -289,6 +304,33 @@ describe("geminiStream", () => {
     const { body } = sent(fetchMock);
     expect(body.response_format).toEqual({ type: "text", mime_type: "application/json", schema });
     expect(body.generation_config).toMatchObject({ thinking_level: "high", thinking_summaries: "auto" });
+  });
+
+  it("can search the web and answer in structure in the same call, reporting each search as it runs", async () => {
+    const searchStart = (id: string) => frame({ event_type: "step.start", index: 1, step: { type: "google_search_call", id } });
+    const fetchMock = vi.fn(async () =>
+      sse([thought("Exploring niches."), searchStart("c1"), searchStart("c2"), textDelta('{"candidates":[]}'), completed()]),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const schema = { type: "object", properties: {} };
+
+    const events = await collect(geminiStream(turns, { search: true, schema }));
+
+    const { body } = sent(fetchMock);
+    expect(body.tools).toEqual([{ type: "google_search" }]);
+    expect(body.response_format).toEqual({ type: "text", mime_type: "application/json", schema });
+    expect(events.filter((e) => e.type === "search")).toHaveLength(2);
+    expect(events.map((e) => e.type)).toEqual(["thinking", "search", "search", "text", "done"]);
+  });
+
+  it("does not report a search for any other step, and sends no tools unless asked", async () => {
+    const fetchMock = vi.fn(async () => sse([frame({ event_type: "step.start", step: { type: "thought" } }), completed()]));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const events = await collect(geminiStream(turns));
+
+    expect(events.some((e) => e.type === "search")).toBe(false);
+    expect(sent(fetchMock).body.tools).toBeUndefined();
   });
 
   it("sends no response format for an ordinary chat stream", async () => {

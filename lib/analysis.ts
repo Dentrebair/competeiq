@@ -169,19 +169,6 @@ export function parseAnalysis(text: string): AnalysisContent | null {
   return { deeper_impact, alternatives: checked };
 }
 
-/**
- * The heading of a reasoning summary, e.g. "Evaluating the Options".
- *
- * Gemini streams its reasoning as short markdown paragraphs that open with a bold
- * title. The title is what a person watching wants to read; the paragraph under it
- * is too long and too much the model talking to itself.
- */
-export function phaseTitle(summary: string): string | null {
-  const match = /^\s*\*\*(.+?)\*\*/.exec(summary);
-  const title = match?.[1].trim();
-  return title ? title : null;
-}
-
 /** How the route calls the model. The budget includes thinking (see lib/gemini.ts). */
 export const ANALYSIS_CALL = {
   tier: "reasoning",

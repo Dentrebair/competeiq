@@ -18,3 +18,6 @@ export const MIN_STRONG_MATCHES = 3;
 
 /** ...where "strong" means at least this percent. Weaker matches stay as a fallback, down to MIN_MATCH_PCT. */
 export const STRONG_MATCH_PCT = 85;
+
+/** How many searches a discovery will spend looking for enough strong matches. A round is about 45 seconds. */
+export const MAX_SEARCH_ROUNDS = 3;

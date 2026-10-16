@@ -2,8 +2,8 @@
 
 import { useId, useState, type FormEvent } from "react";
 
-import { discoverFromInput, suggestCompetitors } from "@/app/actions/onboarding";
-import { useCompetitorDiscovery } from "@/components/discovery/use-competitor-discovery";
+import { DiscoveryProgress } from "@/components/discovery/discovery-progress";
+import { useDiscovery } from "@/components/discovery/use-discovery";
 import { Panel } from "@/components/page-header";
 import { CompetitorPicker } from "@/components/store-setup/competitor-picker";
 import { MAX_DESCRIPTION_CHARS, classifyStoreInput } from "@/lib/store-input";
@@ -13,7 +13,7 @@ import type { CompetitorSuggestion } from "@/lib/types/database";
  * A quick way to find competitors without leaving the Overview: one box that
  * takes a web address or a description of the business.
  *
- * Same engine as Store Setup (`discoverFromInput`, the shared discovery hook and
+ * Same engine as Store Setup (the shared discovery stream, progress and
  * picker), deliberately different on the page: a single line instead of a full
  * onboarding card, and the compact picker. Store Setup is where an operator sets
  * up properly; this is for checking fast.
@@ -31,25 +31,19 @@ export function QuickCheck({
 }) {
   const inputId = useId();
   const hintId = useId();
-  const discovery = useCompetitorDiscovery(initialSuggestions);
+  const { state, start, stop, remove } = useDiscovery(initialSuggestions);
   const [value, setValue] = useState("");
-  const [error, setError] = useState<string | null>(null);
 
   const kind = classifyStoreInput(value);
+  const running = state.status === "running";
 
-  const submit = async (event: FormEvent) => {
+  const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (kind === "empty" || discovery.finding) return;
-    setError(null);
-    const failure = await discovery.run(() => discoverFromInput(value));
-    if (failure) setError(failure);
+    if (kind === "empty" || running) return;
+    start({ mode: "input", input: value });
   };
 
-  const searchFromSavedStore = async () => {
-    setError(null);
-    const failure = await discovery.run(suggestCompetitors);
-    if (failure) setError(failure);
-  };
+  const searchFromSavedStore = () => start({ mode: "profile" });
 
   return (
     <Panel className="p-5">
@@ -67,17 +61,17 @@ export function QuickCheck({
             value={value}
             onChange={(event) => setValue(event.target.value)}
             maxLength={MAX_DESCRIPTION_CHARS}
-            disabled={discovery.finding}
+            disabled={running}
             aria-describedby={hintId}
             placeholder="yourstore.com, or describe what you sell and to whom"
             className="min-w-0 flex-1 rounded-lg border border-border bg-surface px-4 py-2.5 text-base text-ink placeholder:text-ink-faint focus:border-accent focus:outline-2 focus:outline-offset-0 focus:outline-accent disabled:opacity-60"
           />
           <button
             type="submit"
-            disabled={kind === "empty" || discovery.finding}
+            disabled={kind === "empty" || running}
             className="whitespace-nowrap rounded-lg bg-accent px-5 py-2.5 text-base font-semibold text-accent-contrast transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {discovery.finding ? "Checking…" : "Check"}
+            {running ? "Checking…" : "Check"}
           </button>
         </div>
 
@@ -99,8 +93,8 @@ export function QuickCheck({
               {" "}
               <button
                 type="button"
-                onClick={() => void searchFromSavedStore()}
-                disabled={discovery.finding}
+                onClick={searchFromSavedStore}
+                disabled={running}
                 className="font-medium text-accent underline-offset-4 hover:underline disabled:opacity-60"
               >
                 Use my saved store ({savedStoreLabel})
@@ -110,23 +104,24 @@ export function QuickCheck({
         </p>
       </form>
 
-      {error ? (
+      {running ? <DiscoveryProgress state={state} onStop={stop} className="mt-4" /> : null}
+
+      {state.error ? (
         <p role="alert" className="mt-3 rounded-lg border border-sev-critical bg-sev-critical-wash px-4 py-3 text-sm font-medium text-sev-critical">
-          {error}
+          {state.error}
         </p>
       ) : null}
 
       <CompetitorPicker
         variant="compact"
-        suggestions={discovery.suggestions}
-        rejected={discovery.rejected}
-        belowThreshold={discovery.belowThreshold}
-        strongMatches={discovery.strongMatches}
-        hasSearched={discovery.hasSearched}
+        suggestions={state.suggestions}
+        rejected={state.rejected}
+        belowThreshold={state.belowThreshold}
+        strongMatches={state.strongMatches}
+        hasSearched={state.hasSearched && !running}
         openSlots={openSlots}
-        searching={discovery.finding}
-        onSearchAgain={() => void searchFromSavedStore()}
-        onResolved={(ids) => discovery.remove(ids)}
+        onSearchAgain={running ? undefined : searchFromSavedStore}
+        onResolved={(ids) => remove(ids)}
       />
     </Panel>
   );

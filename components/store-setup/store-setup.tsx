@@ -2,13 +2,9 @@
 
 import { useState, useTransition } from "react";
 
-import {
-  readStoreDraft,
-  readStoreDraftFromDescription,
-  saveBrandProfile,
-  suggestCompetitors,
-} from "@/app/actions/onboarding";
-import { useCompetitorDiscovery } from "@/components/discovery/use-competitor-discovery";
+import { readStoreDraft, saveBrandProfile } from "@/app/actions/onboarding";
+import { DiscoveryProgress } from "@/components/discovery/discovery-progress";
+import { useDiscovery } from "@/components/discovery/use-discovery";
 import { CompetitorPicker } from "@/components/store-setup/competitor-picker";
 import { MAX_DESCRIPTION_CHARS } from "@/lib/store-input";
 import type { BrandProfile, CompetitorSuggestion } from "@/lib/types/database";
@@ -28,14 +24,15 @@ export function StoreSetup({
   const [description, setDescription] = useState("");
   const [verified, setVerified] = useState(Boolean(profile?.url));
   const [error, setError] = useState<string | null>(null);
-  const discovery = useCompetitorDiscovery(initialSuggestions ?? []);
+  const { state, start, stop, remove } = useDiscovery(initialSuggestions ?? []);
   const [reading, startReading] = useTransition();
   const [, startSaving] = useTransition();
+  const running = state.status === "running";
+  const shownError = error ?? state.error;
 
-  const runDiscovery = async () => {
+  const runDiscovery = () => {
     setError(null);
-    const failure = await discovery.run(suggestCompetitors);
-    if (failure) setError(failure);
+    start({ mode: "profile" });
   };
 
   const verifyUrl = () =>
@@ -57,24 +54,10 @@ export function StoreSetup({
       }
     });
 
-  const discoverCompetitors = () =>
-    startReading(async () => {
-      setError(null);
-      const result = await readStoreDraftFromDescription(description);
-      if (result.ok) {
-        startSaving(async () => {
-          const saveResult = await saveBrandProfile(result.draft);
-          if (!saveResult.ok) {
-            setError(saveResult.error ?? "Could not save profile.");
-            return;
-          }
-          // Now discover competitors based on the saved profile
-          await runDiscovery();
-        });
-      } else {
-        setError(result.error);
-      }
-    });
+  const discoverCompetitors = () => {
+    setError(null);
+    start({ mode: "input", input: description });
+  };
 
   return (
     <main className="min-h-screen bg-gradient-to-br from-surface to-surface-sunken pb-20">
@@ -164,17 +147,17 @@ export function StoreSetup({
                 </button>
               ) : (
                 <button
-                  onClick={() => void runDiscovery()}
-                  disabled={discovery.finding}
+                  onClick={runDiscovery}
+                  disabled={running}
                   className="w-full rounded-lg bg-accent px-4 py-3 text-base font-semibold text-accent-contrast transition-all hover:bg-accent-hover disabled:opacity-60"
                 >
-                  {discovery.finding ? "Finding competitors…" : "Find competitors"}
+                  {running ? "Finding competitors…" : "Find competitors"}
                 </button>
               )}
 
-              {error && (
+              {shownError && (
                 <div role="alert" className="rounded-lg border border-sev-critical bg-sev-critical-wash px-4 py-3">
-                  <p className="text-sm font-medium text-sev-critical">{error}</p>
+                  <p className="text-sm font-medium text-sev-critical">{shownError}</p>
                 </div>
               )}
             </div>
@@ -206,31 +189,32 @@ export function StoreSetup({
 
               <button
                 onClick={discoverCompetitors}
-                disabled={reading || discovery.finding || !description.trim()}
+                disabled={running || !description.trim()}
                 className="w-full rounded-lg bg-accent px-4 py-3 text-base font-semibold text-accent-contrast transition-all hover:bg-accent-hover disabled:opacity-60"
               >
-                {reading || discovery.finding ? "Finding competitors…" : "Find competitors"}
+                {running ? "Finding competitors…" : "Find competitors"}
               </button>
 
-              {error && (
+              {shownError && (
                 <div role="alert" className="rounded-lg border border-sev-critical bg-sev-critical-wash px-4 py-3">
-                  <p className="text-sm font-medium text-sev-critical">{error}</p>
+                  <p className="text-sm font-medium text-sev-critical">{shownError}</p>
                 </div>
               )}
             </div>
           )}
         </div>
 
+        {running ? <DiscoveryProgress state={state} onStop={stop} className="mt-8" /> : null}
+
         <CompetitorPicker
-          suggestions={discovery.suggestions}
-          rejected={discovery.rejected}
-          belowThreshold={discovery.belowThreshold}
-          strongMatches={discovery.strongMatches}
-          hasSearched={discovery.hasSearched}
+          suggestions={state.suggestions}
+          rejected={state.rejected}
+          belowThreshold={state.belowThreshold}
+          strongMatches={state.strongMatches}
+          hasSearched={state.hasSearched && !running}
           openSlots={openSlots}
-          searching={discovery.finding}
-          onSearchAgain={() => void runDiscovery()}
-          onResolved={(ids) => discovery.remove(ids)}
+          onSearchAgain={running ? undefined : runDiscovery}
+          onResolved={(ids) => remove(ids)}
         />
       </div>
     </main>

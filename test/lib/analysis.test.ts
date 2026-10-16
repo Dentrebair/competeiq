@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ANALYSIS_CALL, alertContext, parseAnalysis, phaseTitle } from "@/lib/analysis";
+import { ANALYSIS_CALL, alertContext, parseAnalysis } from "@/lib/analysis";
 import type { Alert } from "@/lib/types/database";
 
 const good = {
@@ -36,20 +36,6 @@ describe("parseAnalysis", () => {
     ["a non-object alternative", JSON.stringify({ ...good, alternatives: ["Hold"] })],
   ])("refuses %s", (_label, text) => {
     expect(parseAnalysis(text)).toBeNull();
-  });
-});
-
-describe("phaseTitle", () => {
-  it("reads the bold title a reasoning summary opens with", () => {
-    expect(phaseTitle("**Evaluating Potential Moves**\n\nI've quantified the impact of a price match.")).toBe("Evaluating Potential Moves");
-    expect(phaseTitle("  **Analyzing the Deal**\n\nText")).toBe("Analyzing the Deal");
-  });
-
-  it("returns null for a continuation chunk with no title, so it is not shown as a step", () => {
-    expect(phaseTitle("Dropping to $90 cuts profit per unit to $42.")).toBeNull();
-    expect(phaseTitle("")).toBeNull();
-    expect(phaseTitle("Some text **not at the start** of the chunk")).toBeNull();
-    expect(phaseTitle("****")).toBeNull();
   });
 });
 
