@@ -55,6 +55,13 @@ describe("getSignalStatus — with history", () => {
     });
   });
 
+  it("does not call a long-quiet signal noisy on a stale count", () => {
+    expect(getSignalStatus(ago(45 * DAY), 9, ago(45 * DAY))).toEqual({
+      message: "Stable for 6w",
+      color: "stable",
+    });
+  });
+
   it("never uses a severity colour", () => {
     const colours = [
       getSignalStatus(null, 0, ago(MIN)).color,

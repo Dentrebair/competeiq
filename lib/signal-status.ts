@@ -65,7 +65,9 @@ export function getSignalStatus(
 
   // Check for "noise" pattern: too many changes in 30 days
   const NOISE_THRESHOLD = 5; // 5+ changes = noisy
-  if (change_count_30d >= NOISE_THRESHOLD) {
+  // The stored count is only refreshed when the signal changes, so it can
+  // outlive its window — ignore it once the last change is itself 30d old.
+  if (change_count_30d >= NOISE_THRESHOLD && daysSince < 30) {
     return {
       message: `Noise: ${change_count_30d} changes this month`,
       color: "watch",

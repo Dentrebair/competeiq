@@ -303,10 +303,19 @@ export async function persistProcessedRun({
     const changedSignalTypes = [...new Set(alerts.map((a) => a.signal_type))];
     if (changedSignalTypes.length > 0) {
       await client.query(
-        `update public.signal_configs
+        // Recounted from alerts, not incremented: an incrementing counter has
+        // no way to age out, so "30d" would quietly become "ever". Runs after
+        // this run's inserts in the same transaction, so it includes them.
+        `update public.signal_configs sc
             set last_change_at = now(),
-                change_count_30d = change_count_30d + 1
-          where competitor_id = $1 and signal_type = any($2)`,
+                change_count_30d = (
+                  select count(*)::int
+                    from public.alerts a
+                   where a.competitor_id = sc.competitor_id
+                     and a.signal_type = sc.signal_type
+                     and a.created_at > now() - interval '30 days'
+                )
+          where sc.competitor_id = $1 and sc.signal_type = any($2)`,
         [competitorId, changedSignalTypes],
       );
     }
