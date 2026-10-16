@@ -11,6 +11,7 @@ import {
 } from "@/lib/anthropic";
 import { requireUser } from "@/lib/dal";
 import { MIN_MATCH_PCT, matchScore, type ModelFit } from "@/lib/competitor-match";
+import { MAX_SUGGESTIONS, MIN_STRONG_MATCHES, STRONG_MATCH_PCT } from "@/lib/discovery-config";
 import { checkShopifyCompat, type CompatResult } from "@/lib/store-compat";
 import {
   fetchPageText,
@@ -21,6 +22,7 @@ import {
   type StoreRead,
 } from "@/lib/store-reader";
 import { isKnownSignalType, isSignalLive, type SignalType } from "@/lib/signals";
+import { classifyStoreInput } from "@/lib/store-input";
 import { createClient } from "@/lib/supabase/server";
 import { FREE_TIER_MAX_COMPETITORS } from "@/lib/tier";
 import type { BrandProfile, CompetitorSuggestion } from "@/lib/types/database";
@@ -462,10 +464,11 @@ export interface SuggestionResult {
   rejected?: { domain: string; reason: string }[];
   /** Verified stores scored under the display threshold, so the operator knows they were seen and set aside. */
   belowThreshold?: number;
+  /** How many of the suggestions reached the strong-match bar. Null when nothing was scored. */
+  strongMatches?: number | null;
 }
 
-/** What a full discovery aims for, and how many searches it will spend getting there. */
-const TARGET_SUGGESTIONS = 8;
+/** How many searches discovery will spend looking for enough strong matches. */
 const MAX_SEARCH_ROUNDS = 3;
 
 /**
@@ -662,8 +665,19 @@ async function searchAndVerifyCompetitors(
   const kept: SuggestionRow[] = [];
   const rejected: { domain: string; reason: string }[] = [];
 
+  // Enough means enough *strong* matches, not enough names: three 45% stores
+  // are a worse answer than two 90% ones, so mediocre results keep the search
+  // going (up to maxRounds) rather than ending it. Unscored runs (no profile to
+  // compare with) can only count, so they stop at the maximum.
+  const enough = () => {
+    const open = kept.filter((row) => row.status === "suggested");
+    if (open.length >= MAX_SUGGESTIONS) return true;
+    if (!profile) return false;
+    return open.filter((row) => (row.match_score ?? 0) >= STRONG_MATCH_PCT).length >= MIN_STRONG_MATCHES;
+  };
+
   for (let round = 1; round <= maxRounds; round++) {
-    if (kept.filter((row) => row.status === "suggested").length >= TARGET_SUGGESTIONS) break;
+    if (enough()) break;
 
     const found = await findCandidates(promptFor([...seen]));
     if (!found.ok) {
@@ -688,7 +702,7 @@ async function searchAndVerifyCompetitors(
     }
   }
 
-  if (!kept.length) return { ok: true, suggestions: [], rejected, belowThreshold: 0 };
+  if (!kept.length) return { ok: true, suggestions: [], rejected, belowThreshold: 0, strongMatches: profile ? 0 : null };
 
   const { data: saved, error } = await supabase
     .from("competitor_suggestions")
@@ -701,13 +715,14 @@ async function searchAndVerifyCompetitors(
   const shown = rows
     .filter((row) => row.status === "suggested")
     .sort((a, b) => (b.match_score ?? -1) - (a.match_score ?? -1))
-    .slice(0, TARGET_SUGGESTIONS);
+    .slice(0, MAX_SUGGESTIONS);
 
   return {
     ok: true,
     suggestions: shown,
     rejected,
     belowThreshold: rows.filter((row) => row.status === "filtered").length,
+    strongMatches: profile ? shown.filter((row) => (row.match_score ?? 0) >= STRONG_MATCH_PCT).length : null,
   };
 }
 
@@ -769,6 +784,34 @@ none, partial, good, strong.`,
     profile,
     MAX_SEARCH_ROUNDS,
   );
+}
+
+/**
+ * One box, either kind of input: read the operator's own business from a web
+ * address or a description, save it as their brand profile, and find
+ * competitors for it. The Overview's quick check and Store Setup share this
+ * engine; only the screen around it differs.
+ *
+ * It saves the profile because discovery is driven by the saved profile, same
+ * as Store Setup — so a check from the Overview also updates "your store".
+ */
+export async function discoverFromInput(
+  raw: string,
+): Promise<SuggestionResult & { mode?: "url" | "description" }> {
+  await requireUser();
+
+  const kind = classifyStoreInput(raw);
+  if (kind === "empty") {
+    return { ok: false, error: "Enter your website address, or describe your business." };
+  }
+
+  const draft = kind === "url" ? await readStoreDraft(raw.trim()) : await readStoreDraftFromDescription(raw);
+  if (!draft.ok) return { ok: false, error: draft.error };
+
+  const saved = await saveBrandProfile(draft.draft);
+  if (!saved.ok) return { ok: false, error: saved.error ?? "Could not save your store profile." };
+
+  return { ...(await suggestCompetitors()), mode: kind };
 }
 
 /**

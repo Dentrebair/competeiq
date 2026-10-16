@@ -75,7 +75,12 @@ describe("capabilitiesFor", () => {
 
   it("offers the four live signals and notes what this store actually exposes", () => {
     const caps = capabilitiesFor(evidence);
-    expect(caps.map((c) => c.signal)).toEqual(["sku_price_change", "catalog_change", "promo_discount", "inventory_status"]);
+    expect(caps.filter((c) => !c.comingSoon).map((c) => c.signal)).toEqual([
+      "sku_price_change",
+      "catalog_change",
+      "promo_discount",
+      "inventory_status",
+    ]);
     expect(caps.find((c) => c.signal === "inventory_status")?.available).toBe(false);
     expect(caps.find((c) => c.signal === "promo_discount")).toMatchObject({
       available: true,
@@ -88,6 +93,13 @@ describe("capabilitiesFor", () => {
   });
 
   it("says plainly when nothing has been checked", () => {
-    expect(capabilitiesFor(null).every((c) => c.available && /Not checked/.test(c.note))).toBe(true);
+    const live = capabilitiesFor(null).filter((c) => !c.comingSoon);
+    expect(live.every((c) => c.available && /Not checked/.test(c.note))).toBe(true);
+  });
+
+  it("lists signals no integration collects yet, but never as selectable", () => {
+    const soon = capabilitiesFor(evidence).filter((c) => c.comingSoon);
+    expect(soon.map((c) => c.signal).sort()).toEqual(["ad_creative", "newsletter", "review_sentiment", "website_change"]);
+    expect(soon.every((c) => !c.available && c.note === "Coming soon")).toBe(true);
   });
 });

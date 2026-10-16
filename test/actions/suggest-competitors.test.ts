@@ -206,6 +206,45 @@ describe("suggestCompetitors", () => {
     expect(secondPrompt).toContain("woo1.example");
   });
 
+  it("stops as soon as it has three strong matches, without spending more searches", async () => {
+    roundsOf(
+      [
+        { domain: "a.example", fit: "strong" },
+        { domain: "b.example", fit: "strong" },
+        { domain: "c.example", fit: "strong" },
+      ],
+      [{ domain: "d.example", fit: "strong" }],
+    );
+
+    const result = await suggestCompetitors();
+
+    const searches = mocks.create.mock.calls.filter(([args]) => !args.output_config?.format);
+    expect(searches).toHaveLength(1);
+    expect(result.strongMatches).toBe(3);
+  });
+
+  it("keeps searching when matches are only middling, then reports how many were strong", async () => {
+    const middling = (domain: string): Spec => ({ domain, fit: "partial", categories: ["wallets"], price: [60, 200] });
+    roundsOf([middling("m1.example"), middling("m2.example")], [middling("m3.example")], [middling("m4.example")]);
+
+    const result = await suggestCompetitors();
+
+    const searches = mocks.create.mock.calls.filter(([args]) => !args.output_config?.format);
+    expect(searches).toHaveLength(3);
+    expect(result.suggestions!.length).toBe(4);
+    expect(result.strongMatches).toBe(0);
+  });
+
+  it("never returns more than the maximum", async () => {
+    roundsOf(
+      Array.from({ length: 11 }, (_, i): Spec => ({ domain: `s${i}.example`, fit: "strong" })),
+    );
+
+    const result = await suggestCompetitors();
+
+    expect(result.suggestions).toHaveLength(8);
+  });
+
   it("stops searching once the model has nothing new", async () => {
     roundsOf([{ domain: "a.example", fit: "strong" }], [{ domain: "a.example" }]);
 
@@ -255,7 +294,22 @@ describe("suggestAlternativesFor", () => {
 
     expect(result.suggestions!.map((s) => s.domain)).toEqual(["alt.example"]);
     expect(result.suggestions![0].match_score).toBeNull();
+    expect(result.strongMatches).toBeNull();
     const searches = mocks.create.mock.calls.filter(([args]) => !args.output_config?.format);
     expect(searches).toHaveLength(1);
+  });
+});
+
+describe("discoverFromInput", () => {
+  it("refuses empty input before touching anything", async () => {
+    const { discoverFromInput } = await import("@/app/actions/onboarding");
+    mocks.create.mockClear();
+    mocks.readStore.mockClear();
+
+    const result = await discoverFromInput("   ");
+
+    expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/website address, or describe/) });
+    expect(mocks.create).not.toHaveBeenCalled();
+    expect(mocks.readStore).not.toHaveBeenCalled();
   });
 });
