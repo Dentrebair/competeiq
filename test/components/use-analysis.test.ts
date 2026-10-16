@@ -207,6 +207,30 @@ describe("useAnalysis", () => {
     expect(signal?.aborted).toBe(true);
   });
 
+  it("stops on request: aborts the call, goes idle, and shows no error", async () => {
+    const live = liveResponse();
+    let signal: AbortSignal | undefined;
+    fetchMock.mockImplementation(async (_url: string, init: RequestInit) => {
+      signal = init.signal ?? undefined;
+      return live.response;
+    });
+    const onAnalysed = vi.fn();
+    const { result } = renderHook(() => useAnalysis(7, onAnalysed));
+
+    act(() => result.current.start());
+    await waitFor(() => expect(signal).toBeDefined());
+    act(() => result.current.stop());
+
+    expect(signal?.aborted).toBe(true);
+    expect(result.current).toMatchObject({ status: "idle", phases: [], error: null });
+    expect(onAnalysed).not.toHaveBeenCalled();
+
+    // And it can be started again afterwards.
+    fetchMock.mockImplementation(async () => liveResponse().response);
+    act(() => result.current.start());
+    await waitFor(() => expect(result.current.status).toBe("running"));
+  });
+
   it("calls the latest callback, not the one from when it started", async () => {
     const live = liveResponse();
     fetchMock.mockResolvedValue(live.response);

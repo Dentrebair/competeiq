@@ -26,6 +26,8 @@ export interface AnalysisRun {
   startedAt: number | null;
   error: string | null;
   start: () => void;
+  /** Stop the analysis. Nothing is saved, and the model stops being paid for. */
+  stop: () => void;
 }
 
 export function useAnalysis(alertId: number, onAnalysed: (analysis: AlertAnalysis) => void): AnalysisRun {
@@ -98,5 +100,14 @@ export function useAnalysis(alertId: number, onAnalysed: (analysis: AlertAnalysi
     })();
   }, [alertId]);
 
-  return { status, phases, writing, startedAt, error, start };
+  const stop = useCallback(() => {
+    if (!running.current) return;
+    controller.current?.abort();
+    running.current = false;
+    setStatus("idle");
+    setPhases([]);
+    setWriting(false);
+  }, []);
+
+  return { status, phases, writing, startedAt, error, start, stop };
 }

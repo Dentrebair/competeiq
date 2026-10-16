@@ -140,14 +140,15 @@ describe("startScrape", () => {
     db.getScrapeTarget.mockResolvedValue(null);
 
     await expect(startScrape(jobFor("missing"))).rejects.toThrow(/No active competitor/);
-    expect(db.recordScrapeRun).not.toHaveBeenCalled();
+    expect(db.recordScrapeRun.mock.calls.every(([id]) => String(id).startsWith("blocked:"))).toBe(true);
   });
 
   it("throws and never records a run when Apify rejects the start request", async () => {
     mockApifyRunStart({ ok: false });
 
     await expect(startScrape(jobFor("comp-1"))).rejects.toThrow(/Failed to start Apify run/);
-    expect(db.recordScrapeRun).not.toHaveBeenCalled();
+    // Only the failure is recorded (under a "blocked:" id), never a run that did not start.
+    expect(db.recordScrapeRun.mock.calls.every(([id]) => String(id).startsWith("blocked:"))).toBe(true);
   });
 
   describe("pre-check", () => {
@@ -253,5 +254,25 @@ describe("webhook address", () => {
       vi.fn(async () => new Response(JSON.stringify({ error: { message: "Input is not valid" } }), { status: 400, statusText: "Bad Request" })),
     );
     await expect(startScrape(jobFor("comp-1"))).rejects.toThrow(/400 Bad Request — Input is not valid/);
+  });
+});
+
+describe("a start that fails", () => {
+  it("is recorded as a failed run with a plain message, so the card shows it, and still throws for the retry", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: { message: "bad input" } }), { status: 400, statusText: "Bad Request" })));
+
+    await expect(startScrape(jobFor("comp-1"))).rejects.toThrow(/400/);
+
+    const [runId, competitorId] = db.recordScrapeRun.mock.calls[0];
+    expect(runId).toMatch(/^blocked:/);
+    expect(competitorId).toBe("comp-1");
+    expect(db.updateScrapeRunStatus).toHaveBeenCalledWith(runId, "failed", "Apify refused the run: bad input");
+    expect(db.recordRunError).toHaveBeenCalledWith("comp-1", "Apify refused the run: bad input");
+  });
+
+  it("still throws the original error if recording the failure also fails", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("x", { status: 500, statusText: "Err" })));
+    db.recordScrapeRun.mockRejectedValue(new Error("db down"));
+    await expect(startScrape(jobFor("comp-1"))).rejects.toThrow(/500/);
   });
 });

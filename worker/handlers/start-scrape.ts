@@ -6,6 +6,7 @@ import type { JobData } from "@/lib/queue/jobs";
 import { requireEnv } from "@/lib/env";
 import { FREE_TIER_MAX_PRODUCTS_PER_COMPETITOR } from "@/lib/tier";
 import { log, logError } from "../log";
+import { describeStartFailure } from "../start-errors";
 import { BLOCKED_RUN_PREFIX } from "@/lib/scrape-runs";
 import { checkShopifyCompat, type CompatResult } from "@/lib/store-compat";
 import {
@@ -57,8 +58,33 @@ export async function startScrape(jobs: Job<JobData["start_scrape"]>[]): Promise
       await runStartScrape(job.data.competitorId, job.data.signalTypes, job.retryCount);
     } catch (error) {
       logError("start_scrape_failed", error, { competitorId: job.data.competitorId });
+      await showStartFailure(job.data.competitorId, error, job.data.signalTypes, job.retryCount);
       throw error;
     }
+  }
+}
+
+/**
+ * A failed start must be visible on the card, not only in the worker's log: with
+ * no row at all the operator clicks Run Now and sees "Never run" forever. Recorded
+ * the same way as a refused run (and with the same prefix, so it does not start
+ * the Run Now cooldown). The job still throws afterwards so pg-boss retries it.
+ */
+async function showStartFailure(
+  competitorId: string,
+  error: unknown,
+  signalTypes?: string[],
+  retryCount?: number,
+): Promise<void> {
+  try {
+    const message = describeStartFailure(error);
+    const runId = `${BLOCKED_RUN_PREFIX}${randomUUID()}`;
+    await recordScrapeRun(runId, competitorId, signalTypes, retryCount);
+    await updateScrapeRunStatus(runId, "failed", message);
+    await recordRunError(competitorId, message);
+  } catch (surfacing) {
+    // Never let reporting the failure replace the failure itself.
+    logError("start_scrape_failure_not_recorded", surfacing, { competitorId });
   }
 }
 

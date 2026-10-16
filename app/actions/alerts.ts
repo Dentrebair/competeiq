@@ -2,6 +2,7 @@
 
 import { requireUser } from "@/lib/dal";
 import { createClient } from "@/lib/supabase/server";
+import { userError } from "@/lib/user-messages";
 
 export interface ActionResult {
   ok: boolean;
@@ -26,7 +27,7 @@ export async function markAlertRead(alertId: number): Promise<ActionResult> {
     .eq("id", alertId);
 
   if (error) {
-    return { ok: false, error: error.message };
+    return { ok: false, error: userError("mark_alert_read_failed", error.message, "Couldn't mark that as read. Try again.", { alertId }) };
   }
   return { ok: true };
 }
@@ -42,7 +43,7 @@ export async function markAlertUnread(alertId: number): Promise<ActionResult> {
     .eq("id", alertId);
 
   if (error) {
-    return { ok: false, error: error.message };
+    return { ok: false, error: userError("mark_alert_unread_failed", error.message, "Couldn't mark that as unread. Try again.", { alertId }) };
   }
   return { ok: true };
 }

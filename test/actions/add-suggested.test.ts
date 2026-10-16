@@ -153,7 +153,7 @@ describe("addSuggestedCompetitors: adding", () => {
       { id: "b", signals: ALL },
     ]);
 
-    expect(result.results[0]).toEqual({ id: "a", ok: false, error: "That suggestion no longer exists." });
+    expect(result.results[0]).toEqual({ id: "a", ok: false, error: "That suggestion is no longer available." });
     expect(result.results[1]).toMatchObject({ id: "b", ok: true });
   });
 });

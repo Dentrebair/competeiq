@@ -59,7 +59,7 @@ export function AnalysisProgress({
   label = "Analysing this move",
   className = "",
 }: {
-  run: Pick<AnalysisRun, "phases" | "writing" | "startedAt">;
+  run: Pick<AnalysisRun, "phases" | "writing" | "startedAt" | "stop">;
   label?: string;
   className?: string;
 }) {
@@ -103,6 +103,14 @@ export function AnalysisProgress({
       </ol>
 
       <p className="mt-3 text-sm text-ink-faint">{elapsed >= SLOW_AFTER_SECONDS ? SLOW : USUALLY}</p>
+
+      <button
+        type="button"
+        onClick={run.stop}
+        className="mt-2 text-sm font-medium text-ink-muted underline-offset-4 hover:text-ink hover:underline"
+      >
+        Stop
+      </button>
     </div>
   );
 }

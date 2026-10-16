@@ -23,6 +23,7 @@ import {
   FREE_TIER_MAX_COMPETITORS,
   FREE_TIER_RUN_NOW_COOLDOWN_HOURS,
 } from "@/lib/tier";
+import { QUEUE_NOT_CONFIGURED, userError } from "@/lib/user-messages";
 
 export interface CompetitorActionState {
   ok: boolean;
@@ -75,7 +76,7 @@ async function syncCompetitorSchedule(
   competitorId: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   if (!isQueueConfigured()) {
-    return { ok: false, error: "The pipeline queue is not configured." };
+    return { ok: false, error: QUEUE_NOT_CONFIGURED };
   }
 
   const supabase = await createClient();
@@ -232,7 +233,7 @@ export async function addCompetitor(
     if (error?.code === UNIQUE_VIOLATION) {
       return { ...EMPTY, error: `${domain} is already being monitored.` };
     }
-    return { ...EMPTY, error: error?.message ?? "Could not save that competitor." };
+    return { ...EMPTY, error: userError("add_competitor_failed", error?.message, "Couldn't save that competitor. Try again.") };
   }
 
   const { error: seedError } = await supabase.from("signal_configs").insert(
@@ -304,7 +305,7 @@ export async function updateSignalConfig(
     .eq("signal_type", signalType);
 
   if (error) {
-    return { ...EMPTY, error: error.message };
+    return { ...EMPTY, error: userError("update_signal_config_failed", error.message, "Couldn't save that change. Try again.", { competitorId }) };
   }
 
   const synced = await syncCompetitorSchedule(competitorId);
@@ -337,7 +338,7 @@ export async function setCompetitorActive(
     .eq("id", competitorId);
 
   if (error) {
-    return { ...EMPTY, error: error.message };
+    return { ...EMPTY, error: userError("set_competitor_active_failed", error.message, "Couldn't update that competitor. Try again.", { competitorId }) };
   }
 
   const synced = await syncCompetitorSchedule(competitorId);
@@ -386,7 +387,7 @@ export async function runCompetitorNow(
   }
 
   if (!isQueueConfigured()) {
-    return { ...EMPTY, error: "The pipeline queue is not configured." };
+    return { ...EMPTY, error: QUEUE_NOT_CONFIGURED };
   }
 
   if (await isPipelineLive()) {
@@ -418,8 +419,7 @@ export async function runCompetitorNow(
     return { ok: true, error: null, warning: null };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not queue the scrape.";
-    console.error(JSON.stringify({ event: "run_competitor_now_failed", competitorId, error: message }));
-    return { ...EMPTY, error: message };
+    return { ...EMPTY, error: userError("run_competitor_now_failed", message, "Couldn't start the check. Try again in a moment.", { competitorId }) };
   }
 }
 
@@ -444,7 +444,7 @@ export async function deleteCompetitor(competitorId: string): Promise<Competitor
     } catch (error) {
       const message = error instanceof Error ? error.message : "Could not clear the schedule.";
       console.error(JSON.stringify({ event: "delete_competitor_clear_schedule_failed", competitorId, error: message }));
-      return { ...EMPTY, error: `Could not clear the schedule before deleting: ${message}` };
+      return { ...EMPTY, error: "Couldn't stop its schedule, so nothing was deleted. Try again." };
     }
   }
 
@@ -452,8 +452,7 @@ export async function deleteCompetitor(competitorId: string): Promise<Competitor
   const { error } = await supabase.from("competitors").delete().eq("id", competitorId);
 
   if (error) {
-    console.error(JSON.stringify({ event: "delete_competitor_failed", competitorId, error: error.message }));
-    return { ...EMPTY, error: error.message };
+    return { ...EMPTY, error: userError("delete_competitor_failed", error.message, "Couldn't delete that competitor. Try again.", { competitorId }) };
   }
 
   revalidatePath("/competitors");

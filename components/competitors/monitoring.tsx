@@ -209,7 +209,7 @@ function runStageLabel(run: ScrapeRun): string {
     case "running":
       return "Scraping data";
     case "processing":
-      return "Digest";
+      return "Analysing changes";
     case "succeeded":
       return "Finished";
     case "failed":
@@ -399,7 +399,7 @@ function RunProgress({ run }: { run: ScrapeRun | null }) {
       <span className={`text-sm font-medium ${color.text}`} title={run.error ?? undefined}>
         {stage}
         {failed && run.error ? (
-          <span className="ml-1 max-w-48 truncate align-bottom font-normal">— {run.error}</span>
+          <span className="ml-1 font-normal">— {run.error}</span>
         ) : null}
         {!active ? (
           <>

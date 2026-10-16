@@ -5,6 +5,7 @@ import { isDigestStale } from "@/lib/digest";
 import { enqueue, isQueueConfigured } from "@/lib/queue/intake";
 import { createClient } from "@/lib/supabase/server";
 import type { Digest } from "@/lib/types/database";
+import { QUEUE_NOT_CONFIGURED, userError } from "@/lib/user-messages";
 
 /**
  * The digest request path.
@@ -114,7 +115,7 @@ export async function requestDigest(force = false): Promise<DigestRequestResult>
   }
 
   if (!isQueueConfigured()) {
-    return { outcome: "unavailable", digest: ready, error: "The pipeline queue is not configured." };
+    return { outcome: "unavailable", digest: ready, error: QUEUE_NOT_CONFIGURED };
   }
 
   // Take the lock before enqueuing, never after. The window between "job
@@ -134,7 +135,7 @@ export async function requestDigest(force = false): Promise<DigestRequestResult>
     return {
       outcome: "unavailable",
       digest: ready,
-      error: lockError?.message ?? "Could not take the digest lock.",
+      error: userError("digest_lock_failed", lockError?.message, "Couldn't start the briefing. Try again."),
     };
   }
 
@@ -155,7 +156,7 @@ export async function requestDigest(force = false): Promise<DigestRequestResult>
     return {
       outcome: "unavailable",
       digest: ready,
-      error: error instanceof Error ? error.message : "Could not queue the digest job.",
+      error: userError("digest_enqueue_failed", error, "Couldn't start the briefing. Try again."),
     };
   }
 }

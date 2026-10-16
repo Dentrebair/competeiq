@@ -18,6 +18,7 @@ import { MAX_DESCRIPTION_CHARS, MAX_URL_CHARS } from "@/lib/store-input";
 import { createClient } from "@/lib/supabase/server";
 import { FREE_TIER_MAX_COMPETITORS } from "@/lib/tier";
 import type { CompetitorSuggestion } from "@/lib/types/database";
+import { userError } from "@/lib/user-messages";
 
 /**
  * Onboarding: learn the operator's business from one URL, then propose
@@ -355,7 +356,7 @@ export async function saveBrandProfile(
     ? await supabase.from("brand_profile").update(fields).eq("id", (existing as { id: string }).id)
     : await supabase.from("brand_profile").insert(fields);
 
-  if (error) return { ok: false, error: error.message };
+  if (error) return { ok: false, error: userError("save_brand_profile_failed", error.message, "Couldn't save your store details. Try again.") };
 
   revalidatePath("/");
   revalidatePath("/competitors");
@@ -376,8 +377,8 @@ async function acceptSuggestion(
     .eq("id", id)
     .maybeSingle();
 
-  if (error) return { ok: false, error: error.message };
-  if (!data) return { ok: false, error: "That suggestion no longer exists." };
+  if (error) return { ok: false, error: userError("read_suggestion_failed", error.message, "Couldn't load that suggestion. Try again.") };
+  if (!data) return { ok: false, error: "That suggestion is no longer available." };
 
   const suggestion = data as CompetitorSuggestion;
 
@@ -466,6 +467,6 @@ export async function dismissSuggestion(id: string): Promise<{ ok: boolean; erro
     .update({ status: "dismissed" })
     .eq("id", id);
 
-  if (error) return { ok: false, error: error.message };
+  if (error) return { ok: false, error: userError("dismiss_suggestion_failed", error.message, "Couldn't dismiss that. Try again.") };
   return { ok: true };
 }

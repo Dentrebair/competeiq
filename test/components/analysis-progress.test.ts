@@ -4,8 +4,8 @@ import { describe, expect, it } from "vitest";
 
 import { AnalysisProgress, formatElapsed } from "@/components/analysis/analysis-progress";
 
-const render = (run: { phases: string[]; writing: boolean; startedAt: number | null }, props: { label?: string } = {}) =>
-  renderToStaticMarkup(createElement(AnalysisProgress, { run, ...props }));
+const render = (run: { phases: string[]; writing: boolean; startedAt: number | null; stop?: () => void }, props: { label?: string } = {}) =>
+  renderToStaticMarkup(createElement(AnalysisProgress, { run: { stop: () => {}, ...run }, ...props }));
 
 describe("AnalysisProgress", () => {
   it("says it has started, and nothing more, before the model has reported a step", () => {
@@ -61,5 +61,9 @@ describe("formatElapsed", () => {
   it("never shows a negative or fractional time", () => {
     expect(formatElapsed(-4)).toBe("0:00");
     expect(formatElapsed(9.9)).toBe("0:09");
+  });
+
+  it("offers a way to stop", () => {
+    expect(render({ phases: [], writing: false, startedAt: Date.now() })).toContain(">Stop<");
   });
 });
