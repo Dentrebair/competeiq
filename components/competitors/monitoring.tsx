@@ -822,6 +822,18 @@ function CompetitorCard({
         </span>
 
         <div className="flex items-center gap-1.5">
+          {coverage.possible > 0 ? (
+            <div
+              className="mr-1.5 flex items-center gap-2"
+              title={`${coverage.tracked} of ${coverage.possible} signals tracked`}
+            >
+              <ProgressRing percent={coverage.percent} size={36} label={`${coverage.percent}% of signals tracked`} />
+              <span className="tabular text-sm font-semibold leading-tight text-ink">
+                {coverage.tracked}/{coverage.possible}
+                <span className="block text-xs font-normal text-ink-faint">signals</span>
+              </span>
+            </div>
+          ) : null}
           <button
             type="button"
             disabled={
@@ -955,22 +967,18 @@ function CompetitorCard({
         )}
       </div>
 
-      <p className="tabular mt-4 flex items-center gap-2 text-sm text-ink-muted">
-        <span
-          aria-hidden
-          className={`size-1.5 rounded-full ${failing ? "bg-sev-critical" : "bg-sev-low"}`}
-        />
-        {failing ? <span className="font-medium text-sev-critical">Needs attention · </span> : null}
-        {coverage.possible === 0
-          ? "No signals can be tracked for this store"
-          : `${coverage.tracked} of ${coverage.possible} possible signals tracked · ${coverage.percent}%`}
-      </p>
+      {failing ? (
+        <p className="mt-4 flex items-center gap-2 text-sm font-medium text-sev-critical">
+          <span aria-hidden className="size-1.5 rounded-full bg-sev-critical" />
+          Needs attention
+        </p>
+      ) : null}
       {coverage.unsupported.length > 0 ? (
-        <p className="mt-1 pl-3.5 text-sm text-ink-faint">
+        <p className={`${failing ? "mt-1" : "mt-4"} text-sm text-ink-faint`}>
           {coverage.unsupported.map((u) => u.note).join(". ")}
         </p>
       ) : coverage.off.length > 0 ? (
-        <p className="mt-1 pl-3.5 text-sm text-ink-faint">
+        <p className={`${failing ? "mt-1" : "mt-4"} text-sm text-ink-faint`}>
           Not tracking {coverage.off.map((signal) => SIGNAL_TYPE_LABELS[signal].toLowerCase()).join(", ")}
         </p>
       ) : null}
@@ -1280,8 +1288,8 @@ export function Monitoring({
             description={(() => {
               const coverage = signalCoverage(selectedConfigs, selected.evidence);
               return coverage.possible === 0
-                ? "No signals can be tracked for this store."
-                : `${coverage.tracked} of ${coverage.possible} possible signals tracked for this store (${coverage.percent}%).`;
+                ? "This store can't be tracked for any signal."
+                : `${coverage.tracked}/${coverage.possible} signals tracked for this store (${coverage.percent}%).`;
             })()}
             aside={
               <div className="flex items-center gap-2">
