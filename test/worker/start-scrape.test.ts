@@ -14,8 +14,14 @@ import { FREE_TIER_MAX_PRODUCTS_PER_COMPETITOR } from "@/lib/tier";
 const db = vi.hoisted(() => ({
   getScrapeTarget: vi.fn(),
   recordScrapeRun: vi.fn(),
+  updateScrapeRunStatus: vi.fn(),
+  recordRunError: vi.fn(),
+  upsertCompetitorCompat: vi.fn(),
 }));
 vi.mock("@/worker/db", () => db);
+
+const compat = vi.hoisted(() => ({ checkShopifyCompat: vi.fn() }));
+vi.mock("@/lib/store-compat", () => compat);
 
 const { startScrape } = await import("@/worker/handlers/start-scrape");
 
@@ -44,6 +50,15 @@ beforeEach(() => {
   process.env.APIFY_WEBHOOK_SECRET = "test-secret";
   db.getScrapeTarget.mockResolvedValue(COMPETITOR);
   db.recordScrapeRun.mockResolvedValue(undefined);
+  db.updateScrapeRunStatus.mockResolvedValue(undefined);
+  db.recordRunError.mockResolvedValue(undefined);
+  db.upsertCompetitorCompat.mockResolvedValue(undefined);
+  compat.checkShopifyCompat.mockResolvedValue({
+    status: "ok",
+    reasons: [],
+    evidence: null,
+    checkedAt: "2026-10-16T00:00:00.000Z",
+  });
 });
 
 describe("startScrape", () => {
@@ -133,5 +148,74 @@ describe("startScrape", () => {
 
     await expect(startScrape(jobFor("comp-1"))).rejects.toThrow(/Failed to start Apify run/);
     expect(db.recordScrapeRun).not.toHaveBeenCalled();
+  });
+
+  describe("pre-check", () => {
+    it("checks the store's origin and records the verdict before starting a run", async () => {
+      db.getScrapeTarget.mockResolvedValue({ ...COMPETITOR, url: "https://acme.example/collections/all" });
+      mockApifyRunStart();
+
+      await startScrape(jobFor("comp-1"));
+
+      expect(compat.checkShopifyCompat).toHaveBeenCalledWith("https://acme.example");
+      expect(db.upsertCompetitorCompat).toHaveBeenCalledWith(
+        "comp-1",
+        expect.objectContaining({ status: "ok" }),
+      );
+    });
+
+    it("refuses a blocked store without spending an Apify run, and leaves a visible failed row", async () => {
+      compat.checkShopifyCompat.mockResolvedValue({
+        status: "blocked",
+        reasons: ["The store is password-protected, so its catalogue is not public."],
+        evidence: null,
+        checkedAt: "2026-10-16T00:00:00.000Z",
+      });
+      const fetchMock = vi.fn();
+      vi.stubGlobal("fetch", fetchMock);
+
+      await startScrape(jobFor("comp-1"));
+
+      expect(fetchMock).not.toHaveBeenCalled();
+      const [runId] = db.recordScrapeRun.mock.calls[0];
+      expect(runId).toMatch(/^blocked:/);
+      expect(db.updateScrapeRunStatus).toHaveBeenCalledWith(runId, "failed", expect.stringMatching(/password-protected/));
+      expect(db.recordRunError).toHaveBeenCalledWith("comp-1", expect.stringMatching(/password-protected/));
+    });
+
+    it("still starts the run on a warning, since Apify uses a different network", async () => {
+      compat.checkShopifyCompat.mockResolvedValue({
+        status: "warning",
+        reasons: ["The store appears bot-protected from our network."],
+        evidence: null,
+        checkedAt: "2026-10-16T00:00:00.000Z",
+      });
+      const fetchMock = mockApifyRunStart({ runId: "run-warn" });
+
+      await startScrape(jobFor("comp-1"));
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(db.recordScrapeRun).toHaveBeenCalledWith("run-warn", "comp-1", undefined, undefined);
+      expect(db.upsertCompetitorCompat).toHaveBeenCalledWith("comp-1", expect.objectContaining({ status: "warning" }));
+    });
+
+    it("does not let a failing check stop a scrape", async () => {
+      compat.checkShopifyCompat.mockRejectedValue(new Error("network down"));
+      const fetchMock = mockApifyRunStart({ runId: "run-after-check-failure" });
+
+      await startScrape(jobFor("comp-1"));
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(db.recordScrapeRun).toHaveBeenCalledWith("run-after-check-failure", "comp-1", undefined, undefined);
+    });
+
+    it("does not let failing to record the verdict stop a scrape", async () => {
+      db.upsertCompetitorCompat.mockRejectedValue(new Error("db down"));
+      const fetchMock = mockApifyRunStart();
+
+      await startScrape(jobFor("comp-1"));
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
   });
 });

@@ -1,3 +1,6 @@
+import type { MatchPart } from "@/lib/competitor-match";
+import type { CompatResult, CompatStatus } from "@/lib/store-compat";
+
 /**
  * Database types, hand-authored to match the live Supabase schema.
  *
@@ -379,9 +382,23 @@ export type CompetitorSuggestion = {
   verified: boolean;
   evidence: SuggestionEvidence;
   rationale: string | null;
-  status: "suggested" | "accepted" | "dismissed";
+  /** 'filtered' = scored below the display threshold; kept only so it is never proposed again. */
+  status: "suggested" | "accepted" | "dismissed" | "filtered";
+  /** Whole percent against the operator's brand profile. Null when there was no profile to compare with. */
+  match_score: number | null;
+  match_breakdown: MatchPart[];
+  /** The pre-Apify check found at suggestion time. `{}` for rows from before it existed. */
+  compat: Partial<CompatResult>;
   created_at: string;
   updated_at: string;
+}
+
+/** The worker's check of a competitor's site, re-run before every Apify run (supabase/22). */
+export type CompetitorCompat = {
+  competitor_id: string;
+  status: CompatStatus;
+  reasons: string[];
+  checked_at: string;
 }
 
 /** One alternative course of action. The tradeoff is what makes it choosable. */
@@ -524,6 +541,14 @@ export interface Database {
         Relationships: [];
       };
 
+      /** Worker-owned (supabase/22); the app only reads it. */
+      competitor_compat: {
+        Row: CompetitorCompat;
+        Insert: Record<string, never>;
+        Update: Record<string, never>;
+        Relationships: [];
+      };
+
       /** Read-only for the app (supabase/07) — flipped by hand in the SQL editor. */
       pipeline_state: {
         Row: PipelineState;
@@ -569,14 +594,30 @@ export interface Database {
           Partial<
             Pick<
               CompetitorSuggestion,
-              "platform" | "verified" | "evidence" | "rationale" | "status"
+              | "platform"
+              | "verified"
+              | "evidence"
+              | "rationale"
+              | "status"
+              | "match_score"
+              | "match_breakdown"
+              | "compat"
             >
           >;
         /** `domain` is deliberately not updatable — it is the dedupe key. */
         Update: Partial<
           Pick<
             CompetitorSuggestion,
-            "name" | "url" | "platform" | "verified" | "evidence" | "rationale" | "status"
+            | "name"
+            | "url"
+            | "platform"
+            | "verified"
+            | "evidence"
+            | "rationale"
+            | "status"
+            | "match_score"
+            | "match_breakdown"
+            | "compat"
           >
         >;
         Relationships: [];

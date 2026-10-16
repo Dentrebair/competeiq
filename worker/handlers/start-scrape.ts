@@ -1,10 +1,21 @@
+import { randomUUID } from "node:crypto";
+
 import type { Job, JobWithMetadata } from "pg-boss";
 
 import type { JobData } from "@/lib/queue/jobs";
 import { requireEnv } from "@/lib/env";
 import { FREE_TIER_MAX_PRODUCTS_PER_COMPETITOR } from "@/lib/tier";
 import { log, logError } from "../log";
-import { getScrapeTarget, recordScrapeRun } from "../db";
+import { BLOCKED_RUN_PREFIX } from "@/lib/scrape-runs";
+import { checkShopifyCompat, type CompatResult } from "@/lib/store-compat";
+import {
+  getScrapeTarget,
+  recordRunError,
+  recordScrapeRun,
+  updateScrapeRunStatus,
+  upsertCompetitorCompat,
+} from "../db";
+
 
 const APIFY_API_URL = "https://api.apify.com/v2";
 
@@ -69,6 +80,34 @@ async function runStartScrape(
     retryCount: retryCount ?? 0,
   });
 
+  // Apify cannot say in advance whether a store is readable — only a run can,
+  // and a run costs credits. Check what is deterministic first, every time:
+  // a store that was fine when added can later put up a password page.
+  const compat = await preflight(competitor.url);
+  try {
+    await upsertCompetitorCompat(competitor.id, compat);
+  } catch (error) {
+    // Recording the verdict must never be the reason a scrape does not happen.
+    logError("start_scrape_compat_record_failed", error, { competitorId });
+  }
+
+  if (compat.status === "blocked") {
+    const reason = compat.reasons[0] ?? "This store cannot be scraped.";
+    // A row in scrape_runs, not just a log line: without one the operator
+    // clicks Run Now and nothing at all appears on the card. The id is ours
+    // (there is no Apify run) and the prefix keeps it out of the cooldown.
+    const runId = `${BLOCKED_RUN_PREFIX}${randomUUID()}`;
+    await recordScrapeRun(runId, competitor.id, signalTypes, retryCount);
+    await updateScrapeRunStatus(runId, "failed", reason);
+    await recordRunError(competitor.id, reason);
+    log("start_scrape_blocked", { competitorId, reason });
+    return;
+  }
+
+  if (compat.status === "warning") {
+    log("start_scrape_compat_warning", { competitorId, reasons: compat.reasons });
+  }
+
   const run = await startApifyRun(competitor.url);
   await recordScrapeRun(run.id, competitor.id, signalTypes, retryCount);
 
@@ -86,6 +125,20 @@ async function runStartScrape(
  * param, base64-encoded JSON array of {eventTypes, requestUrl,
  * payloadTemplate, headersTemplate}).
  */
+/** Never throws: our own network failing is a warning about the check, not a verdict on the store. */
+async function preflight(url: string): Promise<CompatResult> {
+  try {
+    return await checkShopifyCompat(new URL(url).origin);
+  } catch {
+    return {
+      status: "warning",
+      reasons: ["The pre-check could not run from the worker."],
+      evidence: null,
+      checkedAt: new Date().toISOString(),
+    };
+  }
+}
+
 async function startApifyRun(url: string): Promise<{ id: string }> {
   // Trailing slash on APP_URL (easy to paste in as-is from a browser address
   // bar) would otherwise double up before /api/webhooks/apify.

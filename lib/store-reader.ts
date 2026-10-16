@@ -92,7 +92,7 @@ const SHOPIFY_PAGE_SIZE = 250;
 /** Sitemap URLs to actually fetch. Each is a round trip to someone else's site. */
 const PAGE_SAMPLE_SIZE = 12;
 
-interface FetchResult {
+export interface FetchResult {
   ok: boolean;
   status: number;
   contentType: string;
@@ -100,7 +100,7 @@ interface FetchResult {
   finalUrl: string;
 }
 
-async function get(url: string, timeoutMs = REQUEST_TIMEOUT_MS): Promise<FetchResult> {
+export async function get(url: string, timeoutMs = REQUEST_TIMEOUT_MS): Promise<FetchResult> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -133,7 +133,7 @@ async function get(url: string, timeoutMs = REQUEST_TIMEOUT_MS): Promise<FetchRe
  * several CDNs return for a blocked request — from reaching JSON.parse and
  * throwing somewhere far less informative.
  */
-function asJson(result: FetchResult): unknown | null {
+export function asJson(result: FetchResult): unknown | null {
   if (!result.ok) return null;
   if (!result.contentType.toLowerCase().includes("json")) return null;
   try {

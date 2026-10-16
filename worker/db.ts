@@ -329,6 +329,25 @@ export async function persistProcessedRun({
   }
 }
 
+/**
+ * The latest pre-Apify check of this competitor's site (supabase/22), kept so
+ * the operator can see *why* a store is not being scraped. Overwritten on every
+ * check: only the current verdict matters, and scrape_runs holds the history.
+ */
+export async function upsertCompetitorCompat(
+  competitorId: string,
+  compat: { status: string; reasons: string[] },
+): Promise<void> {
+  const db = getPipelineDb();
+  await db.query(
+    `insert into public.competitor_compat (competitor_id, status, reasons, checked_at)
+     values ($1, $2, $3::jsonb, now())
+     on conflict (competitor_id) do update
+       set status = excluded.status, reasons = excluded.reasons, checked_at = excluded.checked_at`,
+    [competitorId, compat.status, JSON.stringify(compat.reasons)],
+  );
+}
+
 /** Written on a failed run so the operator sees why a competitor went quiet. */
 export async function recordRunError(competitorId: string, message: string): Promise<void> {
   const db = getPipelineDb();
