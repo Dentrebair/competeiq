@@ -4,7 +4,6 @@ import {
   GeminiError,
   geminiJson,
   geminiJsonWithUsage,
-  geminiSearch,
   geminiStream,
   isGeminiConfigured,
   modelFor,
@@ -53,31 +52,6 @@ describe("configuration", () => {
     process.env.GEMINI_REASONING_MODEL = "custom-reasoning";
     expect(modelFor("standard")).toBe("custom-standard");
     expect(modelFor("reasoning")).toBe("custom-reasoning");
-  });
-});
-
-describe("geminiSearch", () => {
-  it("asks for Google Search grounding and keeps the key out of the URL", async () => {
-    const fetchMock = vi.fn(async () => ok(answer("Found three brands.")));
-    vi.stubGlobal("fetch", fetchMock);
-
-    expect(await geminiSearch("find competitors")).toBe("Found three brands.");
-
-    const { url, init, body } = sent(fetchMock);
-    expect(url).toBe("https://generativelanguage.googleapis.com/v1beta/interactions");
-    expect(url).not.toContain("secret-key");
-    expect((init.headers as Record<string, string>)["x-goog-api-key"]).toBe("secret-key");
-    expect(body).toEqual({ model: "gemini-3.8-flash", input: "find competitors", tools: [{ type: "google_search" }] });
-  });
-
-  it("joins every text block, ignoring thinking and search steps", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () =>
-        ok({ steps: [{ type: "model_output", content: [{ type: "text", text: "Hello " }, { type: "image" }, { type: "text", text: "world" }] }] }),
-      ),
-    );
-    expect(await geminiSearch("q")).toBe("Hello world");
   });
 });
 
@@ -160,20 +134,20 @@ describe("failures", () => {
       "fetch",
       vi.fn(async () => new Response(JSON.stringify({ error: { message: "API key not valid" } }), { status: 400 })),
     );
-    await expect(geminiSearch("q")).rejects.toThrow("Gemini request failed (HTTP 400): API key not valid");
+    await expect(geminiJson("q", {})).rejects.toThrow("Gemini request failed (HTTP 400): API key not valid");
   });
 
   it("never echoes the key in an error", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("secret-key leaked?", { status: 500 })));
-    await expect(geminiSearch("q")).rejects.not.toThrow(/secret-key/);
+    await expect(geminiJson("q", {})).rejects.not.toThrow(/secret-key/);
   });
 
   it("explains a network failure and a missing key", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("ECONNRESET"); }));
-    await expect(geminiSearch("q")).rejects.toThrow(/Could not reach Gemini: ECONNRESET/);
+    await expect(geminiJson("q", {})).rejects.toThrow(/Could not reach Gemini: ECONNRESET/);
 
     delete process.env.GEMINI_API_KEY;
-    await expect(geminiSearch("q")).rejects.toThrow("GEMINI_API_KEY is not set.");
+    await expect(geminiJson("q", {})).rejects.toThrow("GEMINI_API_KEY is not set.");
   });
 
   it("describes a response shape it does not recognise instead of guessing", () => {

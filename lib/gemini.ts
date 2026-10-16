@@ -183,15 +183,6 @@ export function thoughtTitle(summary: string): string | null {
   return title ? title : null;
 }
 
-/** Ask a question that needs the live web. Returns prose. */
-export async function geminiSearch(prompt: string, options: CallOptions = {}): Promise<string> {
-  const response = await interact(
-    requestBody(prompt, options, { tools: [{ type: "google_search" }] }),
-    options.timeoutMs ?? SEARCH_TIMEOUT_MS,
-  );
-  return textOf(response);
-}
-
 export interface JsonResult<T> {
   data: T;
   usage: ModelUsage;

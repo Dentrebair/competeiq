@@ -105,7 +105,7 @@ function WhyMatch({ suggestion }: { suggestion: CompetitorSuggestion }) {
             <span className="font-medium text-ink">{part.label}</span>
             <span className="tabular-nums text-ink-muted">{Math.round(part.score * 100)}%</span>
           </div>
-          <div aria-hidden className="mt-1 h-1.5 overflow-hidden rounded-full bg-border">
+          <div aria-hidden className="mt-1 h-1 w-28 overflow-hidden rounded-full bg-border">
             <div className="h-full rounded-full bg-accent" style={{ width: `${Math.round(part.score * 100)}%` }} />
           </div>
           <p className="mt-1 text-ink-faint">{part.note}</p>
@@ -345,7 +345,7 @@ export function CompetitorPicker({
                     checked={isSelected}
                     disabled={disabled}
                     onChange={() => toggle(suggestion)}
-                    className="mt-1 size-5 shrink-0 accent-accent"
+                    className="mt-1 size-5 shrink-0 cursor-pointer appearance-none rounded-md border-2 border-ink-muted bg-surface transition-colors checked:border-accent checked:bg-accent checked:bg-[url('data:image/svg+xml;utf8,<svg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2016%2016%22%20fill=%22none%22%20stroke=%22white%22%20stroke-width=%222.2%22%20stroke-linecap=%22round%22%20stroke-linejoin=%22round%22><path%20d=%22m3.5%208.5%203%203%206-6.5%22/></svg>')] checked:bg-center checked:bg-no-repeat disabled:cursor-not-allowed disabled:opacity-60"
                   />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-start justify-between gap-3">

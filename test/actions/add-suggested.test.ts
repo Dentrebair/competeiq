@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/dal", () => ({ requireUser: vi.fn() }));
-vi.mock("@/lib/gemini", () => ({ isGeminiConfigured: () => true, geminiJson: vi.fn(), geminiSearch: vi.fn() }));
+vi.mock("@/lib/gemini", () => ({ isGeminiConfigured: () => true, geminiJson: vi.fn() }));
 vi.mock("@/app/actions/competitors", () => ({ addCompetitor: mocks.addCompetitor }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
