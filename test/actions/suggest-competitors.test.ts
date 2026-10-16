@@ -7,7 +7,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  */
 
 const mocks = vi.hoisted(() => ({
-  create: vi.fn(),
+  search: vi.fn(),
+  json: vi.fn(),
   readStore: vi.fn(),
   checkShopifyCompat: vi.fn(),
   profile: { current: null as unknown },
@@ -17,11 +18,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/dal", () => ({ requireUser: vi.fn() }));
 vi.mock("@/app/actions/competitors", () => ({ addCompetitor: vi.fn() }));
-vi.mock("@/lib/anthropic", () => ({
-  ANALYSIS_MODEL: "test-model",
-  anthropic: () => ({ messages: { create: mocks.create } }),
-  isAnthropicConfigured: () => true,
-  textFromMessage: (message: { text: string }) => ({ ok: true, text: message.text }),
+vi.mock("@/lib/gemini", () => ({
+  isGeminiConfigured: () => true,
+  geminiSearch: mocks.search,
+  geminiJson: mocks.json,
 }));
 vi.mock("@/lib/store-reader", async (original) => ({
   ...(await original<typeof import("@/lib/store-reader")>()),
@@ -81,24 +81,19 @@ interface Spec {
 
 /** Candidates each search round will name, in order. */
 function roundsOf(...rounds: Spec[][]) {
-  let search = 0;
+  let searchCount = 0;
   let extraction = 0;
-  mocks.create.mockImplementation(async (args: { output_config?: { format?: unknown } }) => {
-    if (args.output_config?.format) {
-      const round = rounds[extraction++] ?? [];
-      return {
-        text: JSON.stringify({
-          candidates: round.map((c) => ({
-            domain: c.domain,
-            name: c.domain,
-            rationale: `why ${c.domain}`,
-            fit: c.fit ?? "good",
-          })),
-        }),
-      };
-    }
-    search++;
-    return { text: `prose ${search}` };
+  mocks.search.mockImplementation(async () => `prose ${++searchCount}`);
+  mocks.json.mockImplementation(async () => {
+    const round = rounds[extraction++] ?? [];
+    return {
+      candidates: round.map((c) => ({
+        domain: c.domain,
+        name: c.domain,
+        rationale: `why ${c.domain}`,
+        fit: c.fit ?? "good",
+      })),
+    };
   });
 
   const specs = new Map(rounds.flat().map((c) => [c.domain, c]));
@@ -199,9 +194,9 @@ describe("suggestCompetitors", () => {
     const result = await suggestCompetitors();
 
     expect(result.suggestions!.map((s) => s.domain).sort()).toEqual(["a.example", "b.example", "c.example"]);
-    const searches = mocks.create.mock.calls.filter(([args]) => !args.output_config?.format);
+    const searches = mocks.search.mock.calls;
     expect(searches).toHaveLength(3);
-    const secondPrompt = searches[1][0].messages[0].content as string;
+    const secondPrompt = searches[1][0] as string;
     expect(secondPrompt).toContain("a.example");
     expect(secondPrompt).toContain("woo1.example");
   });
@@ -218,7 +213,7 @@ describe("suggestCompetitors", () => {
 
     const result = await suggestCompetitors();
 
-    const searches = mocks.create.mock.calls.filter(([args]) => !args.output_config?.format);
+    const searches = mocks.search.mock.calls;
     expect(searches).toHaveLength(1);
     expect(result.strongMatches).toBe(3);
   });
@@ -229,7 +224,7 @@ describe("suggestCompetitors", () => {
 
     const result = await suggestCompetitors();
 
-    const searches = mocks.create.mock.calls.filter(([args]) => !args.output_config?.format);
+    const searches = mocks.search.mock.calls;
     expect(searches).toHaveLength(3);
     expect(result.suggestions!.length).toBe(4);
     expect(result.strongMatches).toBe(0);
@@ -250,7 +245,7 @@ describe("suggestCompetitors", () => {
 
     await suggestCompetitors();
 
-    const searches = mocks.create.mock.calls.filter(([args]) => !args.output_config?.format);
+    const searches = mocks.search.mock.calls;
     expect(searches).toHaveLength(2);
   });
 
@@ -264,20 +259,25 @@ describe("suggestCompetitors", () => {
   });
 
   it("fails clearly when the first search fails, but keeps earlier rounds if a later one does", async () => {
-    mocks.create.mockRejectedValue(new Error("rate limited"));
-    expect(await suggestCompetitors()).toMatchObject({ ok: false, error: expect.stringMatching(/search failed/i) });
+    mocks.search.mockRejectedValue(new Error("rate limited"));
+    expect(await suggestCompetitors()).toMatchObject({ ok: false, error: expect.stringMatching(/search failed: rate limited/i) });
 
     roundsOf([{ domain: "a.example", fit: "strong" }]);
-    const original = mocks.create.getMockImplementation()!;
-    let searchCalls = 0;
-    mocks.create.mockImplementation(async (args: { output_config?: { format?: unknown } }) => {
-      if (!args.output_config?.format && ++searchCalls === 2) throw new Error("boom");
-      return original(args);
+    let calls = 0;
+    mocks.search.mockImplementation(async () => {
+      if (++calls === 2) throw new Error("boom");
+      return "prose";
     });
 
     const result = await suggestCompetitors();
     expect(result.ok).toBe(true);
     expect(result.suggestions!.map((s) => s.domain)).toEqual(["a.example"]);
+  });
+
+  it("reports an unreadable extraction rather than guessing", async () => {
+    roundsOf([]);
+    mocks.json.mockRejectedValue(new Error("not valid JSON"));
+    expect(await suggestCompetitors()).toMatchObject({ ok: false, error: expect.stringMatching(/Could not read the search result/) });
   });
 
   it("asks for a brand profile first", async () => {
@@ -295,7 +295,7 @@ describe("suggestAlternativesFor", () => {
     expect(result.suggestions!.map((s) => s.domain)).toEqual(["alt.example"]);
     expect(result.suggestions![0].match_score).toBeNull();
     expect(result.strongMatches).toBeNull();
-    const searches = mocks.create.mock.calls.filter(([args]) => !args.output_config?.format);
+    const searches = mocks.search.mock.calls;
     expect(searches).toHaveLength(1);
   });
 });
@@ -303,13 +303,13 @@ describe("suggestAlternativesFor", () => {
 describe("discoverFromInput", () => {
   it("refuses empty input before touching anything", async () => {
     const { discoverFromInput } = await import("@/app/actions/onboarding");
-    mocks.create.mockClear();
+    mocks.search.mockClear();
     mocks.readStore.mockClear();
 
     const result = await discoverFromInput("   ");
 
     expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/website address, or describe/) });
-    expect(mocks.create).not.toHaveBeenCalled();
+    expect(mocks.search).not.toHaveBeenCalled();
     expect(mocks.readStore).not.toHaveBeenCalled();
   });
 });

@@ -10,6 +10,8 @@ Single-client competitor intelligence platform for ecommerce and D2C brands. Mon
   pooler — the orchestration engine. n8n is fully retired; see "n8n retirement" below.
 - Apify (data collection — Shopify scraper today; FB Ads Library, Trustpilot,
   Website Change Monitor are still `coming_soon` in `lib/signals.ts`)
+- Gemini (Google) for competitor discovery only — the web search and the profile
+  reads behind it (`lib/gemini.ts`). Everything below stays on Claude.
 - Claude via the Anthropic API. Automated calls (signal interpretation, digests)
   run in the worker — see `docs/n8n-claude-calls.md` for the prompts (ported
   verbatim, still accurate). Operator-facing calls (chat, single-alert analysis)
@@ -265,6 +267,7 @@ See `.env.local.example`. Only these:
 NEXT_PUBLIC_SUPABASE_URL
 NEXT_PUBLIC_SUPABASE_ANON_KEY
 ANTHROPIC_API_KEY        # web AND worker both need their own copy — see .env.local.example
+GEMINI_API_KEY           # web service only — competitor discovery (search + profile reading)
 APIFY_API_TOKEN          # worker service only
 APP_URL                  # worker service only — the WEB app's public URL, not the worker's
 APIFY_WEBHOOK_SECRET     # both services — worker sets it, web's webhook route checks it

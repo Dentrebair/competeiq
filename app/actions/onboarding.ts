@@ -3,12 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { addCompetitor } from "@/app/actions/competitors";
-import {
-  ANALYSIS_MODEL,
-  anthropic,
-  isAnthropicConfigured,
-  textFromMessage,
-} from "@/lib/anthropic";
+import { geminiJson, geminiSearch, isGeminiConfigured } from "@/lib/gemini";
 import { requireUser } from "@/lib/dal";
 import { MIN_MATCH_PCT, matchScore, type ModelFit } from "@/lib/competitor-match";
 import { MAX_SUGGESTIONS, MIN_STRONG_MATCHES, STRONG_MATCH_PCT } from "@/lib/discovery-config";
@@ -195,40 +190,23 @@ export async function readStoreDraft(rawUrl: string): Promise<DraftResult> {
 
   // Fails soft: without a key the operator gets the catalogue facts and fills in
   // the rest themselves. That is a worse review screen, not a broken one.
-  if (!isAnthropicConfigured()) {
+  if (!isGeminiConfigured()) {
     return {
       ok: true,
       draft: {
         ...base,
-        note: `${read.note} Audience and positioning were not filled in — ANTHROPIC_API_KEY is not set.`,
+        note: `${read.note} Audience and positioning were not filled in — GEMINI_API_KEY is not set.`,
       },
     };
   }
 
   try {
-    const message = await anthropic().messages.create({
-      model: ANALYSIS_MODEL,
-      max_tokens: 16000,
-      thinking: { type: "adaptive" },
-      output_config: {
-        effort: "medium",
-        format: { type: "json_schema", schema: INTERPRETATION_SCHEMA },
-      },
-      system: [
-        { type: "text", text: INTERPRETATION_SYSTEM, cache_control: { type: "ephemeral" } },
-      ],
-      messages: [{ role: "user", content: await interpretationInput(read) }],
-    });
-
-    const text = textFromMessage(message);
-    if (!text.ok) return { ok: true, draft: base };
-
-    const parsed = JSON.parse(text.text) as {
+    const parsed = await geminiJson<{
       name: string;
       categories: string[];
       audience: string;
       positioning: string;
-    };
+    }>(await interpretationInput(read), INTERPRETATION_SCHEMA, INTERPRETATION_SYSTEM);
 
     return {
       ok: true,
@@ -288,40 +266,23 @@ export async function readStoreDraftFromDescription(rawDescription: string): Pro
     note: "No website yet — this profile is based entirely on what you described.",
   };
 
-  if (!isAnthropicConfigured()) {
+  if (!isGeminiConfigured()) {
     return {
       ok: true,
       draft: {
         ...base,
-        note: `${base.note} Categories, audience and positioning were not filled in — ANTHROPIC_API_KEY is not set.`,
+        note: `${base.note} Categories, audience and positioning were not filled in — GEMINI_API_KEY is not set.`,
       },
     };
   }
 
   try {
-    const message = await anthropic().messages.create({
-      model: ANALYSIS_MODEL,
-      max_tokens: 16000,
-      thinking: { type: "adaptive" },
-      output_config: {
-        effort: "medium",
-        format: { type: "json_schema", schema: INTERPRETATION_SCHEMA },
-      },
-      system: [
-        { type: "text", text: DESCRIPTION_SYSTEM, cache_control: { type: "ephemeral" } },
-      ],
-      messages: [{ role: "user", content: description }],
-    });
-
-    const text = textFromMessage(message);
-    if (!text.ok) return { ok: true, draft: base };
-
-    const parsed = JSON.parse(text.text) as {
+    const parsed = await geminiJson<{
       name: string;
       categories: string[];
       audience: string;
       positioning: string;
-    };
+    }>(description, INTERPRETATION_SCHEMA, DESCRIPTION_SYSTEM);
 
     return {
       ok: true,
@@ -494,42 +455,17 @@ async function findCandidates(
 ): Promise<{ ok: true; candidates: Candidate[] } | { ok: false; error: string }> {
   let prose: string;
   try {
-    const search = await anthropic().messages.create({
-      model: ANALYSIS_MODEL,
-      max_tokens: 16000,
-      thinking: { type: "adaptive" },
-      output_config: { effort: "high" },
-      tools: [{ type: "web_search_20260209", name: "web_search", max_uses: 6 }],
-      messages: [{ role: "user", content: searchPrompt }],
-    });
-
-    const text = textFromMessage(search);
-    if (!text.ok) return { ok: false, error: text.error };
-    prose = text.text;
+    prose = await geminiSearch(searchPrompt);
   } catch (error) {
     const detail = error instanceof Error ? error.message : "unknown error";
     return { ok: false, error: `Competitor search failed: ${detail}` };
   }
 
   try {
-    const extraction = await anthropic().messages.create({
-      model: ANALYSIS_MODEL,
-      max_tokens: 8000,
-      output_config: {
-        effort: "low",
-        format: { type: "json_schema", schema: CANDIDATE_SCHEMA },
-      },
-      messages: [
-        {
-          role: "user",
-          content: `Extract every competitor named below into structured form. Do not add any that are not mentioned.\n\n${prose}`,
-        },
-      ],
-    });
-
-    const text = textFromMessage(extraction);
-    if (!text.ok) return { ok: false, error: text.error };
-    const parsed = JSON.parse(text.text) as { candidates: Candidate[] };
+    const parsed = await geminiJson<{ candidates?: Candidate[] }>(
+      `Extract every competitor named below into structured form. Do not add any that are not mentioned.\n\n${prose}`,
+      CANDIDATE_SCHEMA,
+    );
     return { ok: true, candidates: parsed.candidates ?? [] };
   } catch (error) {
     const detail = error instanceof Error ? error.message : "unknown error";
@@ -736,8 +672,8 @@ function withExclusions(prompt: string, excludedDomains: string[]): string {
 export async function suggestCompetitors(): Promise<SuggestionResult> {
   await requireUser();
 
-  if (!isAnthropicConfigured()) {
-    return { ok: false, error: "Competitor suggestions need ANTHROPIC_API_KEY. You can still add competitors by hand." };
+  if (!isGeminiConfigured()) {
+    return { ok: false, error: "Competitor suggestions need GEMINI_API_KEY. You can still add competitors by hand." };
   }
 
   const supabase = await createClient();
@@ -828,8 +764,8 @@ export async function suggestAlternativesFor(
 ): Promise<SuggestionResult> {
   await requireUser();
 
-  if (!isAnthropicConfigured()) {
-    return { ok: false, error: "Competitor suggestions need ANTHROPIC_API_KEY." };
+  if (!isGeminiConfigured()) {
+    return { ok: false, error: "Competitor suggestions need GEMINI_API_KEY." };
   }
 
   const supabase = await createClient();
