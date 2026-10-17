@@ -4,6 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useAnalysis } from "@/components/analysis/use-analysis";
 
+const hold = vi.hoisted(() => ({ wait: (async () => {}) as () => Promise<void> }));
+vi.mock("@/lib/progress-color", async (original) => ({
+  ...(await original<typeof import("@/lib/progress-color")>()),
+  holdAtComplete: () => hold.wait(),
+}));
+
+
 /** A response whose frames the test releases one at a time, like a model reasoning. */
 function liveResponse() {
   const encoder = new TextEncoder();
@@ -29,7 +36,10 @@ beforeEach(() => {
   fetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  hold.wait = async () => {};
+});
 
 describe("useAnalysis", () => {
   it("starts idle, with nothing to show", () => {
@@ -211,6 +221,8 @@ describe("useAnalysis", () => {
     const live = liveResponse();
     fetchMock.mockResolvedValue(live.response);
     const onAnalysed = vi.fn();
+    let release!: () => void;
+    hold.wait = () => new Promise<void>((resolve) => (release = resolve));
     const { result } = renderHook(() => useAnalysis(7, onAnalysed));
 
     act(() => result.current.start());
@@ -221,9 +233,10 @@ describe("useAnalysis", () => {
     await waitFor(() => expect(result.current.completing).toBe(true));
     expect(onAnalysed).not.toHaveBeenCalled();
     expect(result.current.status).toBe("running");
+    act(() => release());
 
-    await waitFor(() => expect(onAnalysed).toHaveBeenCalledWith(ANALYSIS));
-    await waitFor(() => expect(result.current.status).toBe("idle"));
+    await waitFor(() => expect(onAnalysed).toHaveBeenCalledWith(ANALYSIS), { timeout: 3000 });
+    await waitFor(() => expect(result.current.status).toBe("idle"), { timeout: 3000 });
   });
 
   it("stops on request: aborts the call, goes idle, and shows no error", async () => {

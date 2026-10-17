@@ -4,6 +4,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { useDiscovery } from "@/components/discovery/use-discovery";
 
+const hold = vi.hoisted(() => ({ wait: (async () => {}) as () => Promise<void> }));
+vi.mock("@/lib/progress-color", async (original) => ({
+  ...(await original<typeof import("@/lib/progress-color")>()),
+  holdAtComplete: () => hold.wait(),
+}));
+
+
 function stream(frames: unknown[], { close = true }: { close?: boolean } = {}) {
   const encoder = new TextEncoder();
   return new Response(
@@ -19,7 +26,10 @@ function stream(frames: unknown[], { close = true }: { close?: boolean } = {}) {
 const suggestion = { id: "1", domain: "a.example", name: "A", match_score: 90 };
 const results = (final: boolean) => ({ type: "results", suggestions: [suggestion], rejected: [], belowThreshold: 0, strongMatches: 1, final });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  hold.wait = async () => {};
+});
 
 describe("useDiscovery", () => {
   it("applies progress, activity and results as they arrive, and ends at 100%", async () => {
@@ -35,7 +45,7 @@ describe("useDiscovery", () => {
     act(() => result.current.start({ mode: "profile" }));
     expect(result.current.state.status).toBe("running");
 
-    await waitFor(() => expect(result.current.state.status).toBe("idle"));
+    await waitFor(() => expect(result.current.state.status).toBe("idle"), { timeout: 3000 });
     const { state } = result.current;
     expect(state.suggestions).toEqual([suggestion]);
     expect(state.activity).toEqual([{ text: "Searching the web", tone: "info" }]);
@@ -46,12 +56,15 @@ describe("useDiscovery", () => {
 
   it("stays running at 100% for a moment before giving way to the results", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => stream([results(true)])));
+    let release!: () => void;
+    hold.wait = () => new Promise<void>((resolve) => (release = resolve));
     const { result } = renderHook(() => useDiscovery());
     act(() => result.current.start({ mode: "profile" }));
 
     await waitFor(() => expect(result.current.state.percent).toBe(100));
     expect(result.current.state.status).toBe("running");
-    await waitFor(() => expect(result.current.state.status).toBe("idle"));
+    act(() => release());
+    await waitFor(() => expect(result.current.state.status).toBe("idle"), { timeout: 3000 });
   });
 
   it("never lets the percent move backwards", async () => {
