@@ -823,16 +823,13 @@ function CompetitorCard({
 
         <div className="flex items-center gap-1.5">
           {coverage.possible > 0 ? (
-            <div
-              className="mr-1.5 flex items-center gap-2"
-              title={`${coverage.tracked} of ${coverage.possible} signals tracked`}
+            <span
+              className="tabular mr-1.5 text-sm font-semibold leading-tight text-ink"
+              title={`${coverage.tracked} of ${coverage.possible} signals tracked (${coverage.percent}%)`}
             >
-              <ProgressRing percent={coverage.percent} size={44} label={`${coverage.percent}% of signals tracked`} />
-              <span className="tabular text-sm font-semibold leading-tight text-ink">
-                {coverage.tracked}/{coverage.possible}
-                <span className="block text-xs font-normal text-ink-faint">signals</span>
-              </span>
-            </div>
+              {coverage.tracked}/{coverage.possible}
+              <span className="block text-xs font-normal text-ink-faint">signals</span>
+            </span>
           ) : null}
           <button
             type="button"

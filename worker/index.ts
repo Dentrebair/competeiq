@@ -2,6 +2,8 @@ import { requireEnv } from "@/lib/env";
 import type { JobHandlers } from "@/lib/queue/jobs";
 
 import { log, logError } from "./log";
+import { getPipelineDb } from "./db";
+import { reportMissingPrivileges } from "./privilege-check";
 import { startWorker } from "./worker";
 import { processApifyRun } from "./handlers/process-apify-run";
 import { startScrape } from "./handlers/start-scrape";
@@ -26,6 +28,9 @@ async function main(): Promise<void> {
     databaseUrl: requireEnv("PIPELINE_WORKER_DATABASE_URL"),
     handlers: HANDLERS,
   });
+
+  const db = getPipelineDb();
+  void reportMissingPrivileges((text, values) => db.query(text, values));
 
   let stopping = false;
   const shutdown = async (signal: string) => {
