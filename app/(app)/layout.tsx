@@ -1,8 +1,8 @@
-import { ProfileAccuracyProvider } from "@/components/analysis/accuracy-note";
+import { BusinessFitProvider } from "@/components/analysis/business-fit";
 import { AppSidebar } from "@/components/app-sidebar";
 import { ChatProvider } from "@/components/chat-provider";
 import { requireUser } from "@/lib/dal";
-import { profileAccuracy } from "@/lib/profile-accuracy";
+import { businessFit } from "@/lib/business-fit";
 import { createClient } from "@/lib/supabase/server";
 
 /**
@@ -33,12 +33,12 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
 
   return (
     <ChatProvider>
-      <ProfileAccuracyProvider value={profileAccuracy(profile)}>
+      <BusinessFitProvider value={businessFit(profile)}>
         <div className="flex min-h-screen">
           <AppSidebar email={user.email ?? ""} unreadCount={count ?? 0} />
           <div className="min-w-0 flex-1">{children}</div>
         </div>
-      </ProfileAccuracyProvider>
+      </BusinessFitProvider>
     </ChatProvider>
   );
 }
