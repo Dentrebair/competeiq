@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import { AccuracyNote } from "@/components/analysis/accuracy-note";
 import { AnalysisProgress } from "@/components/analysis/analysis-progress";
 import { useAnalysis } from "@/components/analysis/use-analysis";
 import { DecisionOptions } from "@/components/decision-options";
@@ -110,6 +111,8 @@ function Row({ row }: { row: BriefingRow }) {
               {run.error}
             </p>
           ) : null}
+
+          <AccuracyNote className="mt-3" />
         </div>
       </div>
 

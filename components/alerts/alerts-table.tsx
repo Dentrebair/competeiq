@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { markAlertRead, markAlertUnread } from "@/app/actions/alerts";
+import { AccuracyNote } from "@/components/analysis/accuracy-note";
 import { AnalysisProgress } from "@/components/analysis/analysis-progress";
 import { useAnalysis } from "@/components/analysis/use-analysis";
 import { DecisionOptions } from "@/components/decision-options";
@@ -135,6 +136,8 @@ function ExpandedRow({
           </div>
         )
       )}
+
+      <AccuracyNote className="mt-3" />
 
       <div className="mt-4 flex flex-wrap items-center gap-4">
         <button
