@@ -10,7 +10,9 @@ const { AccuracyNote, ProfileAccuracyProvider } = await import("@/components/ana
 
 const render = (value: Parameters<typeof ProfileAccuracyProvider>[0]["value"] | null) =>
   renderToStaticMarkup(
-    value ? createElement(ProfileAccuracyProvider, { value }, createElement(AccuracyNote)) : createElement(AccuracyNote),
+    value
+      ? createElement(ProfileAccuracyProvider, { value, children: createElement(AccuracyNote) })
+      : createElement(AccuracyNote),
   );
 
 describe("AccuracyNote", () => {
