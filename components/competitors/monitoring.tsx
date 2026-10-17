@@ -250,13 +250,23 @@ function effectiveCadenceHours(configs: SignalConfig[], pipelineLive: boolean): 
   return pipelineLive ? Math.max(fastest, FREE_TIER_CADENCE_HOURS) : fastest;
 }
 
-/** Ticks every second — cheap at free-tier's competitor count, and the only way "40:23" actually counts down. */
-function useNow(enabled: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
+/**
+ * Ticks every second — cheap at free-tier's competitor count, and the only way "40:23" actually counts down.
+ *
+ * Null until the page has mounted in the browser. The server renders at one moment and
+ * the browser hydrates a moment later, so reading the clock during the first render
+ * gives the two different countdowns and React throws a hydration error. Both now
+ * render "no countdown yet", and the real figure appears on the first tick.
+ */
+function useNow(enabled: boolean): number | null {
+  const [now, setNow] = useState<number | null>(null);
   useEffect(() => {
-    if (!enabled) return;
-    const interval = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(interval);
+    const first = setTimeout(() => setNow(Date.now()), 0);
+    const interval = enabled ? setInterval(() => setNow(Date.now()), 1000) : null;
+    return () => {
+      clearTimeout(first);
+      if (interval) clearInterval(interval);
+    };
   }, [enabled]);
   return now;
 }
@@ -791,9 +801,11 @@ function CompetitorCard({
       ? lastRunAt + FREE_TIER_RUN_NOW_COOLDOWN_HOURS * 3_600_000
       : null;
   const now = useNow((nextRunAt !== null || cooldownApplies) && !scrapeActive);
-  const remainingMs = nextRunAt !== null ? nextRunAt - now : null;
-  const cooldownRemainingMs = cooldownEndsAt !== null ? cooldownEndsAt - now : null;
-  const coolingDown = cooldownRemainingMs !== null && cooldownRemainingMs > 0;
+  const remainingMs = nextRunAt !== null && now !== null ? nextRunAt - now : null;
+  const cooldownRemainingMs = cooldownEndsAt !== null && now !== null ? cooldownEndsAt - now : null;
+  // Before the clock is known, assume the cooldown still applies rather than briefly
+  // offering a Run now that the server would refuse.
+  const coolingDown = cooldownEndsAt !== null && (cooldownRemainingMs === null || cooldownRemainingMs > 0);
   const togglePending = togglingId === competitor.id;
 
   return (
@@ -856,7 +868,9 @@ function CompetitorCard({
                 : !competitor.active
                   ? "Paused — click to resume monitoring"
                   : coolingDown
-                    ? `Run now is available again in ${formatCountdown(cooldownRemainingMs ?? 0)}`
+                    ? cooldownRemainingMs === null
+                      ? "Run now is limited on the free tier"
+                      : `Run now is available again in ${formatCountdown(cooldownRemainingMs)}`
                     : "Run now"
             }
             className={`grid size-9 place-items-center rounded-full border transition-all hover:scale-105 disabled:opacity-40 ${
@@ -921,12 +935,10 @@ function CompetitorCard({
               )}
             </p>
           ) : null}
-          {coolingDown ? (
+          {coolingDown && cooldownRemainingMs !== null ? (
             <p className="mt-0.5">
               Run now again in{" "}
-              <span className="tabular font-medium text-ink-muted">
-                {formatCountdown(cooldownRemainingMs ?? 0)}
-              </span>
+              <span className="tabular font-medium text-ink-muted">{formatCountdown(cooldownRemainingMs)}</span>
             </p>
           ) : null}
         </div>
