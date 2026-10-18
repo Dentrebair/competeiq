@@ -38,7 +38,7 @@ export async function POST(request: Request) {
 
   if (!isGeminiConfigured()) {
     return Response.json(
-      { error: "Deeper analysis is not set up yet — GEMINI_API_KEY is missing. The alerts themselves are unaffected." },
+      { error: "Deeper analysis is not set up yet. GEMINI_API_KEY is missing. The alerts themselves are unaffected." },
       { status: 503 },
     );
   }

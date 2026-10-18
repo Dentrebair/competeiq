@@ -195,7 +195,7 @@ export async function addCompetitor(
 
   const read = await readStore(rawUrl);
   if (!read || !read.reachable) {
-    return { ...EMPTY, error: read?.note ?? `"${rawUrl}" could not be reached — check the address.` };
+    return { ...EMPTY, error: read?.note ?? `"${rawUrl}" could not be reached. Check the address.` };
   }
   if (!isPipelineMonitorable(read)) {
     return {
@@ -408,7 +408,7 @@ export async function runCompetitorNow(
         const remaining = Math.ceil(FREE_TIER_RUN_NOW_COOLDOWN_HOURS - elapsedHours);
         return {
           ...EMPTY,
-          error: `Run Now is limited to once every ${FREE_TIER_RUN_NOW_COOLDOWN_HOURS}h on the free tier — try again in about ${remaining}h.`,
+          error: `Run Now is limited to once every ${FREE_TIER_RUN_NOW_COOLDOWN_HOURS}h on the free tier. Try again in about ${remaining}h.`,
         };
       }
     }

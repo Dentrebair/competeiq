@@ -9,6 +9,7 @@ import { useChat } from "@/components/chat-provider";
 import { DIGEST_STALE_AFTER_HOURS, digestTimestamp } from "@/lib/digest";
 import { createClient } from "@/lib/supabase/client";
 import type { Digest } from "@/lib/types/database";
+import { tidyText } from "@/lib/tidy-text";
 
 /**
  * Reports, built on `digests`.
@@ -105,7 +106,7 @@ function ReportModal({ digest, onClose }: { digest: Digest; onClose: () => void 
           {digest.headline ? (
             <section className="mt-6">
               <p className="eyebrow">Executive summary</p>
-              <p className="mt-2 text-base leading-relaxed text-ink">{digest.headline}</p>
+              <p className="mt-2 text-base leading-relaxed text-ink">{tidyText(digest.headline)}</p>
             </section>
           ) : null}
 
@@ -113,11 +114,11 @@ function ReportModal({ digest, onClose }: { digest: Digest; onClose: () => void 
             <section className="mt-6 border-t border-border pt-5">
               <p className="eyebrow">Priority action</p>
               <h3 className="mt-2 text-[17px] font-semibold text-ink">
-                {digest.priority_action.action}
+                {tidyText(digest.priority_action.action)}
               </h3>
               <p className="mt-1.5 text-base leading-relaxed text-ink-muted">
                 <span className="font-medium text-ink">Why now: </span>
-                {digest.priority_action.why_now}
+                {tidyText(digest.priority_action.why_now)}
               </p>
               <button
                 type="button"
@@ -145,7 +146,7 @@ function ReportModal({ digest, onClose }: { digest: Digest; onClose: () => void 
               <ul className="mt-2 flex flex-col gap-3">
                 {digest.patterns.map((pattern, index) => (
                   <li key={index} className="border-l-2 border-border pl-3">
-                    <p className="text-base leading-relaxed text-ink">{pattern.pattern}</p>
+                    <p className="text-base leading-relaxed text-ink">{tidyText(pattern.pattern)}</p>
                     {pattern.competitors_involved?.length ? (
                       <p className="mt-0.5 text-sm text-ink-faint">
                         {pattern.competitors_involved.join(" · ")}
@@ -317,7 +318,7 @@ export function ReportsView({ initialDigests }: { initialDigests: Digest[] }) {
 
         {generating ? (
           <p className="mt-4 rounded-lg border border-dashed border-border-strong px-4 py-3 text-base text-ink-muted">
-            A brief is being written now. It takes a few minutes and appears below on its own — no
+            A brief is being written now. It takes a few minutes and appears below on its own. No
             need to wait on this page.
           </p>
         ) : null}
@@ -330,7 +331,7 @@ export function ReportsView({ initialDigests }: { initialDigests: Digest[] }) {
 
         {digests.length === 0 ? (
           <p className="border-t border-border px-5 py-10 text-base text-ink-muted">
-            No briefs yet. Generate one above, or open the dashboard — a briefing is produced
+            No briefs yet. Generate one above, or open the dashboard. A briefing is produced
             automatically when the last one is stale.
           </p>
         ) : (
@@ -352,7 +353,7 @@ export function ReportsView({ initialDigests }: { initialDigests: Digest[] }) {
                   <tr key={digest.id} className="border-t border-border">
                     <td className="px-5 py-3.5">
                       <p className="text-base font-medium text-ink">
-                        {digest.headline ?? "Competitive brief"}
+                        {tidyText(digest.headline) || "Competitive brief"}
                       </p>
                       <TimeAgo
                         iso={digestTimestamp(digest)}

@@ -1,4 +1,5 @@
 import { formatPrice } from "@/lib/format";
+import { tidyText } from "@/lib/tidy-text";
 import type { Alert } from "@/lib/types/database";
 
 /**
@@ -35,6 +36,10 @@ function firstSentence(text: string, max = 72): string {
 }
 
 export function alertTitle(alert: Alert): string {
+  return tidyText(rawAlertTitle(alert));
+}
+
+function rawAlertTitle(alert: Alert): string {
   const magnitude =
     typeof alert.delta_pct === "number" && Number.isFinite(alert.delta_pct)
       ? Math.abs(alert.delta_pct)

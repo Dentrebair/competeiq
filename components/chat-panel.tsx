@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { ChatTarget } from "@/components/chat-provider";
 import { readNdjson } from "@/lib/ndjson";
+import { tidyText } from "@/lib/tidy-text";
 
 /**
  * The chat slide-over.
@@ -185,7 +186,7 @@ export function ChatPanel({ target, onClose }: { target: ChatTarget; onClose: ()
                   : "max-w-full text-base leading-relaxed text-ink"
               }
             >
-              {turn.content}
+              {tidyText(turn.content)}
               {turn.streaming && turn.content ? (
                 <span aria-hidden className="ml-0.5 inline-block h-4 w-[2px] animate-pulse bg-accent align-text-bottom" />
               ) : null}

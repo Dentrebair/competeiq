@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import { BeforeAfter } from "@/components/ui/chips";
 import { formatDelta, formatPrice } from "@/lib/format";
+import { tidyText } from "@/lib/tidy-text";
 import type { Alert } from "@/lib/types/database";
 
 /**
@@ -84,13 +85,13 @@ export function SentenceList({
   className?: string;
   tone?: string;
 }) {
-  const sentences = text
+  const sentences = tidyText(text)
     .split(/(?<=[.!?])\s+(?=[A-Z"'‘“])/)
     .map((part) => part.trim())
     .filter(Boolean);
 
   if (sentences.length <= 1) {
-    return <p className={`text-base leading-relaxed ${tone} ${className}`}>{text}</p>;
+    return <p className={`text-base leading-relaxed ${tone} ${className}`}>{tidyText(text)}</p>;
   }
 
   return (

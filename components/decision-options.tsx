@@ -2,6 +2,7 @@
 
 import { useChat } from "@/components/chat-provider";
 import type { AlertAlternative } from "@/lib/types/database";
+import { tidyText } from "@/lib/tidy-text";
 
 /**
  * "Business decisions to consider" — the block that turns an alert into a choice.
@@ -64,16 +65,16 @@ export function DecisionOptions({
             </span>
 
             <h4 className="text-base font-semibold leading-snug text-ink">
-              {alternative.approach}
+              {tidyText(alternative.approach)}
             </h4>
 
             {alternative.action ? (
-              <p className="mt-1.5 text-base leading-relaxed text-ink-muted">{alternative.action}</p>
+              <p className="mt-1.5 text-base leading-relaxed text-ink-muted">{tidyText(alternative.action)}</p>
             ) : null}
 
             <p className="mt-3 border-t border-border pt-3 text-sm leading-relaxed text-ink-muted">
               <span className="font-semibold text-ink">Trade-off: </span>
-              {alternative.tradeoff || (
+              {tidyText(alternative.tradeoff) || (
                 <span className="italic text-ink-faint">not stated for this option</span>
               )}
             </p>

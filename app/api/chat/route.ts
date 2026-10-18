@@ -42,6 +42,7 @@ through, not because they want the summary repeated.
 
 How to answer:
 
+- Write in plain sentences. Never use em dashes or semicolons.
 - Answer the question actually asked. Do not restate the alert.
 - Reason from THEIR catalogue, categories and price band — that is what makes this
   worth more than generic advice. Where their profile is marked inferred, say what
@@ -156,7 +157,7 @@ export async function POST(request: Request) {
 
   if (!isGeminiConfigured()) {
     return Response.json(
-      { error: "Chat is not set up yet — GEMINI_API_KEY is missing. The alerts themselves are unaffected." },
+      { error: "Chat is not set up yet. GEMINI_API_KEY is missing. The alerts themselves are unaffected." },
       { status: 503 },
     );
   }
@@ -174,7 +175,7 @@ export async function POST(request: Request) {
   }
   if (message.length > MAX_MESSAGE_CHARS) {
     return Response.json(
-      { error: `Message is too long — keep it under ${MAX_MESSAGE_CHARS} characters.` },
+      { error: `Message is too long. Keep it under ${MAX_MESSAGE_CHARS} characters.` },
       { status: 400 },
     );
   }
@@ -209,7 +210,7 @@ export async function POST(request: Request) {
       return Response.json(
         {
           error:
-            "A conversation has to be about something — open it from an alert or the briefing.",
+            "A conversation has to be about something. Open it from an alert or the briefing.",
         },
         { status: 400 },
       );

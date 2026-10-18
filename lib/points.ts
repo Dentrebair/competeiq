@@ -1,3 +1,5 @@
+import { tidyText } from "@/lib/tidy-text";
+
 /**
  * Break a block of prose into short points for reading.
  *
@@ -6,7 +8,7 @@
  * analysis reads the same way. Client-safe.
  */
 export function toPoints(text: string | null | undefined, max = 5): string[] {
-  const source = (text ?? "").trim();
+  const source = tidyText(text).trim();
   if (!source) return [];
 
   const lines = source

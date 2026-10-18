@@ -598,7 +598,7 @@ export async function readStore(input: string, options: ReadStoreOptions = {}): 
   // the three where "check the address" is useful advice.
   return {
     ...base,
-    note: `Could not reach ${origin.hostname} at all — no response. Check the address.`,
+    note: `Could not reach ${origin.hostname} at all, with no response. Check the address.`,
   };
 }
 

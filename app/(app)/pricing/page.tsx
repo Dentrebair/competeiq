@@ -32,7 +32,7 @@ const ROWS: { feature: string; free: string; paid: string }[] = [
   {
     feature: "Signals available",
     free: liveSignals.join(", "),
-    paid: `${liveSignals.join(", ")} — the rest ship as they're built, for every tier`,
+    paid: `${liveSignals.join(", ")}. The rest ship as they're built, for every tier`,
   },
   {
     feature: "Automated check frequency",
@@ -60,7 +60,7 @@ export default async function PricingPage() {
           <PanelHeading
             eyebrow="Informational only"
             title="Free tier vs. paid tier"
-            description="There is nothing to buy here yet — this exists so the limits you're testing against have a reason attached. The free-tier figures are enforced in code the moment monitoring goes live; the paid column is what upgrading the underlying Apify plan would unlock."
+            description="There is nothing to buy here yet. This exists so the limits you're testing against have a reason attached. The free-tier figures are enforced in code the moment monitoring goes live; the paid column is what upgrading the underlying Apify plan would unlock."
           />
 
           <div className="mt-5 overflow-x-auto">
