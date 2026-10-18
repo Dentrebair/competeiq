@@ -58,7 +58,9 @@ export const JOBS = {
     // includeMetadata so the handler can read job.retryCount (worker/db.ts,
     // scrape_runs.retry_count) — the plain Job type pg-boss otherwise hands
     // a handler doesn't carry it, only JobWithMetadata does.
-    work: { batchSize: 1, pollingIntervalSeconds: 10, includeMetadata: true },
+    // Polled often: Run Now is a click the operator is watching, and a 10 second poll
+    // plus connection latency measured 37 seconds from click to first row.
+    work: { batchSize: 1, pollingIntervalSeconds: 2, includeMetadata: true },
   },
   process_apify_run: {
     queue: {
@@ -68,7 +70,7 @@ export const JOBS = {
       retryBackoff: true,
       expireInSeconds: 900,
     },
-    work: { batchSize: 1, pollingIntervalSeconds: 10 },
+    work: { batchSize: 1, pollingIntervalSeconds: 2 },
   },
   generate_digest: {
     queue: { policy: "exclusive", retryLimit: 2, retryDelay: 60, expireInSeconds: 1200 },

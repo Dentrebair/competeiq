@@ -9,11 +9,19 @@ import { log, logError } from "./log";
  * line naming the file to run. Only grants added after the base worker setup
  * (07) are listed: those are the ones that get missed.
  */
-export const REQUIRED_PRIVILEGES: { table: string; privilege: "SELECT" | "INSERT" | "UPDATE"; migration: string }[] = [
+export const REQUIRED_PRIVILEGES: {
+  table: string;
+  /** Set when the grant is on one column; a column that does not exist yet counts as missing. */
+  column?: string;
+  privilege: "SELECT" | "INSERT" | "UPDATE";
+  migration: string;
+}[] = [
   { table: "public.brand_profile", privilege: "SELECT", migration: "09-worker-reads-brand-profile.sql" },
   { table: "public.scrape_runs", privilege: "UPDATE", migration: "11-run-progress-and-delete.sql / 19" },
   { table: "public.competitor_compat", privilege: "INSERT", migration: "22-competitor-match-and-compat.sql" },
   { table: "public.competitor_compat", privilege: "UPDATE", migration: "22-competitor-match-and-compat.sql" },
+  { table: "public.competitor_compat", column: "evidence", privilege: "INSERT", migration: "25-competitor-compat-evidence.sql" },
+  { table: "public.alerts", column: "impact_score", privilege: "INSERT", migration: "26-alert-impact-score.sql" },
 ];
 
 type Query = (text: string, values: unknown[]) => Promise<{ rows: { ok: boolean }[] }>;
@@ -22,8 +30,16 @@ type Query = (text: string, values: unknown[]) => Promise<{ rows: { ok: boolean 
 export async function missingPrivileges(query: Query): Promise<typeof REQUIRED_PRIVILEGES> {
   const missing: typeof REQUIRED_PRIVILEGES = [];
   for (const need of REQUIRED_PRIVILEGES) {
-    const { rows } = await query("select has_table_privilege(current_user, $1, $2) as ok", [need.table, need.privilege]);
-    if (!rows[0]?.ok) missing.push(need);
+    try {
+      const { rows } = need.column
+        ? await query("select has_column_privilege(current_user, $1, $2, $3) as ok", [need.table, need.column, need.privilege])
+        : await query("select has_table_privilege(current_user, $1, $2) as ok", [need.table, need.privilege]);
+      if (!rows[0]?.ok) missing.push(need);
+    } catch {
+      // has_column_privilege raises when the column itself is not there yet: the migration is missing.
+      if (need.column) missing.push(need);
+      else throw new Error(`Could not check ${need.privilege} on ${need.table}`);
+    }
   }
   return missing;
 }
@@ -37,7 +53,7 @@ export async function reportMissingPrivileges(query: Query): Promise<void> {
       return;
     }
     for (const m of missing) {
-      logError("worker_missing_privilege", new Error(`The worker cannot ${m.privilege} ${m.table}. Run supabase/${m.migration}.`), {
+      logError("worker_missing_privilege", new Error(`The worker cannot ${m.privilege} ${m.table}${m.column ? `.${m.column}` : ""}. Run supabase/${m.migration}.`), {
         table: m.table,
         privilege: m.privilege,
         migration: m.migration,

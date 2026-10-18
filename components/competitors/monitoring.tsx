@@ -372,7 +372,18 @@ function useLiveScrapeRun(competitorId: string, initial: ScrapeRun | null): Scra
 }
 
 /** Purely presentational now — see useLiveScrapeRun for where `run` comes from. */
-function RunProgress({ run }: { run: ScrapeRun | null }) {
+function RunProgress({ run, starting = false }: { run: ScrapeRun | null; starting?: boolean }) {
+  // Run Now was accepted but the worker has not written its first row yet. Say so at
+  // once instead of leaving the card looking untouched for the seconds that takes.
+  if (starting) {
+    return (
+      <div className="flex items-center gap-3">
+        <ProgressRing percent={5} size={36} spinning label="Starting the check" />
+        <span className="text-sm font-medium text-ink-muted">Starting the check…</span>
+      </div>
+    );
+  }
+
   if (!run) {
     return (
       <div className="flex items-center gap-2">
@@ -762,6 +773,7 @@ function CompetitorCard({
   onDelete,
   togglingId,
   runningId,
+  queuedAt,
   pipelineLive,
 }: {
   competitor: CompetitorRow;
@@ -773,6 +785,8 @@ function CompetitorCard({
   onDelete: () => void;
   togglingId: string | null;
   runningId: string | null;
+  /** When Run Now was accepted for this competitor and its first run row has not appeared yet. */
+  queuedAt: number | null;
   pipelineLive: boolean;
 }) {
   const configs = useLiveSignalConfigs(competitor.id, competitor.configs);
@@ -780,7 +794,13 @@ function CompetitorCard({
   const failing = configs.some((c) => isMonitored(c) && c.last_error);
   const run = useLiveScrapeRun(competitor.id, competitor.latestRun);
   const scrapeActive = isRunActive(run);
-  const runPending = runningId === competitor.id || scrapeActive;
+  // "Starting": queued, and no new run row yet. A row with a different id (running, or
+  // a recorded failure) ends it. Remembering which row was latest at the moment of the
+  // click is the "adjust state while rendering" pattern, so no effect is needed.
+  const [queuedFrom, setQueuedFrom] = useState<{ at: number | null; runId: string | null }>({ at: null, runId: null });
+  if (queuedAt !== queuedFrom.at) setQueuedFrom({ at: queuedAt, runId: run?.run_id ?? null });
+  const starting = queuedAt !== null && !scrapeActive && (run?.run_id ?? null) === queuedFrom.runId;
+  const runPending = runningId === competitor.id || scrapeActive || starting;
 
   // Next scheduled run countdown — purely derived, ticks live. Null in any
   // case where no schedule will actually fire: paused, or nothing enabled.
@@ -920,7 +940,7 @@ function CompetitorCard({
       <p className="mt-4 text-lg font-semibold text-ink">{competitor.name}</p>
       <p className="truncate text-sm text-ink-faint">{competitor.domain}</p>
       <div className="mt-2 flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
-        <RunProgress run={run} />
+        <RunProgress run={run} starting={starting} />
 
         <div className="ml-auto text-right text-sm text-ink-faint">
           {!scrapeActive && remainingMs !== null ? (
@@ -1197,6 +1217,9 @@ export function Monitoring({
   const [notice, setNotice] = useState<string | null>(null);
   const [, startTransition] = useTransition();
   const [runningId, setRunningId] = useState<string | null>(null);
+  // Competitors whose Run Now was accepted, by when. Cleared when their first run row
+  // shows up (the card notices), or after two minutes if it never does.
+  const [queued, setQueued] = useState<Record<string, number>>({});
   const [deleting, startDeleteTransition] = useTransition();
   // A single click can't delete — see DeleteConfirmModal. Tracked by id so
   // switching competitors without confirming can't leave a stale modal armed
@@ -1244,7 +1267,19 @@ export function Monitoring({
       const result = await runCompetitorNow(competitorId, signalTypes);
       handle(result);
       setRunningId(null);
-      if (result.ok) setRunNowModalId(null);
+      if (result.ok) {
+        setRunNowModalId(null);
+        const at = Date.now();
+        setQueued((prev) => ({ ...prev, [competitorId]: at }));
+        setTimeout(
+          () =>
+            setQueued((prev) => {
+              if (prev[competitorId] !== at) return prev;
+              return Object.fromEntries(Object.entries(prev).filter(([id]) => id !== competitorId));
+            }),
+          120_000,
+        );
+      }
     });
   };
 
@@ -1425,6 +1460,7 @@ export function Monitoring({
                 onDelete={() => setConfirmDeleteId(competitor.id)}
                 togglingId={togglingId}
                 runningId={runningId}
+                queuedAt={queued[competitor.id] ?? null}
                 pipelineLive={pipelineLive}
               />
             ))}
