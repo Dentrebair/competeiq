@@ -34,7 +34,7 @@ export const ANALYSIS_SCHEMA = {
     deeper_impact: {
       type: "string",
       description:
-        "Three or four sentences on what this change does to THIS brand specifically — which of their products, which price positions, which customers. Name their categories and figures where the profile gives them. If the brand profile is thin or inferred, say what you are assuming rather than asserting it.",
+        "Three or four short points, one per line, no bullet characters or numbering, each a single sentence of under 25 words, on what this change does to THIS brand specifically — which of their products, which price positions, which customers. Lead with the effect, not the background. Name their categories and figures where the profile gives them. If the brand profile is thin or inferred, give the assumption as its own short point rather than a preamble.",
     },
     alternatives: {
       type: "array",
