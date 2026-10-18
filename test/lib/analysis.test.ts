@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ANALYSIS_CALL, alertContext, parseAnalysis } from "@/lib/analysis";
+import { ANALYSIS_CALL, ANALYSIS_SCHEMA, ANALYSIS_SYSTEM_PROMPT, alertContext, parseAnalysis } from "@/lib/analysis";
 import type { Alert } from "@/lib/types/database";
 
 const good = {
@@ -22,6 +22,17 @@ describe("parseAnalysis", () => {
       deeper_impact: good.deeper_impact,
       alternatives: [good.alternatives[0]],
     });
+  });
+
+  it("keeps only the first two alternatives if the model gives more", () => {
+    const alt = (approach: string) => ({ approach, action: "do it", tradeoff: "costs something" });
+    const parsed = parseAnalysis(JSON.stringify({ deeper_impact: "x", alternatives: [alt("A"), alt("B"), alt("C"), alt("D")] }));
+    expect(parsed?.alternatives.map((a) => a.approach)).toEqual(["A", "B"]);
+  });
+
+  it("asks the model for exactly two", () => {
+    expect(ANALYSIS_SCHEMA.properties.alternatives).toMatchObject({ minItems: 2, maxItems: 2 });
+    expect(ANALYSIS_SYSTEM_PROMPT).toContain("exactly two alternatives");
   });
 
   it.each([

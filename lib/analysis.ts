@@ -8,8 +8,8 @@ import type { Alert, AlertAlternative } from "@/lib/types/database";
  * arrived. This produces the alternatives: other approaches the operator could
  * take, each with what it costs them.
  *
- * On demand, deliberately. Generating three approaches for all thirty-nine alerts
- * a day would produce a hundred-odd instructions nobody reads, at a hundred times
+ * On demand, deliberately. Generating two approaches for all thirty-nine alerts
+ * a day would produce dozens of instructions nobody reads, at a hundred times
  * the cost — the product's job is to narrow attention, not to manufacture more of
  * it. So this runs when the operator opens an alert and asks, and only then.
  *
@@ -39,8 +39,9 @@ export const ANALYSIS_SCHEMA = {
     alternatives: {
       type: "array",
       minItems: 2,
+      maxItems: 2,
       description:
-        "Genuinely different postures, not three phrasings of one move. If one of them is 'do nothing', include it — holding is often correct and the operator deserves to see it argued rather than omitted. Provide 2–3 alternatives maximum.",
+        "Exactly two genuinely different postures, not two phrasings of one move. If one of them is 'do nothing', include it — holding is often correct and the operator deserves to see it argued rather than omitted.",
       items: {
         type: "object",
         properties: {
@@ -76,7 +77,7 @@ change and one recommended action. You are the second opinion they asked for whe
 that was not enough — so do not restate the summary back to them, and do not
 repeat the action they have already read.
 
-Give them the alternatives. Each one is a different posture toward the same
+Give them exactly two alternatives. Each one is a different posture toward the same
 situation, and each one costs them something. Naming that cost is the whole job:
 an alternative without a stated tradeoff is not a choice, it is a suggestion.
 
@@ -92,6 +93,9 @@ Rules:
   "substantial" where a figure exists.
 - Do not invent customer segments, margins, or sales data. Nothing in this system
   knows the brand's margins unless the operator wrote them in their profile.`;
+
+/** How many alternatives an analysis offers. */
+export const MAX_ALTERNATIVES = 2;
 
 /** The alert, rendered for the prompt. Only fields the model should reason from. */
 export function alertContext(alert: Alert): string {
@@ -166,7 +170,8 @@ export function parseAnalysis(text: string): AnalysisContent | null {
     if (typeof approach !== "string" || typeof action !== "string" || typeof tradeoff !== "string") return null;
     checked.push({ approach, action, tradeoff });
   }
-  return { deeper_impact, alternatives: checked };
+  // Two is the product's answer: a choice between two is a decision, five is a menu.
+  return { deeper_impact, alternatives: checked.slice(0, MAX_ALTERNATIVES) };
 }
 
 /** How the route calls the model. The budget includes thinking (see lib/gemini.ts). */
