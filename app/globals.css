@@ -77,6 +77,19 @@
   --sev-unclassified: #6d4fc4;
   --sev-unclassified-wash: #f2eefc;
 
+  /* Section colours for the Intelligence detail: one bright hue per kind of content,
+     so a person can find "the numbers" or "ask a question" by colour before reading. */
+  --sec-evidence: #2563eb;
+  --sec-evidence-wash: #eaf1ff;
+  --sec-insight: #d97706;
+  --sec-insight-wash: #fff4de;
+  --sec-action: #059669;
+  --sec-action-wash: #e3f6ee;
+  --sec-deeper: #7c3aed;
+  --sec-deeper-wash: #f1eafe;
+  --sec-ask: #db2777;
+  --sec-ask-wash: #fdeaf3;
+
   /* Heatmap fills. Separate tokens from the chips: a cell is a large flat area
      and needs a lighter tint than a 12px label sitting on the same colour. */
   --cell-low: #d9efe3;
@@ -156,6 +169,17 @@
     --sev-unclassified: #a992ec;
     --sev-unclassified-wash: #211a38;
 
+    --sec-evidence: #7fb0ff;
+    --sec-evidence-wash: #14233f;
+    --sec-insight: #f5b84a;
+    --sec-insight-wash: #2c2108;
+    --sec-action: #45d3a0;
+    --sec-action-wash: #0f2a22;
+    --sec-deeper: #b99bff;
+    --sec-deeper-wash: #251a42;
+    --sec-ask: #ff8cc0;
+    --sec-ask-wash: #381528;
+
 
     --sig-price: #7db4ea;
     --sig-price-wash: #142334;
@@ -223,6 +247,16 @@
   --sev-low-wash: #0f2a22;
   --sev-unclassified: #a992ec;
   --sev-unclassified-wash: #211a38;
+  --sec-evidence: #7fb0ff;
+  --sec-evidence-wash: #14233f;
+  --sec-insight: #f5b84a;
+  --sec-insight-wash: #2c2108;
+  --sec-action: #45d3a0;
+  --sec-action-wash: #0f2a22;
+  --sec-deeper: #b99bff;
+  --sec-deeper-wash: #251a42;
+  --sec-ask: #ff8cc0;
+  --sec-ask-wash: #381528;
 
 
   --sig-price: #7db4ea;
@@ -299,6 +333,16 @@
   --color-sev-low-wash: var(--sev-low-wash);
   --color-sev-unclassified: var(--sev-unclassified);
   --color-sev-unclassified-wash: var(--sev-unclassified-wash);
+  --color-sec-evidence: var(--sec-evidence);
+  --color-sec-evidence-wash: var(--sec-evidence-wash);
+  --color-sec-insight: var(--sec-insight);
+  --color-sec-insight-wash: var(--sec-insight-wash);
+  --color-sec-action: var(--sec-action);
+  --color-sec-action-wash: var(--sec-action-wash);
+  --color-sec-deeper: var(--sec-deeper);
+  --color-sec-deeper-wash: var(--sec-deeper-wash);
+  --color-sec-ask: var(--sec-ask);
+  --color-sec-ask-wash: var(--sec-ask-wash);
 
   --color-cell-low: var(--cell-low);
   --color-cell-low-ink: var(--cell-low-ink);
