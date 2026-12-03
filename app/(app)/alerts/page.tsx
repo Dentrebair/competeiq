@@ -3,9 +3,11 @@ import Link from "next/link";
 import { AlertsTable } from "@/components/alerts/alerts-table";
 import { PageHeader, Panel } from "@/components/page-header";
 import { requireUser } from "@/lib/dal";
+import { FEEDBACK_LIMIT } from "@/lib/feedback";
+import { DECISION_PROFILE_COLUMNS, type DecisionProfile } from "@/lib/decision-context";
 import { SIGNAL_TYPES, isMonitored, isSignalLive } from "@/lib/signals";
 import { createClient } from "@/lib/supabase/server";
-import type { Alert, AlertAnalysis, Competitor, SignalConfig } from "@/lib/types/database";
+import type { Alert, AlertAnalysis, Competitor, OptionFeedback, RecommendationFeedback, SignalConfig } from "@/lib/types/database";
 
 /** First page. Realtime prepends anything newer as it arrives. */
 const PAGE_SIZE = 100;
@@ -118,7 +120,7 @@ export default async function AlertsPage(props: PageProps<"/alerts">) {
       .limit(PAGE_SIZE),
     supabase.from("signal_configs").select("*"),
     supabase.from("competitors").select("*").eq("active", true),
-    supabase.from("brand_profile").select("price_min, price_max, currency").maybeSingle(),
+    supabase.from("brand_profile").select(DECISION_PROFILE_COLUMNS).maybeSingle(),
   ]);
 
   const alerts = (alertsResult.data ?? []) as Alert[];
@@ -134,6 +136,10 @@ export default async function AlertsPage(props: PageProps<"/alerts">) {
           alerts.map((alert) => alert.id),
         )
     : { data: [] };
+
+  const { data: feedbackRows } = await supabase.from("recommendation_feedback").select("*").limit(FEEDBACK_LIMIT);
+
+  const { data: optionRows } = await supabase.from("option_feedback").select("*").limit(FEEDBACK_LIMIT);
 
   return (
     <main className="pb-12">
@@ -159,8 +165,10 @@ export default async function AlertsPage(props: PageProps<"/alerts">) {
           <AlertsTable
             initialAlerts={alerts}
             initialAnalyses={(analysisRows ?? []) as AlertAnalysis[]}
+            initialFeedback={(feedbackRows ?? []) as RecommendationFeedback[]}
+            initialOptionFeedback={(optionRows ?? []) as OptionFeedback[]}
             initialConfigs={(configsResult.data ?? []) as SignalConfig[]}
-            brandProfile={profileResult.data ?? null}
+            brandProfile={(profileResult.data as DecisionProfile | null) ?? null}
             initialCompetitor={initialCompetitor}
             initialSignalType={initialSignalType}
           />

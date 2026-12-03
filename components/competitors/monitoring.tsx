@@ -21,7 +21,10 @@ import { SignalIcon, SignalTag } from "@/components/ui/chips";
 import { createClient } from "@/lib/supabase/client";
 import { SIGNAL_TYPES, SIGNAL_TYPE_LABELS, isMonitored, isSignalLive, type SignalType } from "@/lib/signals";
 import { fastestEnabledFrequency } from "@/lib/scheduling";
+import { formatPrice } from "@/lib/format";
+import { describeRunSummary } from "@/lib/pipeline/run-summary";
 import { signalCoverage } from "@/lib/signal-coverage";
+import { ActivityChart } from "@/components/competitors/activity-chart";
 import type { CompatEvidence } from "@/lib/store-compat";
 import { isBlockedRun } from "@/lib/scrape-runs";
 import {
@@ -30,6 +33,7 @@ import {
   FREE_TIER_RUN_NOW_COOLDOWN_HOURS,
 } from "@/lib/tier";
 import type { Alert, Competitor, ScrapeRun, SignalConfig } from "@/lib/types/database";
+import { tidyText } from "@/lib/tidy-text";
 
 /**
  * Who is monitored, and how often.
@@ -67,6 +71,8 @@ export interface CompetitorRow extends Competitor {
   configs: SignalConfig[];
   latest: Alert | null;
   latestRun: ScrapeRun | null;
+  /** Recorded alerts of live signals, for the change-history graph. */
+  history: Alert[];
   /** What the store's feed can deliver, from the worker's last check (supabase/25). Null until measured. */
   evidence: CompatEvidence | null;
 }
@@ -417,7 +423,7 @@ function RunProgress({ run, starting = false }: { run: ScrapeRun | null; startin
       ) : null}
       <span className={`min-w-0 text-sm font-medium ${color.text}`} title={run.error ?? undefined}>
         {stage}
-        {failed && run.error ? <span className="ml-1 font-normal">— {run.error}</span> : null}
+        {failed && run.error ? <span className="font-normal">: {tidyText(run.error)}</span> : null}
         {!active ? (
           <>
             {" · "}
@@ -607,7 +613,7 @@ function SignalRow({
                 aria-expanded={errorOpen}
                 className="max-w-48 truncate text-sm text-sev-critical underline decoration-dotted underline-offset-2 hover:text-sev-critical"
               >
-                {errorOpen ? "Hide error" : "Failed — why?"}
+                {errorOpen ? "Hide error" : "Failed, why?"}
               </button>
             ) : config.last_run_at ? (
               <span className="text-sm text-ink-faint">
@@ -884,9 +890,9 @@ function CompetitorCard({
             }}
             title={
               scrapeActive
-                ? "A run is in progress — pause to stop future scheduled runs"
+                ? "A run is in progress. Pause to stop future scheduled runs"
                 : !competitor.active
-                  ? "Paused — click to resume monitoring"
+                  ? "Paused. Click to resume monitoring"
                   : coolingDown
                     ? cooldownRemainingMs === null
                       ? "Run now is limited on the free tier"
@@ -964,6 +970,12 @@ function CompetitorCard({
         </div>
       </div>
 
+      {run?.collected && !starting ? (
+        <p className="mt-1.5 text-sm text-ink-muted" title="What the last run collected from this store">
+          Collected: {describeRunSummary(run.collected, (amount, currency) => formatPrice(amount, currency) ?? String(amount))}
+        </p>
+      ) : null}
+
       <div className="mt-3.5 flex flex-wrap gap-1.5">
         {configs
           .filter(isMonitored)
@@ -985,7 +997,7 @@ function CompetitorCard({
         {competitor.latest ? (
           <>
             <p className="mt-1.5 line-clamp-2 text-base font-medium text-ink">
-              {competitor.latest.summary}
+              {tidyText(competitor.latest.summary)}
             </p>
             <TimeAgo
               iso={competitor.latest.created_at}
@@ -1091,7 +1103,7 @@ function RunNowModal({
         <div className="mt-4 flex flex-col gap-2">
           {selectable.length === 0 ? (
             <p className="text-sm text-ink-faint">
-              No signals are enabled for this competitor yet — enable one in Manage monitoring
+              No signals are enabled for this competitor yet. Enable one in Manage monitoring
               first.
             </p>
           ) : (
@@ -1203,9 +1215,12 @@ function DeleteConfirmModal({
 export function Monitoring({
   competitors,
   pipelineLive,
+  now,
 }: {
   competitors: CompetitorRow[];
   pipelineLive: boolean;
+  /** Request time from the server, the reference point for the graph range. */
+  now: number;
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(
     competitors[0]?.id ?? null,
@@ -1407,6 +1422,8 @@ export function Monitoring({
               ))}
             </div>
           ) : null}
+
+          {!managing ? <ActivityChart key={selected.id} competitor={selected.name} alerts={selected.history} now={now} freeTier={pipelineLive} /> : null}
 
           <div
             className={`mt-5 grid gap-4 lg:grid-cols-3 ${managing ? "" : "hidden"}`}

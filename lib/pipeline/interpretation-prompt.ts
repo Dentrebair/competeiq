@@ -38,3 +38,21 @@ export const INTERPRETATION_OUTPUT_SCHEMA = {
   required: ["severity", "summary", "impact", "recommended_action"],
   additionalProperties: false,
 } as const;
+
+/**
+ * The same reply plus how much this change matters to the operator's business.
+ * Asked for only when a business profile was supplied: with nothing to score
+ * against, the number would be invented. Not in `required`, so a model that skips
+ * it still gives a usable reading. Bounds are enforced by the app, not the schema.
+ */
+export const INTERPRETATION_OUTPUT_SCHEMA_WITH_SCORE = {
+  ...INTERPRETATION_OUTPUT_SCHEMA,
+  properties: {
+    ...INTERPRETATION_OUTPUT_SCHEMA.properties,
+    impact_score: {
+      type: "integer",
+      description:
+        "0 to 100: how much this change affects the operator's own business, judged against the supplied business profile. 0 means irrelevant to them, 100 means it directly threatens or changes their core position.",
+    },
+  },
+} as const;

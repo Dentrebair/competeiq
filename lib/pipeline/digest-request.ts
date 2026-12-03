@@ -23,8 +23,26 @@ export interface BrandProfileInput {
   price_max?: number | string | null;
   currency?: string | null;
   positioning?: string | null;
+  audience?: string | null;
   priorities?: string | null;
+  notes?: string | null;
+  margin_limits?: string | null;
+  stock_constraints?: string | null;
+  target_customer?: string | null;
   catalogue_source?: string | null;
+}
+
+/**
+ * The operator's answers to the follow-up questions, as profile lines. They are
+ * the operator's own words, so they are labelled stated and sit beside priorities
+ * and notes. Data only: the instructions around this block do not change.
+ */
+export function answerLines(brand: BrandProfileInput): (string | null)[] {
+  return [
+    brand.margin_limits ? `Stated margin or discount limits: ${brand.margin_limits}` : null,
+    brand.stock_constraints ? `Stated stock constraints: ${brand.stock_constraints}` : null,
+    brand.target_customer ? `Stated target customer: ${brand.target_customer}` : null,
+  ];
 }
 
 /**
@@ -45,8 +63,11 @@ function brandBlock(brand: BrandProfileInput | null): string {
     identity ? `Brand: ${identity}` : null,
     brand.categories?.length ? `Sells: ${brand.categories.join(", ")}` : null,
     brand.price_min != null ? `Price range: ${brand.currency ?? ""} ${brand.price_min}–${brand.price_max}` : null,
+    brand.audience ? `Audience (inferred): ${brand.audience}` : null,
     brand.positioning ? `Positioning (inferred): ${brand.positioning}` : null,
     brand.priorities ? `Their stated priorities: ${brand.priorities}` : null,
+    brand.notes ? `Additional operator-provided context: ${brand.notes}` : null,
+    ...answerLines(brand),
     brand.catalogue_source === "inferred"
       ? "NOTE: catalogue figures were INFERRED from their website, not read from a feed."
       : brand.catalogue_source === "described"

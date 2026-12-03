@@ -125,6 +125,11 @@ export function brandProfileContext(profile: BrandProfile | null): string | null
   if (profile.notes) {
     lines.push(`Operator notes: ${profile.notes}`);
   }
+  // Answers to the follow-up questions: also the operator's own words, so they
+  // carry the same authority as the priorities above.
+  if (profile.margin_limits) lines.push(`Stated margin or discount limits: ${profile.margin_limits}`);
+  if (profile.stock_constraints) lines.push(`Stated stock constraints: ${profile.stock_constraints}`);
+  if (profile.target_customer) lines.push(`Stated target customer: ${profile.target_customer}`);
 
   lines.push("</brand_profile>");
 

@@ -202,7 +202,7 @@ describe("Signal Evaluation matches WF-02", () => {
     expect(changes).toEqual(reference.changes);
     // The prompt text is what is pinned. The reference also records the Claude model
     // and token limit n8n used; those are not part of the product any more.
-    expect(changes.map(interpretationRequest)).toEqual(
+    expect(changes.map((change) => interpretationRequest(change))).toEqual(
       reference.prompts.map(({ system, messages }) => ({ system, messages })),
     );
     expect(

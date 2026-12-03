@@ -20,6 +20,8 @@ vi.mock("@/lib/gemini", () => ({
 const db = vi.hoisted(() => ({
   getCompetitorForRun: vi.fn(),
   getBaseline: vi.fn(),
+  getBrandProfile: vi.fn(),
+  recordRunCollected: vi.fn(),
   persistProcessedRun: vi.fn(),
   recordRunError: vi.fn(),
   updateScrapeRunStatus: vi.fn(),
@@ -71,6 +73,8 @@ beforeEach(() => {
   model.configured.current = true;
   db.getCompetitorForRun.mockResolvedValue(COMPETITOR);
   db.getBaseline.mockResolvedValue([]);
+  db.getBrandProfile.mockResolvedValue(null);
+  db.recordRunCollected.mockResolvedValue(undefined);
   db.persistProcessedRun.mockResolvedValue(undefined);
   db.recordRunError.mockResolvedValue(undefined);
   db.updateScrapeRunStatus.mockResolvedValue(undefined);
@@ -96,6 +100,7 @@ describe("processApifyRun", () => {
       summary: "Price doubled. Real move.",
       dedupe_key: "run-1:sku_price_change:widget",
     });
+
     expect(call.baseline).toHaveLength(1);
     expect(call.baselineHistory).toEqual([
       expect.objectContaining({ product_handle: "widget", was_new: false, previous_price: 10, current_price: 20 }),
@@ -108,6 +113,119 @@ describe("processApifyRun", () => {
       "ds-1",
       "SUCCEEDED",
     );
+  });
+
+  it("uses operator-provided business details when interpreting a detected change", async () => {
+    mockApify({ products: [PRICE_CHANGE_PRODUCT] });
+    db.getBaseline.mockResolvedValue([{ product_handle: "widget", last_price: 10 }]);
+    db.getBrandProfile.mockResolvedValue({
+      name: "Acme Co",
+      categories: ["widgets"],
+      price_min: 20,
+      price_max: 80,
+      currency: "USD",
+      priorities: "Protect premium positioning",
+      notes: "We avoid discounting below 30% gross margin.",
+    });
+    modelReply('{"summary":"Competitor raised the price.","impact":"May strengthen our premium position.","recommended_action":"Hold our current price."}');
+
+    await processApifyRun(jobFor("run-context"));
+
+    expect(db.getBrandProfile).toHaveBeenCalledOnce();
+    expect(model.json.mock.calls[0][0]).toContain("Protect premium positioning");
+    expect(model.json.mock.calls[0][0]).toContain("We avoid discounting below 30% gross margin.");
+    expect(model.json.mock.calls[0][2].system).toContain("Use the supplied brand profile");
+  });
+
+  describe("business impact score", () => {
+    const BRAND = { name: "Acme Co", categories: ["widgets"], priorities: "Protect premium positioning" };
+    const reply = (score: unknown) =>
+      JSON.stringify({ summary: "s", impact: "i", recommended_action: "r", ...(score === undefined ? {} : { impact_score: score }) });
+
+    const run = async (id: string) => {
+      mockApify({ products: [PRICE_CHANGE_PRODUCT] });
+      db.getBaseline.mockResolvedValue([{ product_handle: "widget", last_price: 10 }]);
+      await processApifyRun(jobFor(id));
+      return db.persistProcessedRun.mock.calls[0][0].alerts[0];
+    };
+
+    it("asks for a score, and stores it, when a business profile exists", async () => {
+      db.getBrandProfile.mockResolvedValue(BRAND);
+      modelReply(reply(72));
+      const alert = await run("run-score");
+      expect(alert.impact_score).toBe(72);
+      expect(model.json.mock.calls[0][1].properties).toHaveProperty("impact_score");
+      expect(model.json.mock.calls[0][0]).toContain("impact_score");
+    });
+
+    it("does not ask for one, and stores none, without a business profile", async () => {
+      db.getBrandProfile.mockResolvedValue(null);
+      modelReply(reply(90));
+      const alert = await run("run-noscore");
+      expect(alert.impact_score).toBeNull();
+      expect(model.json.mock.calls[0][1].properties).not.toHaveProperty("impact_score");
+    });
+
+    it.each([
+      [150, 100],
+      [-5, 0],
+      [41.6, 42],
+      ["64", 64],
+    ])("keeps a model score of %s as %s", async (given, expected) => {
+      db.getBrandProfile.mockResolvedValue(BRAND);
+      modelReply(reply(given));
+      expect((await run("run-clamp")).impact_score).toBe(expected);
+    });
+
+    it.each([["high"], [null], [undefined], [Number.NaN]])("stores no score when the model gives %s", async (given) => {
+      db.getBrandProfile.mockResolvedValue(BRAND);
+      modelReply(reply(given));
+      expect((await run("run-bad")).impact_score).toBeNull();
+    });
+
+    it("does not score the first look at a store, which records a catalogue and rates no move", async () => {
+      db.getBrandProfile.mockResolvedValue(BRAND);
+      mockApify({ products: [PRICE_CHANGE_PRODUCT] });
+      db.getBaseline.mockResolvedValue([]);
+      modelReply(reply(80));
+      await processApifyRun(jobFor("run-first"));
+      const alerts = db.persistProcessedRun.mock.calls[0][0].alerts;
+      expect(alerts.length).toBeGreaterThan(0);
+      expect(alerts.every((a: { impact_score: number | null }) => a.impact_score === null)).toBe(true);
+    });
+
+    it("stores no score when the model call failed", async () => {
+      db.getBrandProfile.mockResolvedValue(BRAND);
+      model.json.mockRejectedValue(new Error("down"));
+      expect((await run("run-fail")).impact_score).toBeNull();
+    }, 10_000);
+  });
+
+  it("records what the run collected, even on a first run that raises no price alerts", async () => {
+    mockApify({ products: [PRICE_CHANGE_PRODUCT] });
+    await processApifyRun(jobFor("run-collected"));
+    expect(db.recordRunCollected).toHaveBeenCalledWith("run-collected", expect.objectContaining({ products: 1, price_min: 20 }));
+  });
+
+  it("does not fail the run if the summary cannot be saved", async () => {
+    mockApify({ products: [PRICE_CHANGE_PRODUCT] });
+    db.recordRunCollected.mockRejectedValue(new Error("column does not exist"));
+    await processApifyRun(jobFor("run-collected-fail"));
+    expect(db.updateScrapeRunStatus).toHaveBeenCalledWith("run-collected-fail", "succeeded", undefined, "ds-1", "SUCCEEDED");
+  });
+
+  it("still processes the run, generalised, when the brand profile cannot be read", async () => {
+    mockApify({ products: [PRICE_CHANGE_PRODUCT] });
+    db.getBaseline.mockResolvedValue([{ product_handle: "widget", last_price: 10 }]);
+    db.getBrandProfile.mockRejectedValue(new Error("permission denied for table brand_profile"));
+    modelReply('{"summary":"Competitor raised the price.","impact":"Affects category pricing.","recommended_action":"Monitor."}');
+
+    await processApifyRun(jobFor("run-noprofile"));
+
+    expect(model.json.mock.calls[0][2].system).not.toContain("Use the supplied brand profile");
+    const call = db.persistProcessedRun.mock.calls[0][0];
+    expect(call.alerts[0].ai_available).toBe(true);
+    expect(db.updateScrapeRunStatus).toHaveBeenCalledWith("run-noprofile", "succeeded", undefined, "ds-1", "SUCCEEDED");
   });
 
   it("writes an unclassified alert when the model fails on every retry", async () => {

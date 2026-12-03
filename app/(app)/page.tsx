@@ -10,6 +10,8 @@ import { QuickCheck } from "@/components/overview/quick-check";
 import { WhoMoved } from "@/components/overview/who-moved";
 import { LiveDot } from "@/components/ui/chips";
 import { requireUser } from "@/lib/dal";
+import { DECISION_PROFILE_COLUMNS, type DecisionProfile } from "@/lib/decision-context";
+import { FEEDBACK_LIMIT } from "@/lib/feedback";
 import { SIGNAL_TYPES, isSignalLive, type SignalType } from "@/lib/signals";
 import { createClient } from "@/lib/supabase/server";
 import { FREE_TIER_MAX_COMPETITORS } from "@/lib/tier";
@@ -20,6 +22,8 @@ import {
   type AlertAnalysis,
   type Competitor,
   type CompetitorSuggestion,
+  type OptionFeedback,
+  type RecommendationFeedback,
   type SignalConfig,
 } from "@/lib/types/database";
 
@@ -174,6 +178,14 @@ export default async function OverviewPage() {
     for (const row of (data ?? []) as AlertAnalysis[]) analysesById.set(row.alert_id, row);
   }
 
+  // Feedback and profile for the briefing rows. Feedback is read in full, not per row:
+  // it is a few small rows for a single operator.
+  const [profileForDecisions, feedbackResult, optionFeedbackResult] = await Promise.all([
+    supabase.from("brand_profile").select(DECISION_PROFILE_COLUMNS).limit(1).maybeSingle(),
+    supabase.from("recommendation_feedback").select("*").limit(FEEDBACK_LIMIT),
+    supabase.from("option_feedback").select("*").limit(FEEDBACK_LIMIT),
+  ]);
+
   const briefingRows: BriefingRow[] = priorityAlerts.map((alert) => ({
     alert,
     analysis: analysesById.get(alert.id) ?? null,
@@ -265,6 +277,9 @@ export default async function OverviewPage() {
         <DailyBriefing
           rows={briefingRows}
           generatedAt={digest?.generated_at ?? digest?.created_at ?? null}
+          profile={(profileForDecisions.data as DecisionProfile | null) ?? null}
+          initialFeedback={(feedbackResult.data ?? []) as RecommendationFeedback[]}
+          initialOptionFeedback={(optionFeedbackResult.data ?? []) as OptionFeedback[]}
         />
 
         <SignalHistory points={historyPoints} coverage={coverage} />

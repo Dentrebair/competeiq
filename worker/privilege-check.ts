@@ -20,6 +20,7 @@ export const REQUIRED_PRIVILEGES: {
   { table: "public.scrape_runs", privilege: "UPDATE", migration: "11-run-progress-and-delete.sql / 19" },
   { table: "public.competitor_compat", privilege: "INSERT", migration: "22-competitor-match-and-compat.sql" },
   { table: "public.competitor_compat", privilege: "UPDATE", migration: "22-competitor-match-and-compat.sql" },
+  { table: "public.scrape_runs", column: "collected", privilege: "UPDATE", migration: "27-scrape-run-collected.sql" },
   { table: "public.competitor_compat", column: "evidence", privilege: "INSERT", migration: "25-competitor-compat-evidence.sql" },
   { table: "public.alerts", column: "impact_score", privilege: "INSERT", migration: "26-alert-impact-score.sql" },
 ];

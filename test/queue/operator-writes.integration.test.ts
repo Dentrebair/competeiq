@@ -113,6 +113,71 @@ describe.skipIf(!ADMIN_URL)("operator writes", () => {
     });
   });
 
+  describe("recommendation feedback", () => {
+    const upsert = `insert into public.recommendation_feedback (alert_id, verdict, reason)
+      values ($1, $2, $3)
+      on conflict (alert_id) do update set alert_id = excluded.alert_id, verdict = excluded.verdict, reason = excluded.reason
+      returning *`;
+
+    it("saves a verdict with a reason, then replaces it (the upsert supabase-js sends)", async () => {
+      await asOperator(async (sql) => {
+        await sql(upsert, [7, "not_useful", "missing_constraint"]);
+        const again = await sql(upsert, [7, "acted_on", null]);
+        expect(again.rows[0]).toMatchObject({ verdict: "acted_on", reason: null });
+        expect((await sql("select count(*)::int as n from public.recommendation_feedback")).rows[0].n).toBe(1);
+      });
+    });
+
+    it("rejects an unknown verdict or reason", async () => {
+      await asOperator(async (sql) => {
+        await expect(sql(upsert, [7, "great", null])).rejects.toThrow(/check constraint/);
+      });
+      await asOperator(async (sql) => {
+        await expect(sql(upsert, [7, "not_useful", "because"])).rejects.toThrow(/check constraint/);
+      });
+    });
+
+    it("saves the optional profile answers without touching other columns", async () => {
+      await asOperator(async (sql) => {
+        await sql("insert into public.brand_profile (url, catalogue_source) values (null, 'described')");
+        await sql("update public.brand_profile set margin_limits = '35% floor', stock_constraints = null, target_customer = 'Home brewers'");
+        const row = (await sql("select margin_limits, target_customer from public.brand_profile")).rows[0];
+        expect(row).toMatchObject({ margin_limits: "35% floor", target_customer: "Home brewers" });
+      });
+    });
+  });
+
+  describe("option feedback", () => {
+    const upsert = `insert into public.option_feedback (alert_id, approach, choice, reason, outcome, chosen_at)
+      values ($1, $2, $3, $4, null, $5)
+      on conflict (alert_id, approach) do update set
+        alert_id = excluded.alert_id, approach = excluded.approach, choice = excluded.choice,
+        reason = excluded.reason, outcome = excluded.outcome, chosen_at = excluded.chosen_at
+      returning *`;
+
+    it("records a choice, lets the operator add an outcome, and clears it when the choice changes", async () => {
+      await asOperator(async (sql) => {
+        await sql(upsert, [7, "Hold the price", "chosen", null, new Date().toISOString()]);
+        await sql("update public.option_feedback set outcome = 'helped' where alert_id = 7 and approach = 'Hold the price' and choice = 'chosen'");
+        expect((await sql("select outcome from public.option_feedback")).rows[0].outcome).toBe("helped");
+
+        const changed = await sql(upsert, [7, "Hold the price", "rejected", "missing_constraint", null]);
+        expect(changed.rows[0]).toMatchObject({ choice: "rejected", reason: "missing_constraint", outcome: null });
+        expect((await sql("select count(*)::int as n from public.option_feedback")).rows[0].n).toBe(1);
+      });
+    });
+
+    it("rejects an unknown choice or outcome", async () => {
+      await asOperator(async (sql) => {
+        await expect(sql(upsert, [7, "x", "loved", null, null])).rejects.toThrow(/check constraint/);
+      });
+      await asOperator(async (sql) => {
+        await sql(upsert, [7, "x", "chosen", null, null]);
+        await expect(sql("update public.option_feedback set outcome = 'worked'")).rejects.toThrow(/check constraint/);
+      });
+    });
+  });
+
   describe("brand profile", () => {
     it("creates the profile and then updates it", async () => {
       await asOperator(async (sql) => {

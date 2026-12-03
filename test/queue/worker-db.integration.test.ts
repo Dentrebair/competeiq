@@ -25,7 +25,7 @@ describe.skipIf(!WORKER_URL || !ADMIN_URL)("worker database access", () => {
 
   const row = async <T>(sql: string, params: unknown[] = []) => (await admin.query(sql, params)).rows[0] as T;
 
-  const alertFor = (signal: string, key: string): AlertRow => ({
+  const alertFor = (signal: string, key: string, impact_score: number | null = null): AlertRow & { impact_score: number | null } => ({
     competitor_id: competitorId,
     competitor_name: "Acme",
     signal_type: signal,
@@ -42,6 +42,7 @@ describe.skipIf(!WORKER_URL || !ADMIN_URL)("worker database access", () => {
     delta_pct: -20,
     ai_available: true,
     dedupe_key: key,
+    impact_score,
   });
 
   const persist = (alerts: AlertRow[], runId = "run-x") =>
@@ -153,6 +154,18 @@ describe.skipIf(!WORKER_URL || !ADMIN_URL)("worker database access", () => {
       await persist([alertFor("promo_discount", "same-key")], "run-y");
 
       expect((await row<{ n: string }>("select count(*)::text as n from public.alerts where dedupe_key = 'same-key'")).n).toBe("1");
+    });
+  });
+
+  describe("alert impact score", () => {
+    it("stores the score, null when absent, and refuses one outside 0 to 100", async () => {
+      await persist([alertFor("sku_price_change", "score-a", 72), alertFor("catalog_change", "score-b")]);
+      const rows = (await admin.query("select dedupe_key, impact_score from public.alerts where dedupe_key like 'score-%' order by dedupe_key")).rows;
+      expect(rows).toEqual([
+        { dedupe_key: "score-a", impact_score: 72 },
+        { dedupe_key: "score-b", impact_score: null },
+      ]);
+      await expect(persist([alertFor("promo_discount", "score-c", 140)])).rejects.toThrow(/alerts_impact_score_check/);
     });
   });
 

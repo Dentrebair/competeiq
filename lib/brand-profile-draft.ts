@@ -22,6 +22,8 @@ const LIMITS = {
   count: 10_000_000,
 } as const;
 
+export const MAX_BRAND_CONTEXT_CHARS = 2000;
+
 export type DraftCheck = { ok: true; draft: BrandProfileDraft } | { ok: false; error: string };
 
 function text(value: unknown, max: number): string | null | undefined {

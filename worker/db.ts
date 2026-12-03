@@ -116,6 +116,12 @@ export type ScrapeRunStatus = "running" | "processing" | "succeeded" | "failed";
  * unset for a failure that happened after Apify itself succeeded (empty
  * dataset, model errors): that fault is ours, not Apify's.
  */
+/** What a run collected (supabase/27), written before the run is marked succeeded so the card has it at once. */
+export async function recordRunCollected(runId: string, collected: object): Promise<void> {
+  const db = getPipelineDb();
+  await db.query(`update public.scrape_runs set collected = $2::jsonb where run_id = $1`, [runId, JSON.stringify(collected)]);
+}
+
 export async function updateScrapeRunStatus(
   runId: string,
   status: ScrapeRunStatus,
@@ -198,7 +204,8 @@ export async function getBaseline(competitorId: string): Promise<BaselineEntry[]
 export interface PersistRunParams {
   runId: string;
   competitorId: string;
-  alerts: AlertRow[];
+  /** The alert rows Signal Evaluation decides, plus the model's business-impact score (supabase/26). */
+  alerts: (AlertRow & { impact_score?: number | null })[];
   baseline: BaselineRow[];
   baselineHistory: BaselineHistoryRow[];
 }
@@ -234,9 +241,9 @@ export async function persistProcessedRun({
            workflow, competitor_id, competitor_name, signal_type, severity,
            summary, impact, recommended_action, product_title, product_handle,
            product_url, currency, previous_price, current_price, delta_pct,
-           ai_available, dedupe_key
+           ai_available, dedupe_key, impact_score
          ) values (
-           'worker', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16
+           'worker', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17
          )
          on conflict (dedupe_key) do nothing`,
         [
@@ -256,6 +263,7 @@ export async function persistProcessedRun({
           alert.delta_pct,
           alert.ai_available,
           alert.dedupe_key,
+          alert.impact_score ?? null,
         ],
       );
     }
@@ -406,13 +414,11 @@ export async function getActiveCompetitorNames(): Promise<string[]> {
   return rows.map((row) => row.name);
 }
 
-/** Null until onboarding has run — the digest degrades to generalising, same as WF-02/WF-03 did. */
-export async function getBrandProfileForDigest(): Promise<BrandProfileInput | null> {
+/** Null until onboarding has run — callers can then generalise rather than inventing brand context. */
+export async function getBrandProfile(): Promise<BrandProfileInput | null> {
   const db = getPipelineDb();
   const { rows } = await db.query<BrandProfileInput>(
-    `select url, name, categories, price_min, price_max, currency, positioning, priorities, catalogue_source
-       from public.brand_profile
-      limit 1`,
+    `select * from public.brand_profile limit 1`,
   );
   return rows[0] ?? null;
 }

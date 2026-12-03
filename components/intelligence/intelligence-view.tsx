@@ -2,36 +2,34 @@
 
 import { useMemo, useState } from "react";
 
-import { BusinessFit } from "@/components/analysis/business-fit";
+import { progressColor } from "@/lib/progress-color";
+import { toPoints } from "@/lib/points";
+import { RecommendationFeedbackControl, useOptionFeedback, type OptionState } from "@/components/alerts/recommendation-feedback";
+import { AdvisoryNote, BrandContextNote, ScoreExplainer, SuggestedAction } from "@/components/alerts/decision-context";
 import { AnalysisProgress } from "@/components/analysis/analysis-progress";
 import { useAnalysis } from "@/components/analysis/use-analysis";
 import { useChat } from "@/components/chat-provider";
 import { DecisionOptions } from "@/components/decision-options";
 import { TimeAgo } from "@/components/time-ago";
 import { SeverityChip, SignalMark, SignalTag } from "@/components/ui/chips";
-import { EvidenceBody, InsightBlock, RiskLine, SentenceList } from "@/components/ui/insight-blocks";
-import { alertMovement, alertTitle, severityReason } from "@/lib/alert-title";
+import { CollapsibleSection, SectionCard } from "@/components/ui/colored-section";
+import { EvidenceBody, SentenceList } from "@/components/ui/insight-blocks";
+import { alertTitle, severityReason } from "@/lib/alert-title";
+import type { DecisionProfile } from "@/lib/decision-context";
 import { formatDayKey, utcDayKey } from "@/lib/format";
-import { SIGNAL_TYPES, SIGNAL_TYPE_LABELS, signalTypeLabel } from "@/lib/signals";
-import {
-  normalizeConfidence,
-  normalizeSeverity,
-  type Alert,
-  type AlertAnalysis,
-} from "@/lib/types/database";
+import { SIGNAL_TYPES, SIGNAL_TYPE_LABELS } from "@/lib/signals";
+import { normalizeSeverity, type Alert, type AlertAnalysis, type OptionFeedback, type RecommendationFeedback } from "@/lib/types/database";
 
 /**
  * Investigate one competitor move.
  *
- * Three panes: what happened (timeline), the evidence, and what it might mean.
- * The order is the argument — a recommendation the operator cannot check gets
- * ignored, so the evidence sits between the list and the interpretation rather
- * than behind a tab.
+ * Two panes: a list of changes, and one reading of the selected change that runs
+ * from conclusion to proof (what it is, why it matters, what to do, then the
+ * evidence, the deeper reading and the chat, shut until wanted).
  *
- * The centre pane leads with the *text* comparison. Screenshots would be the
- * obvious hero, but nothing in this system stores an image, and most of the
- * seven signal types never will — a pane built around a picture would be empty
- * far more often than not.
+ * The evidence leads with the *text* comparison. Screenshots would be the obvious
+ * hero, but nothing in this system stores an image, and most signal types never
+ * will — a view built around a picture would be empty far more often than not.
  */
 
 type Range = "24h" | "7d" | "30d" | "all";
@@ -92,235 +90,202 @@ function Select({
   );
 }
 
-function Evidence({ alert }: { alert: Alert }) {
-
-  return (
-    <div className="flex flex-col self-start rounded-xl border border-border bg-surface shadow-[var(--shadow-card)]">
-      <header className="flex items-start gap-3 border-b border-border px-5 py-4">
-        <SignalMark type={alert.signal_type} />
-        <div className="min-w-0">
-          <p className="eyebrow">{alert.competitor_name} · Evidence</p>
-          <h2 className="mt-1 text-2xl font-semibold leading-tight tracking-tight text-ink">
-            {alertTitle(alert)}
-          </h2>
-          <div className="mt-2.5 flex flex-wrap items-center gap-2 text-sm text-ink-faint">
-            <SeverityChip
-              severity={alert.severity}
-              aiAvailable={alert.ai_available}
-              reason={severityReason(alert)}
-            />
-            <SignalTag type={alert.signal_type} badge className="text-sm" />
-            <span>
-              Detected <TimeAgo iso={alert.created_at} />
-            </span>
-          </div>
-        </div>
-      </header>
-
-      <div className="space-y-4 px-5 py-4">
-        <InsightBlock label="What changed">
-          <SentenceList text={alert.summary} />
-        </InsightBlock>
-
-        <InsightBlock label="Evidence">
-          <div className="rounded-lg border border-border bg-surface-sunken px-4 py-3">
-            <EvidenceBody alert={alert} size="lg" />
-          </div>
-        </InsightBlock>
-
-        {/*
-          Provenance the system can actually vouch for. The mockup had a
-          "Source verified" tick, which would imply a check nobody performs;
-          naming the workflow and run is true and just as reassuring.
-        */}
-        <p className="tabular flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-border pt-3 text-sm text-ink-faint">
-          <svg aria-hidden viewBox="0 0 16 16" className="size-3.5 shrink-0 text-sev-low" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-            <path d="m3 8.5 3.2 3L13 5" />
-          </svg>
-          <span className="font-medium text-ink-muted">{alert.workflow}</span>
-          captured this
-          {alert.execution_id ? ` · run ${alert.execution_id}` : ""}
-          {` · ${alert.created_at.slice(0, 16).replace("T", " ")} UTC`}
-        </p>
-      </div>
-    </div>
-  );
-}
-
-function Interpretation({
+/**
+ * One alert, read from conclusion to proof: what happened, why it matters, what to
+ * do, then the supporting material shut by default. The first screen answers "does
+ * this matter and what do I do"; the numbers, the deeper reading and the chat are
+ * one click away and each has its own colour.
+ */
+function DetailPane({
   alert,
   analysis,
+  profile,
+  feedback,
+  onFeedback,
+  optionFeedback,
+  onOptionFeedback,
   onAnalysed,
 }: {
   alert: Alert;
   analysis: AlertAnalysis | null;
+  profile: DecisionProfile | null;
+  feedback: Pick<RecommendationFeedback, "verdict" | "reason"> | undefined;
+  onFeedback: (next: Pick<RecommendationFeedback, "verdict" | "reason">) => void;
+  optionFeedback: (approach: string) => OptionState | undefined;
+  onOptionFeedback: (approach: string, next: OptionState | undefined) => void;
   onAnalysed: (analysis: AlertAnalysis) => void;
 }) {
   const { openChat } = useChat();
   const run = useAnalysis(alert.id, onAnalysed);
-  const confidence = normalizeConfidence(alert.confidence);
+  const hasOptions = Boolean(analysis?.alternatives?.length);
+
+  const questions = [
+    "How does this affect my margin on comparable products?",
+    alert.product_title ? `Do I sell anything comparable to ${alert.product_title}?` : "Which of my products does this overlap?",
+    "Is this worth responding to at all?",
+  ];
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="rounded-xl border border-border bg-surface p-5 shadow-[var(--shadow-card)]">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div>
-            <p className="eyebrow">Business insight</p>
-            <h3 className="mt-1 text-xl font-semibold tracking-tight text-ink">
-              What this could mean
-            </h3>
+    <article className="flex flex-col gap-4 lg:min-h-0 lg:overflow-y-auto lg:pr-1">
+      <header className="rounded-xl border border-border bg-surface p-5 shadow-[var(--shadow-card)]">
+        <div className="flex items-start gap-3">
+          <SignalMark type={alert.signal_type} />
+          <div className="min-w-0">
+            <p className="eyebrow">{alert.competitor_name}</p>
+            <h2 className="mt-1 text-2xl font-semibold leading-tight tracking-tight text-ink">{alertTitle(alert)}</h2>
           </div>
-          {/* Rendered only when a confidence was actually recorded. Absence is
-              not "medium confidence" — it is no assessment at all. */}
-          {confidence ? (
-            <span className="rounded-full border border-border px-2.5 py-0.5 text-sm capitalize text-ink-muted">
-              {confidence} confidence
-            </span>
-          ) : null}
         </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-ink-faint">
+          <SeverityChip severity={alert.severity} aiAvailable={alert.ai_available} reason={severityReason(alert)} />
+          <SignalTag type={alert.signal_type} badge className="text-sm" />
+          <span>
+            Detected <TimeAgo iso={alert.created_at} />
+          </span>
+        </div>
+        <SentenceList text={alert.summary} tone="text-ink-muted" className="mt-3" />
+        <ScoreExplainer alert={alert} className="mt-3" />
+      </header>
 
-        <p className="mt-2 text-sm italic leading-relaxed text-ink-faint">
-          Written by AI from the collected signals — read it as a starting point, not a finding.
-          The evidence beside it is what was actually observed.
-        </p>
+      <SectionCard
+        tone="insight"
+        title="So what"
+        aside={
+          <span
+            className="rounded-full border border-border px-2 py-0.5 text-xs text-ink-faint"
+            title="Written by AI from the collected signals. Read it as a starting point, not a finding."
+          >
+            AI-written
+          </span>
+        }
+      >
+        {alert.impact ? (
+          <SentenceList text={alert.impact} />
+        ) : !alert.ai_available ? (
+          <p className="text-base leading-relaxed text-ink-faint">
+            Automated interpretation failed for this signal, so it has no impact reading. The evidence is unaffected.
+          </p>
+        ) : (
+          <p className="text-base leading-relaxed text-ink-muted">
+            Not yet read against your own catalogue. Compare options below to do that.
+          </p>
+        )}
+        <BrandContextNote alert={alert} profile={profile} className="mt-3 border-t border-border pt-3" />
+      </SectionCard>
 
-        <InsightBlock label="Business risk" className="mt-4 border-t border-border pt-4">
-          <RiskLine alert={alert} reason={severityReason(alert)} />
-        </InsightBlock>
+      <SectionCard tone="action" title="Do this">
+        <SuggestedAction alert={alert} />
+        <AdvisoryNote className="mt-2" />
+        <RecommendationFeedbackControl
+          alertId={alert.id}
+          current={feedback}
+          onChange={onFeedback}
+          className="mt-3 border-t border-border pt-3"
+        />
 
-        <div className="mt-4 border-t border-border pt-4">
-          <div className="flex items-center justify-between gap-2">
-            <p className="eyebrow">Likely meaning</p>
+        {hasOptions ? (
+          <DecisionOptions
+            className="mt-4"
+            alternatives={analysis!.alternatives}
+            subject={alert.summary}
+            alertId={alert.id}
+            columns={1}
+            optionFeedback={optionFeedback}
+            onOptionFeedback={onOptionFeedback}
+          />
+        ) : run.status === "running" ? (
+          <AnalysisProgress run={run} label="Comparing options" className="mt-4" />
+        ) : (
+          <>
             <button
               type="button"
-              onClick={() =>
-                openChat({
-                  alertId: alert.id,
-                  anchor: "impact",
-                  subject: alert.summary,
-                  suggestions: [
-                    "How does this affect my margins?",
-                    "Which of my products does this hit hardest?",
-                    "Is this worth responding to at all?",
-                  ],
-                })
-              }
-              className="inline-flex items-center gap-1.5 text-base font-medium text-accent underline-offset-4 hover:underline"
+              onClick={run.start}
+              className="mt-4 inline-flex items-center gap-2 rounded-lg bg-solid px-4 py-2.5 text-base font-medium text-solid-ink transition-colors hover:bg-solid-hover"
             >
-              <svg aria-hidden viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M14 9.4a2 2 0 0 1-2 2H6l-3.2 2.4V4.6a2 2 0 0 1 2-2h7.2a2 2 0 0 1 2 2Z" />
+              {run.error ? "Try again" : "Compare 2 options"}
+              <svg aria-hidden viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M8 2.2 9.3 5.4 12.5 6.7 9.3 8 8 11.2 6.7 8 3.5 6.7 6.7 5.4 8 2.2Z" />
               </svg>
-              Discuss
             </button>
+            {run.error ? (
+              <p role="alert" className="mt-2 text-base text-sev-critical">
+                {run.error}
+              </p>
+            ) : null}
+          </>
+        )}
+      </SectionCard>
+
+      <CollapsibleSection tone="evidence" title="Evidence" hint="The numbers behind this change">
+        <div className="space-y-3">
+          <div className="rounded-lg border border-border bg-surface-sunken px-4 py-3">
+            <EvidenceBody alert={alert} size="lg" />
           </div>
-
-          {alert.impact ? (
-            <SentenceList text={alert.impact} className="mt-2" />
-          ) : !alert.ai_available ? (
-            <p className="mt-2 text-base leading-relaxed text-ink-faint">
-              Automated interpretation failed for this signal, so it has no severity, confidence or
-              impact reading. The evidence beside this is unaffected.
-            </p>
-          ) : (
-            /*
-              No impact line, but there is usually still a recommendation. Saying
-              "nothing was recorded" directly above one reads as the panel
-              contradicting itself, so lead with what we do have and describe the
-              gap as a depth limit rather than an absence.
-            */
-            <p className="mt-2 text-base leading-relaxed text-ink-muted">
-              This change was classified and summarised, but not yet read against your own
-              catalogue. Go deeper below to do that.
-            </p>
-          )}
-
-          {alert.recommended_action ? (
-            <InsightBlock label="Suggested response" className="mt-4 border-t border-border pt-4">
-              <p className="text-base leading-relaxed text-ink">{alert.recommended_action}</p>
-            </InsightBlock>
-          ) : null}
-
           {/*
-            Questions to discuss. Not model output — these are composed from the
-            fields on the row, so they are always answerable from evidence that
-            is already on screen. Presenting them as AI-generated insight would
-            claim a judgement nothing made.
+            Provenance the system can actually vouch for. A "source verified" tick
+            would imply a check nobody performs; naming the workflow and run is
+            true and just as reassuring.
           */}
-          <InsightBlock label="Questions to discuss" className="mt-4 border-t border-border pt-4">
-            <div className="flex flex-col gap-1.5">
-              {[
-                `How does this affect my margin on comparable products?`,
-                alert.product_title
-                  ? `Do I sell anything comparable to ${alert.product_title}?`
-                  : `Which of my products does this overlap?`,
-                `Is this worth responding to at all?`,
-              ].map((question) => (
-                <button
-                  key={question}
-                  type="button"
-                  onClick={() =>
-                    openChat({
-                      alertId: alert.id,
-                      anchor: "question",
-                      subject: alert.summary,
-                      suggestions: [question],
-                    })
-                  }
-                  className="rounded-lg border border-dashed border-border-strong px-3 py-2 text-left text-base
-                             text-ink-muted transition-colors hover:border-accent hover:bg-accent-wash hover:text-ink"
-                >
-                  {question}
-                </button>
-              ))}
-            </div>
-          </InsightBlock>
+          <p className="tabular flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-faint">
+            <span className="font-medium text-ink-muted">{alert.workflow}</span>
+            captured this
+            {alert.execution_id ? ` · run ${alert.execution_id}` : ""}
+            {` · ${alert.created_at.slice(0, 16).replace("T", " ")} UTC`}
+          </p>
         </div>
-      </div>
+      </CollapsibleSection>
 
       {analysis?.deeper_impact ? (
-        <div className="rounded-xl border border-border bg-surface p-5 shadow-[var(--shadow-card)]">
-          <p className="eyebrow">Deeper reading</p>
-          <p className="mt-2 text-base leading-relaxed text-ink">{analysis.deeper_impact}</p>
-        </div>
+        <CollapsibleSection tone="deeper" title="Deeper reading" hint="What it means for your business, in short points">
+          <ul className="space-y-2 text-base leading-snug text-ink">
+            {toPoints(analysis.deeper_impact).map((point) => (
+              <li key={point} className="flex gap-2.5">
+                <span aria-hidden className="mt-2 size-1.5 shrink-0 rounded-full bg-sec-deeper" />
+                <span className="min-w-0">{point}</span>
+              </li>
+            ))}
+          </ul>
+        </CollapsibleSection>
       ) : null}
 
-      {analysis?.alternatives?.length ? (
-        <DecisionOptions
-          alternatives={analysis.alternatives}
-          subject={alert.summary}
-          alertId={alert.id}
-          columns={1}
-        />
-      ) : (
-        run.status === "running" ? (
-          <AnalysisProgress run={run} label="Going deeper" />
-        ) : (
-        <div className="rounded-xl border border-dashed border-border-strong bg-surface p-5">
-          <p className="eyebrow">Need another perspective?</p>
-          <p className="mt-2 text-base text-ink-muted">
-            Generate alternative approaches and compare what each one costs you.
-          </p>
+      <CollapsibleSection tone="ask" title="Ask about this" hint="Chat about this move with the assistant">
+        {/*
+          Not model output: these are composed from the fields on the row, so they are
+          always answerable from evidence already on screen.
+        */}
+        <div className="flex flex-col gap-1.5">
+          {questions.map((question) => (
+            <button
+              key={question}
+              type="button"
+              onClick={() =>
+                openChat({ alertId: alert.id, anchor: "question", subject: alert.summary, suggestions: [question] })
+              }
+              className="rounded-lg border border-dashed border-border-strong px-3 py-2 text-left text-base text-ink-muted transition-colors hover:border-sec-ask hover:bg-sec-ask-wash hover:text-ink"
+            >
+              {question}
+            </button>
+          ))}
           <button
             type="button"
-            onClick={run.start}
-            className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-solid px-4 py-2.5
-                       text-base font-medium text-solid-ink transition-colors hover:bg-solid-hover"
+            onClick={() =>
+              openChat({
+                alertId: alert.id,
+                anchor: "impact",
+                subject: alert.summary,
+                suggestions: [
+                  "How does this affect my margins?",
+                  "Which of my products does this hit hardest?",
+                  "Is this worth responding to at all?",
+                ],
+              })
+            }
+            className="mt-1 inline-flex items-center gap-1.5 self-start text-base font-medium text-sec-ask underline-offset-4 hover:underline"
           >
-            {run.error ? "Try again" : "Go deeper"}
-            <svg aria-hidden viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M8 2.2 9.3 5.4 12.5 6.7 9.3 8 8 11.2 6.7 8 3.5 6.7 6.7 5.4 8 2.2Z" />
-            </svg>
+            Ask something else
           </button>
-          {run.error ? (
-            <p role="alert" className="mt-2 text-base text-sev-critical">
-              {run.error}
-            </p>
-          ) : null}
         </div>
-        )
-      )}
-      <BusinessFit />
-    </div>
+      </CollapsibleSection>
+    </article>
   );
 }
 
@@ -328,17 +293,28 @@ export function IntelligenceView({
   alerts,
   now,
   initialAnalyses,
+  initialFeedback,
+  initialOptionFeedback,
   competitors,
+  profile,
 }: {
   alerts: Alert[];
   /** Request time from the server. See the page for why it is not read here. */
   now: number;
   initialAnalyses: AlertAnalysis[];
+  initialFeedback: RecommendationFeedback[];
+  initialOptionFeedback: OptionFeedback[];
   competitors: string[];
+  /** Store Setup, so the detail can say what a reading was based on. Null before setup. */
+  profile: DecisionProfile | null;
 }) {
   const [analyses, setAnalyses] = useState(
     () => new Map(initialAnalyses.map((row) => [row.alert_id, row])),
   );
+  const [feedback, setFeedback] = useState<Map<number, Pick<RecommendationFeedback, "verdict" | "reason">>>(
+    () => new Map(initialFeedback.map((row) => [row.alert_id, { verdict: row.verdict, reason: row.reason }])),
+  );
+  const options = useOptionFeedback(initialOptionFeedback);
   const [query, setQuery] = useState("");
   const [competitor, setCompetitor] = useState("all");
   const [signal, setSignal] = useState("all");
@@ -461,8 +437,10 @@ export function IntelligenceView({
         prose on the screen, so the ratio is inverted: evidence sized to its
         content, insight given the room.
       */}
-      <div className="grid items-start gap-4 lg:grid-cols-[280px_minmax(0,1fr)_minmax(0,1.15fr)] xl:grid-cols-[300px_minmax(0,1fr)_minmax(0,1.3fr)]">
-        <div className="rounded-xl border border-border bg-surface shadow-[var(--shadow-card)]">
+      {/* On wide screens each column scrolls on its own, so reading a long detail never
+          scrolls the list away and the list never has to be scrolled to reach the detail. */}
+      <div className="grid items-start gap-4 lg:h-[calc(100vh-12rem)] lg:grid-cols-[300px_minmax(0,1fr)] lg:items-stretch xl:grid-cols-[320px_minmax(0,1fr)]">
+        <div className="rounded-xl border border-border bg-surface shadow-[var(--shadow-card)] lg:min-h-0 lg:overflow-y-auto">
           <div className="flex items-center justify-between border-b border-border px-4 py-3">
             <p className="eyebrow">Signal timeline</p>
             <span className="tabular text-sm text-ink-faint">
@@ -504,18 +482,30 @@ export function IntelligenceView({
                         <p className="text-base font-semibold leading-snug text-ink">
                           {alertTitle(alert)}
                         </p>
-                        <div className="mt-1.5 flex items-center justify-between gap-2">
-                          <SeverityChip
-                            severity={alert.severity}
-                            aiAvailable={alert.ai_available}
-                            reason={severityReason(alert)}
-                          />
-                          <TimeAgo iso={alert.created_at} className="text-xs text-ink-faint" />
+                        <div className="mt-1 flex items-center justify-between gap-2 text-sm text-ink-faint">
+                          <span className="min-w-0 truncate">
+                            {alert.competitor_name} · <TimeAgo iso={alert.created_at} />
+                          </span>
+                          {alert.impact_score !== null && alert.impact_score !== undefined ? (
+                            <span
+                              className="inline-flex shrink-0 items-center gap-1.5 font-semibold tabular-nums text-ink-muted"
+                              title="Business impact: based on your current business context"
+                            >
+                              <span
+                                aria-hidden
+                                className="size-2 rounded-full"
+                                style={{ background: progressColor(100 - alert.impact_score) }}
+                              />
+                              {alert.impact_score}%
+                            </span>
+                          ) : (
+                            <SeverityChip
+                              severity={alert.severity}
+                              aiAvailable={alert.ai_available}
+                              reason={severityReason(alert)}
+                            />
+                          )}
                         </div>
-                        <p className="mt-1 truncate text-sm text-ink-faint">
-                          {alert.competitor_name} · {signalTypeLabel(alert.signal_type)}
-                          {alertMovement(alert) ? ` · ${alertMovement(alert)}` : ""}
-                        </p>
                       </button>
                     );
                   })}
@@ -526,20 +516,21 @@ export function IntelligenceView({
         </div>
 
         {selected ? (
-          <>
-            <Evidence alert={selected} />
-            <Interpretation
-              alert={selected}
-              analysis={analyses.get(selected.id) ?? null}
-              onAnalysed={(analysis) =>
-                setAnalyses((prev) => new Map(prev).set(analysis.alert_id, analysis))
-              }
-            />
-          </>
+          <DetailPane
+            key={selected.id}
+            alert={selected}
+            analysis={analyses.get(selected.id) ?? null}
+            profile={profile}
+            feedback={feedback.get(selected.id)}
+            onFeedback={(next) => setFeedback((prev) => new Map(prev).set(selected.id, next))}
+            optionFeedback={options.lookup(selected.id)}
+            onOptionFeedback={options.set(selected.id)}
+            onAnalysed={(analysis) => setAnalyses((prev) => new Map(prev).set(analysis.alert_id, analysis))}
+          />
         ) : (
-          <div className="rounded-xl border border-dashed border-border-strong p-10 lg:col-span-2">
+          <div className="rounded-xl border border-dashed border-border-strong p-10">
             <p className="text-base text-ink-muted">
-              Select a change on the left to see its evidence and what it might mean.
+              Select a change on the left to see what it means and what to do.
             </p>
           </div>
         )}

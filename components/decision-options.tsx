@@ -1,5 +1,6 @@
 "use client";
 
+import { OptionFeedbackControl, type OptionState } from "@/components/alerts/recommendation-feedback";
 import { useChat } from "@/components/chat-provider";
 import type { AlertAlternative } from "@/lib/types/database";
 import { tidyText } from "@/lib/tidy-text";
@@ -24,6 +25,8 @@ export function DecisionOptions({
   digestId,
   columns = 2,
   className = "",
+  optionFeedback,
+  onOptionFeedback,
 }: {
   alternatives: AlertAlternative[];
   /** Named in the chat header, so the conversation is visibly anchored. */
@@ -32,6 +35,9 @@ export function DecisionOptions({
   digestId?: string;
   columns?: 1 | 2;
   className?: string;
+  /** What the operator did with each option, by title. Omit to hide the controls (the digest has none). */
+  optionFeedback?: (approach: string) => OptionState | undefined;
+  onOptionFeedback?: (approach: string, next: OptionState | undefined) => void;
 }) {
   const { openChat } = useChat();
 
@@ -102,6 +108,15 @@ export function DecisionOptions({
               </svg>
               Discuss
             </button>
+
+            {alertId !== undefined && onOptionFeedback ? (
+              <OptionFeedbackControl
+                alertId={alertId}
+                approach={alternative.approach}
+                current={optionFeedback?.(alternative.approach)}
+                onChange={(next) => onOptionFeedback(alternative.approach, next)}
+              />
+            ) : null}
           </article>
         ))}
       </div>

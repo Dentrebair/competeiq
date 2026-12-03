@@ -142,7 +142,7 @@ export async function POST(request: Request) {
 
         const profile = profileRow as BrandProfile | null;
         if (req.mode !== "alternatives" && !profile) {
-          send({ type: "error", message: "Read your store first — suggestions are based on what you sell." });
+          send({ type: "error", message: "Read your store first. Suggestions are based on what you sell." });
           return;
         }
 

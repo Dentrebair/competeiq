@@ -26,7 +26,7 @@ vi.mock("@/lib/store-reader", async (original) => ({
 }));
 vi.mock("@/lib/store-compat", () => ({ checkShopifyCompat: mocks.checkShopifyCompat }));
 
-const { runDiscovery, parseCandidates } = await import("@/lib/discovery");
+const { runDiscovery, parseCandidates, profileBrief } = await import("@/lib/discovery");
 const { createProgress } = await import("@/lib/discovery-progress");
 
 const supabase = {
@@ -137,6 +137,36 @@ const strong = (n: number): Spec[] => Array.from({ length: n }, (_, i) => ({ dom
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.stored.clear();
+});
+
+describe("profileBrief", () => {
+  it("includes operator-provided priorities and business context", () => {
+    expect(
+      profileBrief({
+        id: "brand-1",
+        singleton: true,
+        url: "https://mine.example",
+        name: "Mine",
+        platform: "shopify",
+        catalogue_source: "confirmed",
+        categories: ["widgets"],
+        product_count: null,
+        price_min: null,
+        price_max: null,
+        currency: null,
+        audience: null,
+        positioning: null,
+        priorities: "Protect premium positioning",
+        notes: "Most customers buy bundles",
+        margin_limits: null,
+        stock_constraints: null,
+        target_customer: null,
+        last_read_at: null,
+        created_at: "",
+        updated_at: "",
+      }),
+    ).toContain("Business priorities: Protect premium positioning\nAdditional business context: Most customers buy bundles");
+  });
 });
 
 describe("runDiscovery", () => {

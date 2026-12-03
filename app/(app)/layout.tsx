@@ -1,8 +1,6 @@
-import { BusinessFitProvider } from "@/components/analysis/business-fit";
 import { AppSidebar } from "@/components/app-sidebar";
 import { ChatProvider } from "@/components/chat-provider";
 import { requireUser } from "@/lib/dal";
-import { businessFit } from "@/lib/business-fit";
 import { createClient } from "@/lib/supabase/server";
 
 /**
@@ -24,21 +22,17 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   // Drives the badge on Alerts. Cheap enough to run per navigation — it is a
   // count with no row payload, and a stale badge on a triage queue is worse
   // than the query.
-  const [{ count }, { data: profile }] = await Promise.all([
-    supabase.from("alerts").select("id", { count: "exact", head: true }).eq("is_read", false),
-    // For the "how accurate are these options" note; a missing or unreadable profile
-    // just means the note says so.
-    supabase.from("brand_profile").select("catalogue_source, priorities, notes, categories, url").limit(1).maybeSingle(),
-  ]);
+  const { count } = await supabase
+    .from("alerts")
+    .select("id", { count: "exact", head: true })
+    .eq("is_read", false);
 
   return (
     <ChatProvider>
-      <BusinessFitProvider value={businessFit(profile)}>
-        <div className="flex min-h-screen">
-          <AppSidebar email={user.email ?? ""} unreadCount={count ?? 0} />
-          <div className="min-w-0 flex-1">{children}</div>
-        </div>
-      </BusinessFitProvider>
+      <div className="flex min-h-screen">
+        <AppSidebar email={user.email ?? ""} unreadCount={count ?? 0} />
+        <div className="min-w-0 flex-1">{children}</div>
+      </div>
     </ChatProvider>
   );
 }

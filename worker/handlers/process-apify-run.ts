@@ -12,9 +12,13 @@ import {
 import type { ApifyProduct, Interpretation, DetectedChange } from "@/lib/pipeline/signal-evaluation";
 import type { SignalType } from "@/lib/signals";
 import { baselineHistoryRows } from "@/lib/pipeline/baseline-history";
+import { summarizeRun } from "@/lib/pipeline/run-summary";
 import { requireEnv } from "@/lib/env";
 import { geminiJson, isGeminiConfigured } from "@/lib/gemini";
-import { INTERPRETATION_OUTPUT_SCHEMA } from "@/lib/pipeline/interpretation-prompt";
+import {
+  INTERPRETATION_OUTPUT_SCHEMA,
+  INTERPRETATION_OUTPUT_SCHEMA_WITH_SCORE,
+} from "@/lib/pipeline/interpretation-prompt";
 import { log, logError } from "../log";
 import {
   getCompetitorForRun,
@@ -22,6 +26,8 @@ import {
   persistProcessedRun,
   recordRunError,
   updateScrapeRunStatus,
+  getBrandProfile,
+  recordRunCollected,
 } from "../db";
 
 const APIFY_API_URL = "https://api.apify.com/v2";
@@ -106,10 +112,24 @@ async function processRun(job: Job<JobData["process_apify_run"]>): Promise<void>
       requestedSignals: competitor.requestedSignals ?? "all",
     });
 
+    // The brand profile only sharpens the wording. If it cannot be read (a grant not
+    // yet applied, a blip), the changes are still worth recording, so carry on
+    // generalised rather than failing the whole run over it.
+    const brand = changes.length
+      ? await getBrandProfile().catch((error: unknown) => {
+          logError("brand_profile_unreadable", error, { runId });
+          return null;
+        })
+      : null;
     const interpretations = await Promise.all(
-      changes.map((change) => interpretWithRetry(change)),
+      changes.map((change) => interpretWithRetry(change, brand)),
     );
-    const alerts = changes.map((change, i) => alertRow(change, interpretations[i], runId));
+    const alerts = changes.map((change, i) => ({
+      ...alertRow(change, interpretations[i], runId),
+      // The first look at a store records its catalogue; nothing has changed yet, so there is
+      // no move to rate.
+      impact_score: change.is_baseline ? null : (interpretations[i]?.impact_score ?? null),
+    }));
 
     const now = new Date();
     await persistProcessedRun({
@@ -119,6 +139,12 @@ async function processRun(job: Job<JobData["process_apify_run"]>): Promise<void>
       baseline: baselineRows(products, competitor.id, now),
       baselineHistory: baselineHistoryRows(products, baseline, competitor.id, runId),
     });
+
+    // What this run pulled, for the card. Never a reason to fail the run: the alerts and
+    // baseline are already saved, and the summary is only a courtesy.
+    await recordRunCollected(runId, summarizeRun(products)).catch((error: unknown) =>
+      logError("run_summary_not_recorded", error, { runId }),
+    );
 
     // run.defaultDatasetId is confirmed non-null above (line 65-67).
     await updateScrapeRunStatus(runId, "succeeded", undefined, run.defaultDatasetId, "SUCCEEDED");
@@ -174,6 +200,7 @@ let warnedUnconfigured = false;
  */
 async function interpretWithRetry(
   change: Parameters<typeof interpretationRequest>[0],
+  brand: Awaited<ReturnType<typeof getBrandProfile>> = null,
   maxRetries: number = 3,
 ): Promise<Interpretation | null> {
   // No key is not a transient failure. Retrying with backoff would only delay
@@ -188,18 +215,24 @@ async function interpretWithRetry(
     return null;
   }
 
-  const { system, messages } = interpretationRequest(change);
+  const { system, messages } = interpretationRequest(change, brand);
 
   for (let attempt = 0; attempt < maxRetries; attempt++) {
     try {
       // Low thinking: this is a two-sentence read of a figure that is already
       // known, run on every change, and the budget includes thinking tokens.
-      const reply = await geminiJson<unknown>(messages[0].content, INTERPRETATION_OUTPUT_SCHEMA, {
-        system,
-        thinking: "low",
-        maxOutputTokens: 4000,
-      });
-      return parseInterpretation(JSON.stringify(reply));
+      const reply = await geminiJson<unknown>(
+        messages[0].content,
+        brand ? INTERPRETATION_OUTPUT_SCHEMA_WITH_SCORE : INTERPRETATION_OUTPUT_SCHEMA,
+        {
+          system,
+          thinking: "low",
+          maxOutputTokens: 4000,
+        },
+      );
+      const reading = parseInterpretation(JSON.stringify(reply));
+      // Without a business profile there is nothing to score against.
+      return brand ? reading : { ...reading, impact_score: null };
     } catch (error) {
       if (attempt === maxRetries - 1) {
         logError("interpretation_call_exhausted", error, {

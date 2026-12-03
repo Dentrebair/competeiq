@@ -13,7 +13,11 @@ import {
   type StoreRead,
 } from "@/lib/store-reader";
 import { isKnownSignalType, isSignalLive, type SignalType } from "@/lib/signals";
-import { checkBrandProfileDraft, cleanBrandName } from "@/lib/brand-profile-draft";
+import {
+  checkBrandProfileDraft,
+  cleanBrandName,
+  MAX_BRAND_CONTEXT_CHARS,
+} from "@/lib/brand-profile-draft";
 import { MAX_DESCRIPTION_CHARS, MAX_URL_CHARS } from "@/lib/store-input";
 import { createClient } from "@/lib/supabase/server";
 import { FREE_TIER_MAX_COMPETITORS } from "@/lib/tier";
@@ -197,7 +201,7 @@ export async function readStoreDraft(rawUrl: string): Promise<DraftResult> {
       ok: true,
       draft: {
         ...base,
-        note: `${read.note} Audience and positioning were not filled in — GEMINI_API_KEY is not set.`,
+        note: `${read.note} Audience and positioning were not filled in because GEMINI_API_KEY is not set.`,
       },
     };
   }
@@ -272,7 +276,7 @@ export async function readStoreDraftFromDescription(rawDescription: string): Pro
     currency: null,
     audience: null,
     positioning: null,
-    note: "No website yet — this profile is based entirely on what you described.",
+    note: "No website yet. This profile is based entirely on what you described.",
   };
 
   if (!isGeminiConfigured()) {
@@ -280,7 +284,7 @@ export async function readStoreDraftFromDescription(rawDescription: string): Pro
       ok: true,
       draft: {
         ...base,
-        note: `${base.note} Categories, audience and positioning were not filled in — GEMINI_API_KEY is not set.`,
+        note: `${base.note} Categories, audience and positioning were not filled in because GEMINI_API_KEY is not set.`,
       },
     };
   }
@@ -360,6 +364,85 @@ export async function saveBrandProfile(
 
   revalidatePath("/");
   revalidatePath("/competitors");
+  return { ok: true };
+}
+
+const ANSWER_FIELDS = ["margin_limits", "stock_constraints", "target_customer"] as const;
+
+/** Save operator-authored business goals and context without a store re-read overwriting them. */
+export async function saveBusinessContext(
+  formData: FormData,
+): Promise<{ ok: boolean; error?: string }> {
+  await requireUser();
+
+  const priorities = formData.get("priorities");
+  const notes = formData.get("notes");
+  if (
+    (priorities !== null && typeof priorities !== "string") ||
+    (notes !== null && typeof notes !== "string")
+  ) {
+    return { ok: false, error: "Business details must be text." };
+  }
+
+  // The three follow-up answers (28). Only fields the form sent are written, so a
+  // caller that does not send them leaves what is saved untouched.
+  const answers: Partial<Record<(typeof ANSWER_FIELDS)[number], string | null>> = {};
+  for (const field of ANSWER_FIELDS) {
+    if (!formData.has(field)) continue;
+    const value = formData.get(field);
+    if (typeof value !== "string") return { ok: false, error: "Business details must be text." };
+    answers[field] = value.trim() || null;
+  }
+
+  const cleanPriorities = typeof priorities === "string" ? priorities.trim() : "";
+  const cleanNotes = typeof notes === "string" ? notes.trim() : "";
+  if (
+    cleanPriorities.length > MAX_BRAND_CONTEXT_CHARS ||
+    cleanNotes.length > MAX_BRAND_CONTEXT_CHARS ||
+    Object.values(answers).some((value) => (value?.length ?? 0) > MAX_BRAND_CONTEXT_CHARS)
+  ) {
+    return {
+      ok: false,
+      error: `Keep each business detail under ${MAX_BRAND_CONTEXT_CHARS} characters.`,
+    };
+  }
+
+  const supabase = await createClient();
+  const { data: existing, error: readError } = await supabase
+    .from("brand_profile")
+    .select("id")
+    .limit(1)
+    .maybeSingle();
+
+  if (readError) {
+    console.error(JSON.stringify({ event: "save_business_context_failed", stage: "read", error: readError.message }));
+    return { ok: false, error: userError("save_brand_profile_failed", readError.message, "Couldn't save your business details. Try again.") };
+  }
+
+  if (!existing && !cleanPriorities && !cleanNotes && !Object.values(answers).some(Boolean)) {
+    return { ok: false, error: "Add business priorities or other context before saving." };
+  }
+
+  const write = existing
+    ? await supabase
+        .from("brand_profile")
+        .update({ priorities: cleanPriorities || null, notes: cleanNotes || null, ...answers })
+        .eq("id", existing.id)
+    : await supabase.from("brand_profile").insert({
+        url: null,
+        catalogue_source: "described",
+        priorities: cleanPriorities || null,
+        notes: cleanNotes || null,
+        ...answers,
+      });
+
+  if (write?.error) {
+    console.error(JSON.stringify({ event: "save_business_context_failed", stage: "write", error: write.error.message }));
+    return { ok: false, error: userError("save_brand_profile_failed", write.error.message, "Couldn't save your business details. Try again.") };
+  }
+
+  revalidatePath("/");
+  revalidatePath("/store-setup");
   return { ok: true };
 }
 

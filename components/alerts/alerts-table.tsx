@@ -3,19 +3,27 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { markAlertRead, markAlertUnread } from "@/app/actions/alerts";
-import { BusinessFit } from "@/components/analysis/business-fit";
 import { AnalysisProgress } from "@/components/analysis/analysis-progress";
 import { useAnalysis } from "@/components/analysis/use-analysis";
+import { ContextQuestions, RecommendationFeedbackControl, useOptionFeedback, type OptionState } from "@/components/alerts/recommendation-feedback";
+import { AdvisoryNote, BrandContextNote, ScoreExplainer, SuggestedAction } from "@/components/alerts/decision-context";
 import { DecisionOptions } from "@/components/decision-options";
 import { LiveDot, SeverityChip, SignalTag, severityRail } from "@/components/ui/chips";
 import { EvidenceBody, InsightBlock, WhyItMatters } from "@/components/ui/insight-blocks";
 import { alertTitle, severityReason } from "@/lib/alert-title";
+import {
+  PRIORITY_FILTER_LABEL,
+  matchesPriority,
+  type DecisionProfile,
+  type PriorityFilter,
+} from "@/lib/decision-context";
 import { PriceSparkline } from "@/components/ui/price-sparkline";
 import { pricePosition, priceSeries, type PricePosition } from "@/lib/price-insight";
 import { getSignalStatus } from "@/lib/signal-status";
 import { signalTypeLabel } from "@/lib/signals";
 import { createClient } from "@/lib/supabase/client";
-import { normalizeSeverity, type Alert, type AlertAnalysis, type BrandProfile, type SignalConfig } from "@/lib/types/database";
+import { reasonSignals, suggestQuestions, type ContextField } from "@/lib/feedback";
+import type { Alert, AlertAnalysis, OptionFeedback, RecommendationFeedback, SignalConfig } from "@/lib/types/database";
 
 /**
  * The triage queue.
@@ -53,21 +61,25 @@ function isRenderableAlert(row: unknown): row is Alert {
   );
 }
 
-function isHighImpact(alert: Alert): boolean {
-  if (!alert.ai_available) return false;
-  const severity = normalizeSeverity(alert.severity);
-  return severity === "critical" || severity === "high";
-}
-
 function ExpandedRow({
   alert,
   analysis,
+  profile,
+  feedback,
+  onFeedback,
+  optionFeedback,
+  onOptionFeedback,
   position,
   series,
   onAnalysed,
   onToggleRead,
 }: {
   alert: Alert;
+  profile: DecisionProfile | null;
+  feedback: Pick<RecommendationFeedback, "verdict" | "reason"> | undefined;
+  onFeedback: (next: Pick<RecommendationFeedback, "verdict" | "reason">) => void;
+  optionFeedback: (approach: string) => OptionState | undefined;
+  onOptionFeedback: (approach: string, next: OptionState | undefined) => void;
   analysis: AlertAnalysis | null;
   position: PricePosition | null;
   series: number[] | null;
@@ -83,7 +95,11 @@ function ExpandedRow({
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] lg:items-start">
         {/* Same 16px offset as the evidence card's padding, so the two labels
             line up. See the Overview briefing for the same pairing. */}
-        <WhyItMatters alert={alert} className="pt-4" />
+        <div className="pt-4">
+          <WhyItMatters alert={alert} />
+          <ScoreExplainer alert={alert} className="mt-3" />
+          <BrandContextNote alert={alert} profile={profile} className="mt-3" />
+        </div>
 
         <InsightBlock label="Evidence" className="rounded-xl border border-border bg-surface p-4">
           <EvidenceBody alert={alert} />
@@ -107,18 +123,31 @@ function ExpandedRow({
         </InsightBlock>
       </div>
 
+      <InsightBlock label="Suggested response" className="mt-5 rounded-xl border border-border bg-surface p-4">
+        <SuggestedAction alert={alert} />
+        <AdvisoryNote className="mt-2" />
+        <RecommendationFeedbackControl
+          alertId={alert.id}
+          current={feedback}
+          onChange={onFeedback}
+          className="mt-3 border-t border-border pt-3"
+        />
+      </InsightBlock>
+
       {analysis?.alternatives?.length ? (
         <DecisionOptions
-          className="mt-5"
+          className="mt-3"
           alternatives={analysis.alternatives}
           subject={alert.summary}
           alertId={alert.id}
+          optionFeedback={optionFeedback}
+          onOptionFeedback={onOptionFeedback}
         />
       ) : (
         run.status === "running" ? (
-          <AnalysisProgress run={run} className="mt-5" />
+          <AnalysisProgress run={run} className="mt-3" />
         ) : (
-          <div className="mt-5 flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-border-strong bg-surface px-4 py-3">
+          <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-border-strong bg-surface px-4 py-3">
             <p className="text-base text-ink-muted">No suggested decisions yet.</p>
             <button
               type="button"
@@ -136,8 +165,6 @@ function ExpandedRow({
           </div>
         )
       )}
-
-      <BusinessFit className="mt-3" />
 
       <div className="mt-4 flex flex-wrap items-center gap-4">
         <button
@@ -166,6 +193,8 @@ export function AlertsTable({
   initialAlerts,
   initialAnalyses,
   initialConfigs,
+  initialFeedback,
+  initialOptionFeedback,
   brandProfile,
   initialCompetitor,
   initialSignalType,
@@ -173,8 +202,10 @@ export function AlertsTable({
   initialAlerts: Alert[];
   initialAnalyses: AlertAnalysis[];
   initialConfigs: SignalConfig[];
+  initialFeedback: RecommendationFeedback[];
+  initialOptionFeedback: OptionFeedback[];
   /** The operator's own price range, for "where does this sit against mine". Null until Store setup is done. */
-  brandProfile: Pick<BrandProfile, "price_min" | "price_max" | "currency"> | null;
+  brandProfile: DecisionProfile | null;
   /** Deep-linked from a signal chip on the Competitors page — see app/(app)/alerts/page.tsx. */
   initialCompetitor?: string;
   initialSignalType?: string;
@@ -183,10 +214,15 @@ export function AlertsTable({
   const [analyses, setAnalyses] = useState<Map<number, AlertAnalysis>>(
     () => new Map(initialAnalyses.map((row) => [row.alert_id, row])),
   );
+  const [feedback, setFeedback] = useState<Map<number, Pick<RecommendationFeedback, "verdict" | "reason">>>(
+    () => new Map(initialFeedback.map((row) => [row.alert_id, { verdict: row.verdict, reason: row.reason }])),
+  );
+  const options = useOptionFeedback(initialOptionFeedback);
+  const [profile, setProfile] = useState<DecisionProfile | null>(brandProfile);
   const [signalConfigs, setSignalConfigs] = useState<SignalConfig[]>(initialConfigs);
   const [connection, setConnection] = useState<Connection>("connecting");
   const [tab, setTab] = useState<Tab>("unread");
-  const [highImpactOnly, setHighImpactOnly] = useState(false);
+  const [priority, setPriority] = useState<PriorityFilter>("all");
   const [competitor, setCompetitor] = useState(initialCompetitor ?? "all");
   const [signalType, setSignalType] = useState(initialSignalType ?? "all");
   const [expanded, setExpanded] = useState<number | null>(null);
@@ -295,9 +331,9 @@ export function AlertsTable({
     let rows = alerts.filter((a) => (tab === "unread" ? !a.is_read : a.is_read));
     if (competitor !== "all") rows = rows.filter((a) => a.competitor_name === competitor);
     if (signalType !== "all") rows = rows.filter((a) => a.signal_type === signalType);
-    if (highImpactOnly) rows = rows.filter(isHighImpact);
+    if (priority !== "all") rows = rows.filter((a) => matchesPriority(a, priority));
     return rows;
-  }, [alerts, tab, competitor, signalType, highImpactOnly]);
+  }, [alerts, tab, competitor, signalType, priority]);
 
   // Map signal configs by (competitorId, signalType) for quick lookup
   const signalConfigMap = useMemo(() => {
@@ -402,22 +438,46 @@ export function AlertsTable({
             </label>
           ) : null}
 
-          <label className="flex cursor-pointer items-center gap-2 text-base text-ink-muted">
-            High-impact only
-            <span className="relative inline-flex">
-              <input
-                type="checkbox"
-                checked={highImpactOnly}
-                onChange={(event) => setHighImpactOnly(event.target.checked)}
-                className="peer sr-only"
-              />
-              <span className="block h-5 w-9 rounded-full bg-border-strong transition-colors peer-checked:bg-accent peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-accent" />
-              <span className="absolute left-0.5 top-0.5 size-4 rounded-full bg-surface transition-transform peer-checked:translate-x-4" />
-            </span>
+          <label className="relative inline-flex">
+            <span className="sr-only">Filter by priority</span>
+            <select
+              value={priority}
+              onChange={(event) => setPriority(event.target.value as PriorityFilter)}
+              className="appearance-none rounded-lg border border-border bg-surface py-1.5 pl-3 pr-8 text-base
+                         text-ink transition-colors hover:border-border-strong focus:border-accent focus:outline-none"
+            >
+              {(Object.keys(PRIORITY_FILTER_LABEL) as PriorityFilter[]).map((key) => (
+                <option key={key} value={key}>
+                  {PRIORITY_FILTER_LABEL[key]}
+                </option>
+              ))}
+            </select>
+            <svg
+              aria-hidden
+              viewBox="0 0 16 16"
+              className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-ink-faint"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="m4 6 4 4 4-4" />
+            </svg>
           </label>
           <LiveDot state={connection} />
         </div>
       </div>
+
+      {profile ? (
+        <ContextQuestions
+          suggestions={suggestQuestions(reasonSignals(feedback, options.rows), profile)}
+          answers={profile}
+          onSaved={(field: ContextField, value: string) =>
+            setProfile((prev) => (prev ? { ...prev, [field]: value || null } : prev))
+          }
+        />
+      ) : null}
 
       {error ? (
         <p role="alert" className="border-b border-border px-5 py-3 text-base text-sev-critical">
@@ -436,7 +496,7 @@ export function AlertsTable({
           >
             Reload
           </button>{" "}
-          to see them — they are saved in the database.
+          to see them. They are saved in the database.
         </p>
       ) : null}
 
@@ -458,10 +518,14 @@ export function AlertsTable({
                 .filter(Boolean)
                 .join(" · ")} in ${tab === "unread" ? "Needs attention" : "Read"}. Try the other tab, or clear a filter above.`
             : tab === "unread"
-              ? highImpactOnly
-                ? "Nothing high-impact is waiting. Untick the filter to see everything."
-                : "Nothing needs attention. That is a good day, not an error."
-              : "Nothing has been marked read yet."}
+              ? priority === "severity"
+                ? "No high-severity alerts are waiting. Choose All priorities to see everything."
+                : priority === "impact"
+                  ? "No alerts scored as high business impact are waiting. Alerts that were not scored are not shown here. Choose All priorities to see everything."
+                  : "Nothing needs attention. That is a good day, not an error."
+              : priority !== "all"
+                ? "No read alerts match this priority filter."
+                : "Nothing has been marked read yet."}
         </p>
       ) : (
         <ul>
@@ -553,6 +617,11 @@ export function AlertsTable({
                   <ExpandedRow
                     alert={alert}
                     analysis={analyses.get(alert.id) ?? null}
+                    profile={profile}
+                    feedback={feedback.get(alert.id)}
+                    onFeedback={(next) => setFeedback((prev) => new Map(prev).set(alert.id, next))}
+                    optionFeedback={options.lookup(alert.id)}
+                    onOptionFeedback={options.set(alert.id)}
                     position={pricePosition(alert, brandProfile)}
                     series={priceSeries(alerts, alert)}
                     onAnalysed={(analysis) =>

@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 
-import { BusinessFit } from "@/components/analysis/business-fit";
+import { AdvisoryNote, BrandContextNote, ScoreExplainer, SuggestedAction } from "@/components/alerts/decision-context";
+import { RecommendationFeedbackControl, useOptionFeedback, type OptionState } from "@/components/alerts/recommendation-feedback";
 import { AnalysisProgress } from "@/components/analysis/analysis-progress";
 import { useAnalysis } from "@/components/analysis/use-analysis";
 import { DecisionOptions } from "@/components/decision-options";
@@ -10,7 +11,8 @@ import { Panel, PanelHeading } from "@/components/page-header";
 import { SeverityChip, SignalTag } from "@/components/ui/chips";
 import { EvidenceBody, InsightBlock, WhyItMatters } from "@/components/ui/insight-blocks";
 import { alertTitle, severityReason } from "@/lib/alert-title";
-import type { Alert, AlertAnalysis } from "@/lib/types/database";
+import type { DecisionProfile } from "@/lib/decision-context";
+import type { Alert, AlertAnalysis, OptionFeedback, RecommendationFeedback } from "@/lib/types/database";
 
 /**
  * The daily briefing: what changed, and the options worth considering.
@@ -48,7 +50,23 @@ function Avatar({ name }: { name: string }) {
   );
 }
 
-function Row({ row }: { row: BriefingRow }) {
+type Verdict = Pick<RecommendationFeedback, "verdict" | "reason">;
+
+function Row({
+  row,
+  profile,
+  feedback,
+  onFeedback,
+  optionFeedback,
+  onOptionFeedback,
+}: {
+  row: BriefingRow;
+  profile: DecisionProfile | null;
+  feedback: Verdict | undefined;
+  onFeedback: (next: Verdict) => void;
+  optionFeedback: (approach: string) => OptionState | undefined;
+  onOptionFeedback: (approach: string, next: OptionState | undefined) => void;
+}) {
   const { alert } = row;
   const [analysis, setAnalysis] = useState(row.analysis);
   const run = useAnalysis(alert.id, setAnalysis);
@@ -86,7 +104,11 @@ function Row({ row }: { row: BriefingRow }) {
           labels sit on the same line. Without it WHY IT MATTERS floated 16px
           above EVIDENCE and the row read as two unrelated blocks.
         */}
-        <WhyItMatters alert={alert} className="border-l-2 border-accent-line pl-3 pt-4" />
+        <div className="border-l-2 border-accent-line pl-3 pt-4">
+          <WhyItMatters alert={alert} />
+          <ScoreExplainer alert={alert} className="mt-3" />
+          <BrandContextNote alert={alert} profile={profile} className="mt-3" />
+        </div>
 
         <div className="rounded-xl border border-border bg-surface-sunken p-4">
           <InsightBlock label="Evidence">
@@ -111,10 +133,19 @@ function Row({ row }: { row: BriefingRow }) {
               {run.error}
             </p>
           ) : null}
-
-          <BusinessFit className="mt-3" />
         </div>
       </div>
+
+      <InsightBlock label="Suggested response" className="mt-4 rounded-xl border border-border bg-surface p-4">
+        <SuggestedAction alert={alert} />
+        <AdvisoryNote className="mt-2" />
+        <RecommendationFeedbackControl
+          alertId={alert.id}
+          current={feedback}
+          onChange={onFeedback}
+          className="mt-3 border-t border-border pt-3"
+        />
+      </InsightBlock>
 
       {analysis?.alternatives?.length ? (
         <DecisionOptions
@@ -122,6 +153,8 @@ function Row({ row }: { row: BriefingRow }) {
           alternatives={analysis.alternatives}
           subject={alert.summary}
           alertId={alert.id}
+          optionFeedback={optionFeedback}
+          onOptionFeedback={onOptionFeedback}
         />
       ) : null}
     </div>
@@ -131,11 +164,21 @@ function Row({ row }: { row: BriefingRow }) {
 export function DailyBriefing({
   rows,
   generatedAt,
+  profile,
+  initialFeedback,
+  initialOptionFeedback,
 }: {
   rows: BriefingRow[];
+  profile: DecisionProfile | null;
+  initialFeedback: RecommendationFeedback[];
+  initialOptionFeedback: OptionFeedback[];
   /** When the briefing content was produced, if one exists. */
   generatedAt: string | null;
 }) {
+  const [feedback, setFeedback] = useState<Map<number, Verdict>>(
+    () => new Map(initialFeedback.map((row) => [row.alert_id, { verdict: row.verdict, reason: row.reason }])),
+  );
+  const options = useOptionFeedback(initialOptionFeedback);
   const perspectives = rows.reduce(
     (total, row) => total + (row.analysis?.alternatives?.length ?? 0),
     0,
@@ -167,7 +210,15 @@ export function DailyBriefing({
       ) : (
         <div className="border-t border-border">
           {rows.map((row) => (
-            <Row key={row.alert.id} row={row} />
+            <Row
+              key={row.alert.id}
+              row={row}
+              profile={profile}
+              feedback={feedback.get(row.alert.id)}
+              onFeedback={(next) => setFeedback((prev) => new Map(prev).set(row.alert.id, next))}
+              optionFeedback={options.lookup(row.alert.id)}
+              onOptionFeedback={options.set(row.alert.id)}
+            />
           ))}
         </div>
       )}

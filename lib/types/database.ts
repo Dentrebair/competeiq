@@ -1,4 +1,5 @@
 import type { MatchPart } from "@/lib/competitor-match";
+import type { RunSummary } from "@/lib/pipeline/run-summary";
 import type { CompatEvidence, CompatResult, CompatStatus } from "@/lib/store-compat";
 
 /**
@@ -176,6 +177,8 @@ export type ScrapeRun = {
   dataset_id: string | null;
   completed_at: string | null;
   retry_count: number;
+  /** What the run pulled from the store (supabase/27). Null until it succeeds, and on earlier runs. */
+  collected: RunSummary | null;
 }
 
 /**
@@ -240,6 +243,8 @@ export type Alert = {
    * "no impact".
    */
   impact: string | null;
+  /** 0–100: how much this matters to the operator's business, judged against their saved context (supabase/26). Null when not scored. */
+  impact_score: number | null;
 
   /**
    * How sure the interpretation was: "high" | "medium" | "low", or null.
@@ -329,14 +334,41 @@ export type CatalogueSource = "confirmed" | "page_data" | "inferred" | "describe
  * on `singleton` rather than by convention.
  *
  * Every field here exists to stop the model reasoning about the operator's position
- * from competitor data alone. generate_digest reads it as context (process_apify_run
- * never has — WF-02's real deployed prompt never gained that block either, see
- * docs/n8n-claude-calls.md), and so do the app's chat and analysis calls.
+ * from competitor data alone. Automated alert interpretation, generate_digest,
+ * competitor discovery, chat and deeper analysis all use this profile as context.
  *
  * `audience` and `positioning` are always inferred, at every catalogue_source
  * tier — no storefront publishes machine-readable positioning. Do not render
  * them with the same certainty as the catalogue figures.
  */
+export type FeedbackVerdict = "useful" | "not_useful" | "acted_on";
+export type FeedbackReason = "wrong_priority" | "not_enough_evidence" | "missing_constraint" | "not_relevant" | "other";
+
+/**
+ * What the operator did with one suggested option. Evidence about preference:
+ * `choice = 'chosen'` is not proof the option worked, and `outcome` is only ever
+ * the operator's own later answer.
+ */
+export type OptionFeedback = {
+  alert_id: number;
+  approach: string;
+  choice: "chosen" | "skipped" | "rejected";
+  reason: FeedbackReason | null;
+  outcome: "helped" | "did_not_help" | "too_early" | null;
+  chosen_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** The operator's verdict on one alert's recommendation. App-owned; the worker never reads it. */
+export type RecommendationFeedback = {
+  alert_id: number;
+  verdict: FeedbackVerdict;
+  reason: FeedbackReason | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export type BrandProfile = {
   id: string;
   singleton: boolean;
@@ -355,6 +387,10 @@ export type BrandProfile = {
   /** The operator's own words. A re-read of the store never overwrites these. */
   priorities: string | null;
   notes: string | null;
+  /** Optional answers to the follow-up questions. The operator's own words. */
+  margin_limits: string | null;
+  stock_constraints: string | null;
+  target_customer: string | null;
   last_read_at: string | null;
   created_at: string;
   updated_at: string;
@@ -583,6 +619,7 @@ export interface Database {
               | "name" | "platform" | "catalogue_source" | "categories"
               | "product_count" | "price_min" | "price_max" | "currency"
               | "audience" | "positioning" | "priorities" | "notes"
+              | "margin_limits" | "stock_constraints" | "target_customer"
               | "last_read_at"
             >
           >;
@@ -592,6 +629,7 @@ export interface Database {
             | "url" | "name" | "platform" | "catalogue_source" | "categories"
             | "product_count" | "price_min" | "price_max" | "currency"
             | "audience" | "positioning" | "priorities" | "notes"
+            | "margin_limits" | "stock_constraints" | "target_customer"
             | "last_read_at"
           >
         >;
@@ -630,6 +668,21 @@ export interface Database {
             | "compat"
           >
         >;
+        Relationships: [];
+      };
+
+      option_feedback: {
+        Row: OptionFeedback;
+        Insert: Pick<OptionFeedback, "alert_id" | "approach" | "choice"> &
+          Partial<Pick<OptionFeedback, "reason" | "outcome" | "chosen_at">>;
+        Update: Partial<Pick<OptionFeedback, "alert_id" | "approach" | "choice" | "reason" | "outcome" | "chosen_at">>;
+        Relationships: [];
+      };
+
+      recommendation_feedback: {
+        Row: RecommendationFeedback;
+        Insert: Pick<RecommendationFeedback, "alert_id" | "verdict"> & Partial<Pick<RecommendationFeedback, "reason">>;
+        Update: Partial<Pick<RecommendationFeedback, "alert_id" | "verdict" | "reason">>;
         Relationships: [];
       };
 

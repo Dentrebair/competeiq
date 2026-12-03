@@ -14,7 +14,7 @@ import {
   getDigestLock,
   getUnreadAlertsForDigest,
   getActiveCompetitorNames,
-  getBrandProfileForDigest,
+  getBrandProfile,
   getLastReadyDigestPeriodEnd,
   writeDigestReady,
   writeDigestFailure,
@@ -60,7 +60,7 @@ async function runGenerateDigest(digestId: string): Promise<void> {
   const [alerts, competitorNames, brand, lastPeriodEnd] = await Promise.all([
     getUnreadAlertsForDigest(),
     getActiveCompetitorNames(),
-    getBrandProfileForDigest(),
+    getBrandProfile(),
     getLastReadyDigestPeriodEnd(),
   ]);
 

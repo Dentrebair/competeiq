@@ -2,15 +2,23 @@ import { Monitoring, type CompetitorRow } from "@/components/competitors/monitor
 import { PageHeader } from "@/components/page-header";
 import { requireUser } from "@/lib/dal";
 import { isPipelineLive } from "@/lib/pipeline-mode";
+import { timelineAlerts } from "@/lib/timeline";
 import { SIGNAL_TYPES } from "@/lib/signals";
 import { createClient } from "@/lib/supabase/server";
 import type { Alert, Competitor, CompetitorCompat, ScrapeRun, SignalConfig } from "@/lib/types/database";
 
 /** Stable display order, matching the Config Loader payload. */
+/** Alerts read for the change-history graphs. Newest first, so the latest are kept if it is hit. */
+const HISTORY_LIMIT = 1000;
+
 const SIGNAL_ORDER = new Map(SIGNAL_TYPES.map((type, index) => [type, index]));
 
 export default async function CompetitorsPage() {
   await requireUser();
+  // Captured once on the server: the graph range needs a reference point, and the clock
+  // read during a client render would make it depend on when React rendered.
+  // eslint-disable-next-line react-hooks/purity
+  const serverNow = Date.now();
   const supabase = await createClient();
 
   // Four flat reads rather than PostgREST embeds. `Relationships: []` in the
@@ -27,7 +35,7 @@ export default async function CompetitorsPage() {
       .from("alerts")
       .select("*")
       .order("created_at", { ascending: false })
-      .limit(200),
+      .limit(HISTORY_LIMIT),
     // Only the most recent run per competitor matters for "what is Run Now
     // doing" — the client keeps this fresh afterwards over Realtime.
     supabase
@@ -56,6 +64,13 @@ export default async function CompetitorsPage() {
     if (!latestByName.has(alert.competitor_name)) latestByName.set(alert.competitor_name, alert);
   }
 
+  const historyByName = new Map<string, Alert[]>();
+  for (const alert of (alertsResult.data ?? []) as Alert[]) {
+    const list = historyByName.get(alert.competitor_name) ?? [];
+    list.push(alert);
+    historyByName.set(alert.competitor_name, list);
+  }
+
   // Newest scrape run per competitor — this is "what Run Now is doing right now".
   const latestRunByCompetitor = new Map<string, ScrapeRun>();
   for (const run of (scrapeRunsResult.data ?? []) as ScrapeRun[]) {
@@ -76,6 +91,7 @@ export default async function CompetitorsPage() {
           (SIGNAL_ORDER.get(a.signal_type) ?? 99) - (SIGNAL_ORDER.get(b.signal_type) ?? 99),
       ),
       latest: latestByName.get(competitor.name) ?? null,
+      history: timelineAlerts(historyByName.get(competitor.name) ?? []),
       latestRun: latestRunByCompetitor.get(competitor.id) ?? null,
       evidence: evidenceByCompetitor.get(competitor.id) ?? null,
     }),
@@ -98,7 +114,7 @@ export default async function CompetitorsPage() {
           </p>
         </div>
       ) : (
-        <Monitoring competitors={competitors} pipelineLive={pipelineLive} />
+        <Monitoring competitors={competitors} pipelineLive={pipelineLive} now={serverNow} />
       )}
     </main>
   );

@@ -62,6 +62,8 @@ thing standing between it and every alert in the database.
 | | |
 |---|---|
 | `CLAUDE.md` | Architecture, conventions, current build status, open decisions |
+| `docs/product-features-prd.md` | Proposed product requirements for brand-aware recommendations, competitor timelines, and brand relevance |
+| `docs/product-feature-competitor-research.md` | Official-source competitor comparison using an 80% documented feature-match threshold |
 | `docs/n8n-claude-calls.md` | Claude request bodies, system prompts, and JSON schemas for WF-02 and WF-03 |
 | `docs/wiring-app-to-n8n.md` | Connecting the app to the three webhooks |
 | `docs/WF-03-handoff.md` | Build checklist for the digest workflow |

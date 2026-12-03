@@ -94,6 +94,8 @@ export function profileBrief(profile: BrandProfile): string {
   }
   if (profile.audience) lines.push(`Audience: ${profile.audience}`);
   if (profile.positioning) lines.push(`Positioning: ${profile.positioning}`);
+  if (profile.priorities) lines.push(`Business priorities: ${profile.priorities}`);
+  if (profile.notes) lines.push(`Additional business context: ${profile.notes}`);
   return lines.join("\n");
 }
 

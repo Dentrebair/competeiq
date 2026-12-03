@@ -4,6 +4,12 @@ A competitor-intelligence context for collecting commercial changes, evaluating 
 
 ## Intelligence
 
+**Brand Profile**:
+The operator's own business details and stated priorities, used to find
+relevant competitors and interpret their changes in the operator's context.
+It is context for decisions, not a monitored competitor.
+_Avoid_: Competitor, monitored store
+
 **Collection Run**:
 One Apify execution for one competitor, together with the observations it returns.
 _Avoid_: Scrape, workflow run

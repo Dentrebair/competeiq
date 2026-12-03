@@ -163,6 +163,7 @@ Run in order; every file is additive and idempotent.
 | `23-digests-model-usage.sql` | `digests.claude_usage` → `model_usage`, now that nothing calls Claude (idempotent; 07's grant works on either side of it). Apply before the worker writes a briefing. |
 | `25-competitor-compat-evidence.sql` | `competitor_compat.evidence` — what the pre-check measured about the feed, so a card can show how many of the signals *this store* supports are tracked (`lib/signal-coverage.ts`) |
 | `24-alert-analyses-conflict-key-grant.sql` | Grants UPDATE on `alert_analyses.alert_id`. supabase-js's upsert lists the conflict key in `DO UPDATE SET`, so without it every analysis was generated and then failed to save ("permission denied for table alert_analyses") |
+| `28-recommendation-feedback.sql` | `recommendation_feedback` (app-owned verdict + optional reason per alert) and three optional `brand_profile` answers (`margin_limits`, `stock_constraints`, `target_customer`) the worker reads as stated context. Feedback never edits a prompt; repeated reasons only raise optional questions (`lib/feedback.ts`). |
 
 > **The original Supabase project was deleted** (found 2026-09-14). A new project
 > is built by running 00 → 25 in order (the migrations are additive and idempotent).

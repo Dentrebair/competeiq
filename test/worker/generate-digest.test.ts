@@ -18,7 +18,7 @@ const db = vi.hoisted(() => ({
   getDigestLock: vi.fn(),
   getUnreadAlertsForDigest: vi.fn(),
   getActiveCompetitorNames: vi.fn(),
-  getBrandProfileForDigest: vi.fn(),
+  getBrandProfile: vi.fn(),
   getLastReadyDigestPeriodEnd: vi.fn(),
   writeDigestReady: vi.fn(),
   writeDigestFailure: vi.fn(),
@@ -75,7 +75,7 @@ beforeEach(() => {
   db.getDigestLock.mockResolvedValue({ id: "digest-1" });
   db.getUnreadAlertsForDigest.mockResolvedValue([ALERT]);
   db.getActiveCompetitorNames.mockResolvedValue(["Acme Co", "Other Co"]);
-  db.getBrandProfileForDigest.mockResolvedValue(null);
+  db.getBrandProfile.mockResolvedValue(null);
   db.getLastReadyDigestPeriodEnd.mockResolvedValue(null);
   db.writeDigestReady.mockResolvedValue(undefined);
   db.writeDigestFailure.mockResolvedValue(undefined);
@@ -108,6 +108,24 @@ describe("generateDigest", () => {
 
     const call = db.writeDigestReady.mock.calls[0][0];
     expect(call.periodStart.toISOString()).toBe("2026-09-08T12:00:00.000Z");
+  });
+
+  it("includes operator-authored business context in the briefing prompt", async () => {
+    modelSucceeds();
+    db.getBrandProfile.mockResolvedValue({
+      name: "Acme Co",
+      categories: ["widgets"],
+      price_min: 20,
+      price_max: 80,
+      currency: "USD",
+      priorities: "Protect premium positioning",
+      notes: "Do not discount below 30% gross margin.",
+    });
+
+    await generateDigest(jobFor("digest-context"));
+
+    expect(model.run.mock.calls[0][0]).toContain("Protect premium positioning");
+    expect(model.run.mock.calls[0][0]).toContain("Do not discount below 30% gross margin.");
   });
 
   it("falls back to the earliest unread alert when there is no previous digest", async () => {

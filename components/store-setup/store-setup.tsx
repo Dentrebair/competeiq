@@ -1,12 +1,13 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useTransition, type FormEvent } from "react";
 
-import { readStoreDraft, saveBrandProfile } from "@/app/actions/onboarding";
+import { readStoreDraft, saveBrandProfile, saveBusinessContext } from "@/app/actions/onboarding";
 import { DiscoveryProgress } from "@/components/discovery/discovery-progress";
 import { useDiscovery } from "@/components/discovery/use-discovery";
 import { CompetitorPicker } from "@/components/store-setup/competitor-picker";
 import { MAX_DESCRIPTION_CHARS } from "@/lib/store-input";
+import { MAX_BRAND_CONTEXT_CHARS } from "@/lib/brand-profile-draft";
 import type { BrandProfile, CompetitorSuggestion } from "@/lib/types/database";
 
 export function StoreSetup({
@@ -22,11 +23,18 @@ export function StoreSetup({
   const [mode, setMode] = useState<"url" | "description">(profile?.catalogue_source === "described" ? "description" : "url");
   const [url, setUrl] = useState(profile?.url ?? "");
   const [description, setDescription] = useState("");
+  const [priorities, setPriorities] = useState(profile?.priorities ?? "");
+  const [notes, setNotes] = useState(profile?.notes ?? "");
+  const [marginLimits, setMarginLimits] = useState(profile?.margin_limits ?? "");
+  const [stockConstraints, setStockConstraints] = useState(profile?.stock_constraints ?? "");
+  const [targetCustomer, setTargetCustomer] = useState(profile?.target_customer ?? "");
   const [verified, setVerified] = useState(Boolean(profile?.url));
   const [error, setError] = useState<string | null>(null);
+  const [contextStatus, setContextStatus] = useState<string | null>(null);
   const { state, start, stop, remove } = useDiscovery(initialSuggestions ?? []);
   const [reading, startReading] = useTransition();
   const [, startSaving] = useTransition();
+  const [savingContext, startSavingContext] = useTransition();
   const running = state.status === "running";
   const shownError = error ?? state.error;
 
@@ -59,6 +67,18 @@ export function StoreSetup({
     start({ mode: "input", input: description });
   };
 
+  const saveContext = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setContextStatus(null);
+    const formData = new FormData(event.currentTarget);
+    startSavingContext(async () => {
+      const result = await saveBusinessContext(formData);
+      setContextStatus(
+        result.ok ? "Business context saved. AI recommendations will use it." : result.error ?? "Could not save business context.",
+      );
+    });
+  };
+
   return (
     <main className="min-h-screen bg-gradient-to-br from-surface to-surface-sunken pb-20">
       <div className="mx-auto max-w-2xl px-6 pt-12">
@@ -69,6 +89,102 @@ export function StoreSetup({
             We&apos;ll find competitors to monitor and help you stay ahead.
           </p>
         </div>
+
+        <form
+          onSubmit={saveContext}
+          className="mb-6 rounded-2xl border border-border bg-surface p-6 shadow-sm"
+        >
+          <h2 className="text-xl font-bold tracking-tight text-ink">Your business context</h2>
+          <p className="mt-2 text-sm leading-relaxed text-ink-muted">
+            Keep your store as context, not as a monitored competitor. These details help tailor
+            competitor discovery, alert explanations, briefings, and deeper analysis. You can leave
+            any field blank.
+          </p>
+
+          <label htmlFor="business-priorities" className="mt-5 block text-sm font-semibold text-ink">
+            Business goals and priorities
+          </label>
+          <textarea
+            id="business-priorities"
+            name="priorities"
+            value={priorities}
+            onChange={(event) => setPriorities(event.target.value)}
+            maxLength={MAX_BRAND_CONTEXT_CHARS}
+            rows={3}
+            placeholder="For example: protect premium positioning, grow repeat purchases, or avoid discounting below a target margin."
+            className="mt-2 w-full rounded-lg border border-border bg-surface px-4 py-3 text-base text-ink placeholder:text-ink-faint focus:border-accent focus:outline-2 focus:outline-offset-0 focus:outline-accent"
+          />
+
+          <label htmlFor="business-notes" className="mt-4 block text-sm font-semibold text-ink">
+            Other details the AI should know
+          </label>
+          <textarea
+            id="business-notes"
+            name="notes"
+            value={notes}
+            onChange={(event) => setNotes(event.target.value)}
+            maxLength={MAX_BRAND_CONTEXT_CHARS}
+            rows={4}
+            placeholder="Key products, customer segments, sales channels, markets, promotion approach, cost constraints, or anything else that changes what advice makes sense."
+            className="mt-2 w-full rounded-lg border border-border bg-surface px-4 py-3 text-base text-ink placeholder:text-ink-faint focus:border-accent focus:outline-2 focus:outline-offset-0 focus:outline-accent"
+          />
+          <label htmlFor="business-margin" className="mt-4 block text-sm font-semibold text-ink">
+            Margin floor or discount limit
+          </label>
+          <input
+            id="business-margin"
+            name="margin_limits"
+            value={marginLimits}
+            onChange={(event) => setMarginLimits(event.target.value)}
+            maxLength={MAX_BRAND_CONTEXT_CHARS}
+            placeholder="For example: never below 35% gross margin, discounts capped at 15%"
+            className="mt-2 w-full rounded-lg border border-border bg-surface px-4 py-3 text-base text-ink placeholder:text-ink-faint focus:border-accent focus:outline-2 focus:outline-offset-0 focus:outline-accent"
+          />
+
+          <label htmlFor="business-stock" className="mt-4 block text-sm font-semibold text-ink">
+            Stock constraints
+          </label>
+          <input
+            id="business-stock"
+            name="stock_constraints"
+            value={stockConstraints}
+            onChange={(event) => setStockConstraints(event.target.value)}
+            maxLength={MAX_BRAND_CONTEXT_CHARS}
+            placeholder="For example: bestsellers sell out in a week, roasting capacity is fixed"
+            className="mt-2 w-full rounded-lg border border-border bg-surface px-4 py-3 text-base text-ink placeholder:text-ink-faint focus:border-accent focus:outline-2 focus:outline-offset-0 focus:outline-accent"
+          />
+
+          <label htmlFor="business-customer" className="mt-4 block text-sm font-semibold text-ink">
+            Target customer
+          </label>
+          <input
+            id="business-customer"
+            name="target_customer"
+            value={targetCustomer}
+            onChange={(event) => setTargetCustomer(event.target.value)}
+            maxLength={MAX_BRAND_CONTEXT_CHARS}
+            placeholder="For example: home brewers who buy whole bean on subscription"
+            className="mt-2 w-full rounded-lg border border-border bg-surface px-4 py-3 text-base text-ink placeholder:text-ink-faint focus:border-accent focus:outline-2 focus:outline-offset-0 focus:outline-accent"
+          />
+
+          <p className="mt-2 text-xs text-ink-faint">
+            Add only what is useful for business recommendations. Up to {MAX_BRAND_CONTEXT_CHARS} characters per field.
+          </p>
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <button
+              type="submit"
+              disabled={savingContext}
+              className="rounded-lg bg-solid px-4 py-2.5 text-base font-semibold text-solid-ink transition-colors hover:bg-solid-hover disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {savingContext ? "Saving…" : "Save business context"}
+            </button>
+            {contextStatus ? (
+              <p role={contextStatus.startsWith("Business context saved") ? "status" : "alert"} className="text-sm text-ink-muted">
+                {contextStatus}
+              </p>
+            ) : null}
+          </div>
+        </form>
 
         {/* Main card */}
         <div className="rounded-2xl border border-border bg-surface p-8 shadow-sm">

@@ -2,8 +2,10 @@ import { IntelligenceView } from "@/components/intelligence/intelligence-view";
 import { PageHeader } from "@/components/page-header";
 import { LiveDot } from "@/components/ui/chips";
 import { requireUser } from "@/lib/dal";
+import { FEEDBACK_LIMIT } from "@/lib/feedback";
+import { DECISION_PROFILE_COLUMNS, type DecisionProfile } from "@/lib/decision-context";
 import { createClient } from "@/lib/supabase/server";
-import type { Alert, AlertAnalysis, Competitor } from "@/lib/types/database";
+import type { Alert, AlertAnalysis, Competitor, OptionFeedback, RecommendationFeedback } from "@/lib/types/database";
 
 /**
  * Filtering happens in the browser over one payload rather than a query per
@@ -23,13 +25,14 @@ export default async function IntelligencePage() {
   const serverNow = Date.now();
   const supabase = await createClient();
 
-  const [alertsResult, competitorsResult] = await Promise.all([
+  const [alertsResult, competitorsResult, profileResult] = await Promise.all([
     supabase
       .from("alerts")
       .select("*")
       .order("created_at", { ascending: false })
       .limit(PAGE_SIZE),
     supabase.from("competitors").select("*").order("name"),
+    supabase.from("brand_profile").select(DECISION_PROFILE_COLUMNS).maybeSingle(),
   ]);
 
   const alerts = (alertsResult.data ?? []) as Alert[];
@@ -43,6 +46,10 @@ export default async function IntelligencePage() {
           alerts.map((alert) => alert.id),
         )
     : { data: [] };
+
+  const { data: feedbackRows } = await supabase.from("recommendation_feedback").select("*").limit(FEEDBACK_LIMIT);
+
+  const { data: optionRows } = await supabase.from("option_feedback").select("*").limit(FEEDBACK_LIMIT);
 
   return (
     <main className="pb-12">
@@ -72,6 +79,9 @@ export default async function IntelligencePage() {
         <IntelligenceView
           alerts={alerts}
           now={serverNow}
+          initialFeedback={(feedbackRows ?? []) as RecommendationFeedback[]}
+          initialOptionFeedback={(optionRows ?? []) as OptionFeedback[]}
+          profile={(profileResult.data as DecisionProfile | null) ?? null}
           initialAnalyses={(analysisRows ?? []) as AlertAnalysis[]}
           competitors={((competitorsResult.data ?? []) as Competitor[]).map((c) => c.name)}
         />
