@@ -78,7 +78,7 @@ describe("CompetitorPicker states", () => {
 
   it("explains a full free tier and disables selection", () => {
     const out = html({ openSlots: 0, suggestions: [suggestion({ id: "1", domain: "a.example" })] });
-    expect(out).toContain("reached the free-tier limit");
+    expect(out).toContain("reached your limit");
     expect(out).toMatch(/<input[^>]*disabled[^>]*type="checkbox"|<input[^>]*type="checkbox"[^>]*disabled/);
   });
 

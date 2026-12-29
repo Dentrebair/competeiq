@@ -137,6 +137,18 @@ export default async function AlertsPage(props: PageProps<"/alerts">) {
         )
     : { data: [] };
 
+  // Drafts already written open without spending anything again.
+  const { data: draftRows } = alerts.length
+    ? await supabase
+        .from("channel_drafts")
+        .select("*")
+        .in(
+          "alert_id",
+          alerts.map((alert) => alert.id),
+        )
+        .order("created_at", { ascending: false })
+    : { data: [] };
+
   const { data: feedbackRows } = await supabase.from("recommendation_feedback").select("*").limit(FEEDBACK_LIMIT);
 
   const { data: optionRows } = await supabase.from("option_feedback").select("*").limit(FEEDBACK_LIMIT);
@@ -167,6 +179,7 @@ export default async function AlertsPage(props: PageProps<"/alerts">) {
             initialAnalyses={(analysisRows ?? []) as AlertAnalysis[]}
             initialFeedback={(feedbackRows ?? []) as RecommendationFeedback[]}
             initialOptionFeedback={(optionRows ?? []) as OptionFeedback[]}
+            initialDrafts={draftRows ?? []}
             initialConfigs={(configsResult.data ?? []) as SignalConfig[]}
             brandProfile={(profileResult.data as DecisionProfile | null) ?? null}
             initialCompetitor={initialCompetitor}

@@ -1,29 +1,26 @@
-import { INTERPRETATION_SYSTEM_PROMPT } from "./interpretation-prompt";
+import {
+  INTERPRETATION_OUTPUT_SCHEMA,
+  INTERPRETATION_OUTPUT_SCHEMA_WITH_SCORE,
+  INTERPRETATION_SYSTEM_PROMPT,
+} from "./interpretation-prompt";
 import { answerLines, type BrandProfileInput } from "./digest-request";
+import { productDiscount, regularPrice } from "./product-discount";
+import type { AlertEvent, AlertFacts } from "@/lib/alert-events";
+import { CHANNEL_LABEL } from "@/lib/merchant-profile";
 import type { SignalType } from "@/lib/signals";
 
 /**
  * Signal Evaluation: turning one Collection Run into Alerts and a new Baseline.
  *
- * A faithful port of the WF-02 Code nodes that decided output: Build Context,
- * Diff Price, Diff Catalog, Diff Promo, Build Claude Prompt, Parse Claude,
- * Claude Error Handler, Normalize Alert and Build Price Rows. The parity test
- * (test/pipeline/signal-evaluation.parity.test.ts) runs WF-02's own exported
- * code beside this file on the same inputs and requires identical output
- * (ADR-0004).
+ * What counts as a change, and how severe it is, is decided in growth-rules.ts
+ * (ADR-0008). This file holds the shapes around that: the dataset item, the Baseline,
+ * the request to the model, and the Alert row.
  *
- * Faithful includes WF-02's quirks, each marked "WF-02 quirk" below. Change one
- * only by changing the parity test on purpose, never as a side effect.
+ * Ported from WF-02 (ADR-0004). The parity test still pins the system prompt, how a
+ * reply is read, the Alert row and the plain price rule against WF-02's own code.
  *
  * Pure functions with no I/O, so the worker and the tests share one copy.
  */
-
-/** A move smaller than this, in either direction, is not a price change. */
-const PRICE_THRESHOLD_PCT = 5;
-/** 10% off caught routine retail noise. 25% off is a deliberate commercial move. */
-const MIN_DISCOUNT_PCT = 25;
-/** Per signal, biggest first, so a whole-catalogue repricing cannot flood the feed. */
-const MAX_ALERTS_PER_SIGNAL = 10;
 
 /**
  * The fields of a trovevault/shopify-products-scraper dataset item read here.
@@ -38,12 +35,29 @@ export interface ApifyProduct {
   title?: string | null;
   /** Major units: 30 means $30.00. Never divide by 100. */
   priceMin?: unknown;
+  priceMax?: unknown;
+  /** The highest of any size, so it may not belong with priceMin. Read it through productDiscount. */
   compareAtPrice?: unknown;
   currency?: string | null;
   /** Product-level catalogue availability. */
   available?: boolean;
   /** Present when the actor already computed "every variant is out of stock". */
   fullyOutOfStock?: boolean;
+  /** Sizes and colours. Verified on a real run (MJZnk7Qe37fB59TAW, 2026-12-28); absent from the August fixture. */
+  variants?: ApifyVariant[];
+  publishedAt?: string | null;
+  /** The store's own category name, like "Coffee". Free text, so stores differ. */
+  productType?: string | null;
+}
+
+export interface ApifyVariant {
+  variantId?: number | string | null;
+  title?: string | null;
+  sku?: string | null;
+  price?: unknown;
+  compareAtPrice?: unknown;
+  available?: boolean;
+  selectedOptions?: Record<string, string> | null;
 }
 
 /** A `competitor_products` row as read back. PostgREST can return numerics as strings. */
@@ -51,6 +65,28 @@ export interface BaselineEntry {
   product_handle: string | null;
   last_price: number | string | null;
   last_in_stock?: boolean | null;
+  /** 0 when it was last seen at full price; null when that was never recorded (supabase/30). */
+  last_discount_pct?: number | string | null;
+  published_at?: string | Date | null;
+  /** The monitoring scope this product was last part of (lib/pipeline/run-scope.ts). */
+  scope_version?: number | null;
+  product_title?: string | null;
+  product_url?: string | null;
+  /** The price when not on sale, and how much of the product was sold out (supabase/33). */
+  last_regular_price?: number | string | null;
+  last_sold_out_pct?: number | string | null;
+  /** When it was first missing from a store read in full. Null while it is there. */
+  missing_since?: string | Date | null;
+}
+
+/** What one run may say about products joining or leaving a store. */
+export interface CatalogView {
+  /** The products known to be in the store before this run. */
+  tracked: ReadonlySet<string>;
+  /** When the newest of them was published, in epoch milliseconds. */
+  newestPublished: number | null;
+  /** False when the run may have stopped before the end of the store. */
+  complete: boolean;
 }
 
 export interface CompetitorRef {
@@ -67,6 +103,10 @@ export type Severity = "high" | "medium" | "low";
 
 export interface DetectedChange {
   signal_type: EvaluatedSignal;
+  /** What the signal turned out to be. */
+  event: AlertEvent;
+  /** From fixed thresholds (growth-rules.ts), never from the model. */
+  severity: Severity;
   product_title: string | null;
   product_handle: string | null;
   product_url: string | null;
@@ -76,19 +116,9 @@ export interface DetectedChange {
   delta_pct: number | null;
   competitor_name: string;
   competitor_id: string;
-  /** Catalog changes only. */
-  added_count?: number;
-  removed_count?: number;
-  added_titles?: string;
-  /** Inventory status only — the new state, after the flip. */
-  in_stock?: boolean;
-  /**
-   * Set only by firstRunSummary — never by diffPrice/diffCatalog/diffPromo/
-   * diffInventory (WF-02 parity, untouched). Distinguishes "here's what we
-   * found" from "here's what changed" so interpretationRequest doesn't
-   * describe a first-ever observation as if it were a competitive move.
-   */
-  is_baseline?: boolean;
+  facts: AlertFacts;
+  /** Set when a change must be reported once ever, not once per run. */
+  dedupe_key?: string;
 }
 
 /** The words the model writes. Signal type and severity are never taken from it (ADR-0006). */
@@ -98,6 +128,13 @@ export interface Interpretation {
   recommended_action: string;
   /** 0–100, how much this matters to the operator's business. Null when not scored. */
   impact_score: number | null;
+  /**
+   * The owner's main product this competes with, exactly as they named it. Null when the
+   * model said none does; undefined when it was not asked, or its answer was not on the list.
+   */
+  matched_product?: string | null;
+  /** Where the suggested move happens: "store" or one of the owner's channels. */
+  move_channel?: string | null;
 }
 
 /** The columns of `alerts` that Signal Evaluation decides. */
@@ -118,6 +155,10 @@ export interface AlertRow {
   delta_pct: number | null;
   ai_available: boolean;
   dedupe_key: string;
+  event: AlertEvent;
+  facts: AlertFacts;
+  matched_product: string | null;
+  move_channel: string | null;
 }
 
 /** A `competitor_products` row to upsert. */
@@ -129,6 +170,11 @@ export interface BaselineRow {
   currency: string | null;
   last_price: number | null;
   last_in_stock: boolean | null;
+  last_discount_pct: number | null;
+  last_regular_price: number | null;
+  last_sold_out_pct: number | null;
+  published_at: string | null;
+  scope_version: number | null;
   last_seen_at: string;
 }
 
@@ -141,201 +187,46 @@ export function productHandle(product: ApifyProduct): string | null {
     : null;
 }
 
-/**
- * Every change in one Collection Run, in WF-02's order: price, catalog, promo
- * — plus inventory, added after the original WF-02 port (ADR-0004's parity
- * test covers only the three original branches; this one has no n8n
- * equivalent to stay faithful to).
- *
- * An empty Baseline means this is the competitor's first run. Price, catalog
- * and inventory then report nothing, because every product would look new.
- * Promo needs no history and fires anyway.
- */
-/**
- * `allowedSignals`, when given, restricts the result to those signal types —
- * the picker on Run Now (supabase/16). Every diff branch still runs
- * regardless (they're cheap, pure, and share no state), only the OUTPUT is
- * filtered — simpler and safer than threading a condition into each branch,
- * and it keeps this function's behavior unchanged (every signal, evaluated)
- * when the caller passes nothing, which is every caller except a Run Now
- * that used the picker.
- */
-export function evaluateSignals(
-  products: ApifyProduct[],
-  baseline: BaselineEntry[],
-  competitor: CompetitorRef,
-  allowedSignals?: SignalType[] | null,
-): DetectedChange[] {
-  const known = baseline.filter(
-    (row): row is BaselineEntry & { product_handle: string } => Boolean(row && row.product_handle),
-  );
-  const firstRun = known.length === 0;
-
-  const changes = [
-    ...diffPrice(products, known, competitor, firstRun),
-    ...diffCatalog(products, known, competitor, firstRun),
-    ...diffPromo(products, competitor),
-    ...diffInventory(products, known, competitor, firstRun),
-  ];
-
-  if (!allowedSignals) return changes;
-  const allowed = new Set<string>(allowedSignals);
-  return changes.filter((change) => allowed.has(change.signal_type));
+/** The publish date as given, or null when it is missing or not a date that can be stored. */
+export function publishedAt(product: ApifyProduct): string | null {
+  return product.publishedAt && Number.isFinite(Date.parse(product.publishedAt)) ? product.publishedAt : null;
 }
 
 /**
- * Deliberately NOT called from evaluateSignals, and outside the WF-02 parity
- * boundary — WF-02 never produced anything for a first run (an empty
- * Baseline correctly makes diffPrice/diffCatalog/diffInventory return []),
- * and that stays exactly as it was. This is new product behavior: the
- * caller (process-apify-run.ts) invokes it separately, only once it already
- * knows this is a competitor's first-ever run, and adds its result
- * alongside evaluateSignals's own (still correctly near-empty) output —
- * so an operator gets "here's what we found" after their first Run Now
- * instead of silence, without touching a single parity-tested diff branch.
+ * What a competitor's first check found. There is nothing to compare with yet, so
+ * without this the owner's first Run Now would answer with silence.
  */
-export function firstRunSummary(products: ApifyProduct[], competitor: CompetitorRef): DetectedChange[] {
+export function firstRunSummary(
+  products: ApifyProduct[],
+  competitor: CompetitorRef,
+  storeReadInFull = true,
+): DetectedChange[] {
   if (products.length === 0) return [];
-
-  const titles = products
-    .map((product) => product.title)
-    .filter((title): title is string => Boolean(title));
 
   return [
     {
       signal_type: "catalog_change",
+      event: "first_check",
+      severity: "low",
       product_title: `Baseline established — ${products.length} product${products.length === 1 ? "" : "s"} tracked`,
       product_handle: null,
       product_url: null,
       currency: null,
-      added_count: products.length,
-      removed_count: 0,
-      added_titles: titles.slice(0, 5).join(", "),
       previous_price: null,
       current_price: null,
       delta_pct: null,
       competitor_name: competitor.name,
       competitor_id: competitor.id,
-      is_baseline: true,
+      facts: {
+        product_count: products.length,
+        products: products
+          .filter((product) => product.title)
+          .slice(0, 5)
+          .map((product) => ({ title: product.title as string })),
+        ...(storeReadInFull ? {} : { store_partly_read: true }),
+      },
     },
   ];
-}
-
-function diffPrice(
-  products: ApifyProduct[],
-  known: Array<BaselineEntry & { product_handle: string }>,
-  competitor: CompetitorRef,
-  firstRun: boolean,
-): DetectedChange[] {
-  if (firstRun) return [];
-
-  const previous = new Map<string, number | null>();
-  for (const row of known) {
-    previous.set(
-      row.product_handle,
-      row.last_price === null || row.last_price === undefined ? null : Number(row.last_price),
-    );
-  }
-
-  const changes: DetectedChange[] = [];
-  for (const product of products) {
-    const handle = productHandle(product);
-    if (!handle) continue;
-
-    const currentPrice = isNumber(product.priceMin) ? product.priceMin : null;
-    if (currentPrice === null) continue;
-
-    const previousPrice = previous.get(handle);
-    if (previousPrice === null || previousPrice === undefined) continue;
-
-    // WF-02 quirk: a stored price of 0 gives an Infinity delta, which passes
-    // the threshold and cannot be inserted into a numeric column.
-    const deltaPct = ((currentPrice - previousPrice) / previousPrice) * 100;
-    if (Math.abs(deltaPct) < PRICE_THRESHOLD_PCT) continue;
-
-    changes.push({
-      signal_type: "sku_price_change",
-      product_title: product.title || handle,
-      product_handle: handle,
-      product_url: product.url || null,
-      currency: product.currency || null,
-      previous_price: previousPrice,
-      current_price: currentPrice,
-      delta_pct: Math.round(deltaPct * 10) / 10,
-      competitor_name: competitor.name,
-      competitor_id: competitor.id,
-    });
-  }
-
-  changes.sort((a, b) => Math.abs(b.delta_pct ?? 0) - Math.abs(a.delta_pct ?? 0));
-  return changes.slice(0, MAX_ALERTS_PER_SIGNAL);
-}
-
-function diffCatalog(
-  products: ApifyProduct[],
-  known: Array<BaselineEntry & { product_handle: string }>,
-  competitor: CompetitorRef,
-  firstRun: boolean,
-): DetectedChange[] {
-  const previousHandles = new Set(known.map((row) => row.product_handle));
-  const currentHandles = new Set(products.map((product) => productHandle(product)).filter(Boolean));
-
-  // WF-02 quirk: counted per dataset item, so a product listed twice in one
-  // dataset is "added" twice.
-  const added = products.filter((product) => {
-    const handle = productHandle(product);
-    return handle && !previousHandles.has(handle);
-  });
-  const removed = [...previousHandles].filter((handle) => !currentHandles.has(handle));
-
-  if (firstRun || (added.length === 0 && removed.length === 0)) return [];
-
-  return [
-    {
-      signal_type: "catalog_change",
-      product_title: `${added.length} products added, ${removed.length} removed`,
-      product_handle: null,
-      product_url: null,
-      currency: null,
-      added_count: added.length,
-      removed_count: removed.length,
-      added_titles: added
-        .slice(0, 5)
-        .map((product) => product.title)
-        .join(", "),
-      previous_price: null,
-      current_price: null,
-      delta_pct: null,
-      competitor_name: competitor.name,
-      competitor_id: competitor.id,
-    },
-  ];
-}
-
-function diffPromo(products: ApifyProduct[], competitor: CompetitorRef): DetectedChange[] {
-  const promos = products.flatMap((product) => {
-    const compareAt = isNumber(product.compareAtPrice) ? product.compareAtPrice : 0;
-    const price = isNumber(product.priceMin) ? product.priceMin : 0;
-    if (!(compareAt > 0 && price > 0 && compareAt > price)) return [];
-    const discountPct = ((compareAt - price) / compareAt) * 100;
-    return discountPct < MIN_DISCOUNT_PCT ? [] : [{ product, compareAt, price, discountPct }];
-  });
-
-  // Deepest first, so the cap keeps the discounts that matter.
-  promos.sort((a, b) => b.discountPct - a.discountPct);
-
-  return promos.slice(0, MAX_ALERTS_PER_SIGNAL).map(({ product, compareAt, price, discountPct }) => ({
-    signal_type: "promo_discount" as const,
-    product_title: product.title ?? null,
-    product_handle: productHandle(product),
-    product_url: product.url || null,
-    currency: product.currency || null,
-    previous_price: compareAt,
-    current_price: price,
-    delta_pct: -Math.round(discountPct),
-    competitor_name: competitor.name,
-    competitor_id: competitor.id,
-  }));
 }
 
 /**
@@ -344,61 +235,59 @@ function diffPromo(products: ApifyProduct[], competitor: CompetitorRef): Detecte
  * preferred when present since it is unambiguous about the whole product,
  * whereas a missing `available` could mean "false" or "field not returned".
  */
-function inStockStatus(product: ApifyProduct): boolean | null {
+export function inStockStatus(product: ApifyProduct): boolean | null {
   if (typeof product.fullyOutOfStock === "boolean") return !product.fullyOutOfStock;
   if (typeof product.available === "boolean") return product.available;
   return null;
 }
 
-/** A product flipping in or out of stock since the last run. */
-function diffInventory(
-  products: ApifyProduct[],
-  known: Array<BaselineEntry & { product_handle: string }>,
-  competitor: CompetitorRef,
-  firstRun: boolean,
-): DetectedChange[] {
-  if (firstRun) return [];
-
-  const previous = new Map<string, boolean | null>();
-  for (const row of known) {
-    previous.set(row.product_handle, row.last_in_stock ?? null);
-  }
-
-  const changes: DetectedChange[] = [];
-  for (const product of products) {
-    const handle = productHandle(product);
-    if (!handle) continue;
-
-    const currentStatus = inStockStatus(product);
-    if (currentStatus === null) continue;
-
-    const previousStatus = previous.get(handle);
-    if (previousStatus === null || previousStatus === undefined) continue;
-    if (previousStatus === currentStatus) continue;
-
-    changes.push({
-      signal_type: "inventory_status",
-      product_title: product.title || handle,
-      product_handle: handle,
-      product_url: product.url || null,
-      currency: null,
-      previous_price: null,
-      current_price: null,
-      delta_pct: null,
-      in_stock: currentStatus,
-      competitor_name: competitor.name,
-      competitor_id: competitor.id,
-    });
-  }
-
-  // Going out of stock first — the more commercially actionable direction —
-  // then the cap, same reasoning as the other signals' sort-then-slice.
-  changes.sort((a, b) => Number(a.in_stock) - Number(b.in_stock));
-  return changes.slice(0, MAX_ALERTS_PER_SIGNAL);
+/** How much of a product is sold out, 0 to 100, or null when the store does not say. */
+export function soldOutPct(product: ApifyProduct): number | null {
+  const inStock = inStockStatus(product);
+  if (inStock === false) return 100;
+  const sizes = (product.variants ?? []).filter((variant) => typeof variant.available === "boolean");
+  if (sizes.length) return Math.round((sizes.filter((v) => !v.available).length / sizes.length) * 1000) / 10;
+  return inStock === null ? null : 0;
 }
 
-/** The Messages API request body for one change. */
-function profileContext(brand: BrandProfileInput | null): string {
+/**
+ * How a kind of change is usually best answered. Sent only with a business profile;
+ * without one the request stays exactly as WF-02 sent it.
+ */
+const EVENT_ANGLE: Partial<Record<AlertEvent, string>> = {
+  sold_out: "Their customers cannot buy it there now. Look at this as a chance to win that demand at full price.",
+  partly_sold_out: "Many of their customers cannot get the size they want now. Look at this as a chance to win that demand at full price.",
+  promotion:
+    "Look at this as defence. Expect a short dip for a day or two, warn against rushed changes to running ads, and give one counter that protects margin.",
+  price_rise: "Look at this as room to hold or improve margin.",
+  price_cut: "Say what a lower price does to comparison shoppers, and answer with value before price.",
+  price_cut_held: "The lower price has lasted two weeks, so treat it as their new position rather than a test.",
+  launch: "Treat this as positioning news. Do not suggest developing a new product. Position what the business already sells against it.",
+  removal: "Treat this as a permanent stockout: customers who bought it now need an alternative.",
+};
+
+const NO_MATCH = "none";
+const STORE_CHANNEL = "store";
+
+const mainProducts = (brand: BrandProfileInput | null) => (brand?.hero_products ?? []).map((product) => product.title);
+const moveChannels = (brand: BrandProfileInput) => [STORE_CHANNEL, ...(brand.active_channels ?? [])];
+
+/** The reply asked for. Which main product and which channel are only asked once the owner has named some. */
+export function interpretationSchema(brand: BrandProfileInput | null): object {
+  if (!brand) return INTERPRETATION_OUTPUT_SCHEMA;
+  const products = mainProducts(brand);
+  return {
+    ...INTERPRETATION_OUTPUT_SCHEMA_WITH_SCORE,
+    properties: {
+      ...INTERPRETATION_OUTPUT_SCHEMA_WITH_SCORE.properties,
+      ...(products.length ? { matched_product: { type: "string", enum: [...products, NO_MATCH] } } : {}),
+      move_channel: { type: "string", enum: moveChannels(brand) },
+    },
+    required: [...INTERPRETATION_OUTPUT_SCHEMA_WITH_SCORE.required, ...(products.length ? ["matched_product"] : []), "move_channel"],
+  };
+}
+
+function profileContext(brand: BrandProfileInput | null, event: AlertEvent): string {
   if (!brand) return "";
 
   const identity = brand.name ?? brand.url;
@@ -415,24 +304,71 @@ function profileContext(brand: BrandProfileInput | null): string {
     "</brand_profile>",
     "Use this business context only where relevant to the observed change. Distinguish stated details from inferred details. The competitor observation is evidence; any effect on the operator's business is an interpretation.",
     "Also give impact_score: a whole number from 0 to 100 for how much this change affects this business, judged against the profile above (0 = irrelevant to them, 100 = directly threatens or changes their core position).",
+    mainProducts(brand).length
+      ? `Also give matched_product: the one main product listed above that a shopper would weigh against what changed, with its name copied exactly, or "${NO_MATCH}" if none is a real alternative.`
+      : null,
+    `Also give move_channel: where the recommended action happens. "${STORE_CHANNEL}" is their own shop${
+      brand.active_channels?.length
+        ? `, and ${brand.active_channels.map((channel) => `"${channel}" is ${CHANNEL_LABEL[channel]}`).join(", ")}`
+        : ""
+    }.`,
+    EVENT_ANGLE[event] ? `How to look at this kind of change: ${EVENT_ANGLE[event]}` : null,
   ];
 
   return `\n\n${lines.filter(Boolean).join("\n")}`;
 }
 
+const listed = (facts: AlertFacts) =>
+  (facts.products ?? [])
+    .map(({ title, before, after }) => (before != null && after != null ? `"${title}" from ${before} to ${after}` : `"${title}"`))
+    .join(", ") || "unknown";
+
+/** What changed, in the words the model is given. The figures are the measured ones. */
+function describe(change: DetectedChange): string {
+  const { facts, product_title: product } = change;
+  const soldOutTimes =
+    facts.times_sold_out_30d && facts.times_sold_out_30d > 1
+      ? `. It has sold out ${facts.times_sold_out_30d} times in the last 30 days${facts.bestseller ? ", so it is probably a bestseller" : ""}`
+      : "";
+  switch (change.event) {
+    case "price_rise":
+    case "price_cut":
+      return `Product "${product}" price changed ${change.delta_pct}% from ${change.previous_price} to ${change.current_price}`;
+    case "price_cut_held":
+      return `Product "${product}" was cut ${Math.abs(change.delta_pct ?? 0)}% from ${change.previous_price} to ${change.current_price}, and no higher price has been seen for at least 14 days`;
+    case "promotion": {
+      const heat = facts.also_discounting?.length
+        ? `. Also discounting the same category in the last 48 hours: ${facts.also_discounting.join(", ")}`
+        : "";
+      const started = facts.already_running ? ". It was already on sale the first time this store was checked, so when the sale began is unknown" : "";
+      return facts.product_count
+        ? `${facts.product_count} products went on sale together, typically ${Math.abs(change.delta_pct ?? 0)}% off and up to ${facts.deepest_pct}% off. For example: ${listed(facts)}${heat}${started}`
+        : `"${product}" is now ${Math.abs(change.delta_pct ?? 0)}% off. Was ${change.previous_price}, now ${change.current_price}${heat}${started}`;
+    }
+    case "sold_out":
+      return `Product "${product}" is now out of stock${soldOutTimes}`;
+    case "partly_sold_out":
+      return `Product "${product}" now has ${facts.sizes_out} of its ${facts.sizes_total} sizes or options sold out`;
+    case "back_in_stock":
+      return `Product "${product}" is now back in stock${soldOutTimes}`;
+    case "launch":
+      return facts.product_count
+        ? `${facts.product_count} new products were added to the store, including: ${listed(facts)}`
+        : `New product "${product}" was added to the store${change.current_price === null ? "" : `, priced at ${change.current_price}`}`;
+    case "removal":
+      return facts.product_count
+        ? `${facts.product_count} products have been missing from the store for at least 48 hours, including: ${listed(facts)}`
+        : `Product "${product}" has been missing from the store for at least 48 hours, so it looks discontinued${soldOutTimes}`;
+    case "first_check":
+      return `This is the FIRST time this competitor has been scraped — there is no prior data to compare against. ${facts.product_count} products ${facts.store_partly_read ? `read, because that is how many the operator chose to monitor. The store may list more, so never give this as the size of its catalogue. They were not "added":` : `currently listed, not "added":`} ${facts.products?.map(({ title }) => title).join(", ") || "unknown"}. Describe this as establishing a baseline, not as a competitive move — nothing has actually changed yet.`;
+  }
+}
+
+/** The request for one change: the pinned instructions, what changed, and the owner's own context. */
 export function interpretationRequest(
   change: DetectedChange,
   brand: BrandProfileInput | null = null,
 ) {
-  const detail = {
-    sku_price_change: `Product "${change.product_title}" price changed ${change.delta_pct}% from ${change.previous_price} to ${change.current_price}`,
-    catalog_change: change.is_baseline
-      ? `This is the FIRST time this competitor has been scraped — there is no prior data to compare against. ${change.added_count} products currently listed, not "added": ${change.added_titles || "unknown"}. Describe this as establishing a baseline, not as a competitive move — nothing has actually changed yet.`
-      : `${change.added_count} products added and ${change.removed_count} products removed. New items include: ${change.added_titles || "unknown"}`,
-    promo_discount: `"${change.product_title}" is now ${Math.abs(change.delta_pct ?? 0)}% off. Was ${change.previous_price}, now ${change.current_price}`,
-    inventory_status: `Product "${change.product_title}" is now ${change.in_stock ? "back in stock" : "out of stock"}`,
-  }[change.signal_type];
-
   // Keep the legacy prompt byte-for-byte when no profile exists; the parity
   // fixture covers that path. Profile-aware calls add context and instructions.
   const system = brand
@@ -450,7 +386,7 @@ export function interpretationRequest(
     messages: [
       {
         role: "user" as const,
-        content: `Competitor: ${change.competitor_name}\nSignal: ${change.signal_type}\nDetail: ${detail}${profileContext(brand)}`,
+        content: `Competitor: ${change.competitor_name}\nSignal: ${change.signal_type}\nDetail: ${describe(change)}${profileContext(brand, change.event)}`,
       },
     ],
   };
@@ -463,7 +399,7 @@ export function interpretationRequest(
  * not to, so unwrap before parsing. An unparseable reply still yields an Alert
  * whose summary is the raw text: the change itself is real either way.
  */
-export function parseInterpretation(raw: string): Interpretation {
+export function parseInterpretation(raw: string, brand: BrandProfileInput | null = null): Interpretation {
   let parsed: Record<string, unknown> = {};
   try {
     const value: unknown = JSON.parse(extractJson(raw));
@@ -479,7 +415,20 @@ export function parseInterpretation(raw: string): Interpretation {
     impact: text(parsed.impact) || null,
     recommended_action: text(parsed.recommended_action) || "Review this change manually.",
     impact_score: impactScore(parsed.impact_score),
+    ...(brand ? { matched_product: matchedProduct(parsed.matched_product, brand), move_channel: moveChannel(parsed.move_channel, brand) } : {}),
   };
+}
+
+/** Only a name the owner gave counts. One that is not on their list says nothing either way. */
+function matchedProduct(value: unknown, brand: BrandProfileInput): string | null | undefined {
+  const products = mainProducts(brand);
+  if (typeof value !== "string" || products.length === 0) return undefined;
+  const name = value.trim().toLowerCase();
+  return products.find((title) => title.toLowerCase() === name) ?? (name === NO_MATCH ? null : undefined);
+}
+
+function moveChannel(value: unknown, brand: BrandProfileInput): string | null {
+  return typeof value === "string" && moveChannels(brand).includes(value) ? value : null;
 }
 
 /** A whole percent from the model's number, or null for anything that is not one. */
@@ -502,44 +451,15 @@ const text = (value: unknown): string =>
   typeof value === "string" ? value : value ? String(value) : "";
 
 /**
- * Severity from the size of the move, never from the model (ADR-0006).
- *
- * Bands differ per signal: Diff Promo already floors at 25% off, so 25% off is
- * the floor of interest, whereas a 25% price move is extreme.
- */
-export function severityFor(
-  change: Pick<DetectedChange, "signal_type" | "delta_pct" | "removed_count" | "in_stock">,
-): Severity {
-  const size = Math.abs(Number(change.delta_pct));
-  switch (change.signal_type) {
-    case "sku_price_change":
-      if (!Number.isFinite(size)) return "low";
-      return size >= 15 ? "high" : size >= 5 ? "medium" : "low";
-    case "promo_discount":
-      if (!Number.isFinite(size)) return "low";
-      return size >= 50 ? "high" : size >= 35 ? "medium" : "low";
-    case "catalog_change":
-      return Number(change.removed_count) > 0 ? "medium" : "low";
-    // Going out of stock is worth a look; coming back is good to know, not urgent.
-    case "inventory_status":
-      return change.in_stock ? "low" : "medium";
-    default:
-      return "low";
-  }
-}
-
-/**
- * `{apify_run_id}:{signal_type}:{product_handle}`, or without the handle when
- * there is none. Apify can deliver a completion more than once, and this key is
+ * `{apify_run_id}:{signal_type}:{product_handle}`, or the event when the alert covers
+ * several products. Apify can deliver a completion more than once, and this key is
  * what makes the second insert a no-op.
  */
 export function dedupeKey(
   runId: string,
-  change: Pick<DetectedChange, "signal_type" | "product_handle">,
+  change: Pick<DetectedChange, "signal_type" | "product_handle" | "event" | "dedupe_key">,
 ): string {
-  return [runId || "unknown-run", change.signal_type || "unknown", change.product_handle || null]
-    .filter(Boolean)
-    .join(":");
+  return change.dedupe_key ?? [runId || "unknown-run", change.signal_type || "unknown", change.product_handle || change.event].join(":");
 }
 
 const toNumber = (value: unknown): number | null =>
@@ -562,11 +482,15 @@ export function alertRow(
     impact_score: null,
   };
 
+  // The rules measure the competitor's move. Whether it touches anything the owner
+  // sells is the model's reading, and a clear "none of these" makes it background news.
+  const unrelated = interpretation?.matched_product === null && change.severity !== "low" && change.event !== "first_check";
+
   return {
     competitor_id: change.competitor_id || null,
     competitor_name: change.competitor_name || "unknown",
     signal_type: change.signal_type || "unknown",
-    severity: severityFor(change),
+    severity: unrelated ? "low" : change.severity,
     summary: reading.summary || "",
     impact: reading.impact || null,
     recommended_action: reading.recommended_action || "",
@@ -579,32 +503,66 @@ export function alertRow(
     delta_pct: toNumber(change.delta_pct),
     ai_available: interpretation !== null,
     dedupe_key: dedupeKey(runId, change),
+    event: change.event,
+    facts: unrelated ? { ...change.facts, lowered_from: change.severity } : change.facts,
+    matched_product: interpretation?.matched_product ?? null,
+    move_channel: interpretation?.move_channel ?? null,
   };
+}
+
+export interface BaselineOptions {
+  /** The Baseline before this run. */
+  previous?: BaselineEntry[];
+  /** The signals this run was asked to check. Left off, all of them. */
+  allowedSignals?: SignalType[] | null;
+  /** The monitoring scope to stamp on a product. Null leaves its current one alone. */
+  scopeVersion?: (handle: string) => number | null;
 }
 
 /**
  * The Baseline after this run: one row per product handle, first occurrence wins.
  *
- * WF-02 quirk: this upserts only what was scraped. A product that disappears is
- * never deleted from the Baseline, so Diff Catalog reports it as removed again
- * on every later run.
+ * A signal the operator left out of a Run Now keeps its previous value, so its next
+ * change is still found. Moving it silently would mean nobody was ever told.
  */
-export function baselineRows(products: ApifyProduct[], competitorId: string, now: Date): BaselineRow[] {
+export function baselineRows(
+  products: ApifyProduct[],
+  competitorId: string,
+  now: Date,
+  { previous = [], allowedSignals = null, scopeVersion = () => null }: BaselineOptions = {},
+): BaselineRow[] {
   const seen = new Set<string>();
   const rows: BaselineRow[] = [];
+  const before = new Map(previous.map((row) => [row.product_handle, row]));
 
   for (const product of products) {
     const handle = productHandle(product);
     if (!handle || seen.has(handle)) continue;
     seen.add(handle);
+
+    const known = before.get(handle);
+    const checked = (signal: SignalType) => !known || !allowedSignals || allowedSignals.includes(signal);
+    const discount = productDiscount(product);
+
     rows.push({
       competitor_id: competitorId,
       product_handle: handle,
       product_title: product.title || null,
       product_url: product.url || null,
       currency: product.currency || null,
-      last_price: isNumber(product.priceMin) ? product.priceMin : null,
-      last_in_stock: inStockStatus(product),
+      last_price: checked("sku_price_change")
+        ? isNumber(product.priceMin)
+          ? product.priceMin
+          : null
+        : toNumber(known?.last_price),
+      last_in_stock: checked("inventory_status") ? inStockStatus(product) : (known?.last_in_stock ?? null),
+      last_discount_pct: checked("promo_discount")
+        ? Math.round((discount?.pct ?? 0) * 10) / 10
+        : toNumber(known?.last_discount_pct),
+      last_regular_price: checked("sku_price_change") ? regularPrice(product) : toNumber(known?.last_regular_price),
+      last_sold_out_pct: checked("inventory_status") ? soldOutPct(product) : toNumber(known?.last_sold_out_pct),
+      published_at: publishedAt(product),
+      scope_version: scopeVersion(handle),
       last_seen_at: now.toISOString(),
     });
   }

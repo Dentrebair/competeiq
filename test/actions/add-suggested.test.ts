@@ -8,8 +8,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
-vi.mock("@/lib/dal", () => ({ requireUser: vi.fn() }));
-vi.mock("@/lib/gemini", () => ({ isGeminiConfigured: () => true, geminiJson: vi.fn() }));
+vi.mock("@/lib/dal", () => ({ requireUser: vi.fn(), getBrand: async () => ({ id: "brand-1", maxCompetitors: 2 }) }));
 vi.mock("@/app/actions/competitors", () => ({ addCompetitor: mocks.addCompetitor }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
@@ -39,6 +38,7 @@ vi.mock("@/lib/supabase/server", () => ({
 
 const { addSuggestedCompetitors } = await import("@/app/actions/onboarding");
 
+const TEN = { choice: "10", custom: "", links: "" };
 const ALL = ["sku_price_change", "catalog_change", "promo_discount", "inventory_status"];
 
 const suggestion = (id: string) => ({ id, name: `Brand ${id}`, url: `https://${id}.example`, domain: `${id}.example` });
@@ -55,9 +55,10 @@ beforeEach(() => {
 describe("addSuggestedCompetitors: checks before adding anything", () => {
   it.each([
     ["nothing selected", [], /at least one competitor/],
-    ["a competitor with no signals", [{ id: "a", signals: [] }], /at least one signal/],
-    ["a signal that does not exist", [{ id: "a", signals: ["made_up"] }], /at least one signal/],
-    ["a signal nothing collects yet", [{ id: "a", signals: ["newsletter"] }], /at least one signal/],
+    ["a competitor with no signals", [{ id: "a", signals: [], products: TEN }], /at least one signal/],
+    ["a signal that does not exist", [{ id: "a", signals: ["made_up"], products: TEN }], /at least one signal/],
+    ["no choice of products", [{ id: "a", signals: ALL, products: { choice: "", custom: "", links: "" } }], /how many products/],
+    ["a signal nothing collects yet", [{ id: "a", signals: ["newsletter"], products: TEN }], /at least one signal/],
   ])("refuses %s", async (_label, selections, message) => {
     const result = await addSuggestedCompetitors(selections);
 
@@ -70,20 +71,20 @@ describe("addSuggestedCompetitors: checks before adding anything", () => {
     mocks.competitorCount.current = 1;
 
     const result = await addSuggestedCompetitors([
-      { id: "a", signals: ALL },
-      { id: "b", signals: ALL },
+      { id: "a", signals: ALL, products: TEN },
+      { id: "b", signals: ALL, products: TEN },
     ]);
 
-    expect(result).toMatchObject({ ok: false, error: "You can add 1 more competitor on the free tier.", results: [] });
+    expect(result).toMatchObject({ ok: false, error: "You can add 1 more competitor.", results: [] });
     expect(mocks.addCompetitor).not.toHaveBeenCalled();
   });
 
   it("says plainly when the free tier is already full", async () => {
     mocks.competitorCount.current = 2;
 
-    const result = await addSuggestedCompetitors([{ id: "a", signals: ALL }]);
+    const result = await addSuggestedCompetitors([{ id: "a", signals: ALL, products: TEN }]);
 
-    expect(result.error).toMatch(/reached the free-tier limit of 2 competitors/);
+    expect(result.error).toMatch(/reached your limit of 2 competitors/);
     expect(mocks.addCompetitor).not.toHaveBeenCalled();
   });
 });
@@ -91,19 +92,19 @@ describe("addSuggestedCompetitors: checks before adding anything", () => {
 describe("addSuggestedCompetitors: adding", () => {
   it("adds each with its own signals, and marks each suggestion accepted", async () => {
     const result = await addSuggestedCompetitors([
-      { id: "a", signals: ["sku_price_change", "promo_discount"] },
-      { id: "b", signals: ALL },
+      { id: "a", signals: ["sku_price_change", "promo_discount"], products: TEN },
+      { id: "b", signals: ALL, products: TEN },
     ]);
 
     expect(result).toEqual({ ok: true, results: [{ id: "a", ok: true }, { id: "b", ok: true }] });
 
     const sent = mocks.addCompetitor.mock.calls.map((call) => {
       const form = call[1] as FormData;
-      return { name: form.get("name"), url: form.get("url"), signals: form.getAll("signals") };
+      return { name: form.get("name"), url: form.get("url"), signals: form.getAll("signals"), products: form.get("products") };
     });
     expect(sent).toEqual([
-      { name: "Brand a", url: "https://a.example", signals: ["sku_price_change", "promo_discount"] },
-      { name: "Brand b", url: "https://b.example", signals: ALL },
+      { name: "Brand a", url: "https://a.example", signals: ["sku_price_change", "promo_discount"], products: "10" },
+      { name: "Brand b", url: "https://b.example", signals: ALL, products: "10" },
     ]);
     expect(mocks.updates.filter((u) => u.patch.status === "accepted").map((u) => u.id)).toEqual(["a", "b"]);
   });
@@ -120,8 +121,8 @@ describe("addSuggestedCompetitors: adding", () => {
     });
 
     await addSuggestedCompetitors([
-      { id: "a", signals: ALL },
-      { id: "b", signals: ALL },
+      { id: "a", signals: ALL, products: TEN },
+      { id: "b", signals: ALL, products: TEN },
     ]);
 
     expect(overlapped).toBe(false);
@@ -133,8 +134,8 @@ describe("addSuggestedCompetitors: adding", () => {
       .mockResolvedValueOnce({ ok: true, error: null, warning: "Saved, but its schedule could not be set." });
 
     const result = await addSuggestedCompetitors([
-      { id: "a", signals: ALL },
-      { id: "b", signals: ALL },
+      { id: "a", signals: ALL, products: TEN },
+      { id: "b", signals: ALL, products: TEN },
     ]);
 
     expect(result.ok).toBe(false);
@@ -149,8 +150,8 @@ describe("addSuggestedCompetitors: adding", () => {
     mocks.suggestions.delete("a");
 
     const result = await addSuggestedCompetitors([
-      { id: "a", signals: ALL },
-      { id: "b", signals: ALL },
+      { id: "a", signals: ALL, products: TEN },
+      { id: "b", signals: ALL, products: TEN },
     ]);
 
     expect(result.results[0]).toEqual({ id: "a", ok: false, error: "That suggestion is no longer available." });

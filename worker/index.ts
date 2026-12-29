@@ -7,6 +7,8 @@ import { reportMissingPrivileges } from "./privilege-check";
 import { startWorker } from "./worker";
 import { processApifyRun } from "./handlers/process-apify-run";
 import { startScrape } from "./handlers/start-scrape";
+import { buildBlueprint } from "./handlers/build-blueprint";
+import { dailyBriefing } from "./handlers/daily-briefing";
 import { generateDigest } from "./handlers/generate-digest";
 import { sweepStaleRuns } from "./handlers/sweep-stale-runs";
 
@@ -20,7 +22,9 @@ const HANDLERS: JobHandlers = {
   process_apify_run: processApifyRun,
   start_scrape: startScrape,
   generate_digest: generateDigest,
+  daily_briefing: dailyBriefing,
   sweep_stale_runs: sweepStaleRuns,
+  build_blueprint: buildBlueprint,
 };
 
 async function main(): Promise<void> {

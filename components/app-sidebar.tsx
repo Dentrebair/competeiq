@@ -22,6 +22,12 @@ const ICON = {
       <rect x="10" y="10" width="5.5" height="5.5" rx="1.4" />
     </>
   ),
+  blueprint: (
+    <>
+      <path d="M3 14.5V3.5M3 14.5h12" />
+      <path d="M6 11.5V9M9.2 11.5V6M12.4 11.5V7.6" />
+    </>
+  ),
   intelligence: (
     <>
       <path d="M9 2.5 10.4 6 14 7.4 10.4 8.8 9 12.4 7.6 8.8 4 7.4 7.6 6 9 2.5Z" />
@@ -86,6 +92,7 @@ function Icon({ shape, className = "size-[18px]" }: { shape: ReactNode; classNam
 
 const NAV = [
   { href: "/", label: "Overview", icon: ICON.overview },
+  { href: "/blueprint", label: "Launch Blueprint", icon: ICON.blueprint, early: true },
   { href: "/intelligence", label: "Intelligence", icon: ICON.intelligence },
   { href: "/competitors", label: "Competitors", icon: ICON.competitors },
   { href: "/alerts", label: "Alerts", icon: ICON.alerts, badge: true },
@@ -144,9 +151,12 @@ function ThemeToggle() {
 export function AppSidebar({
   email,
   unreadCount,
+  showBlueprint,
 }: {
   email: string;
   unreadCount: number;
+  /** Only brands that are new or small have one. */
+  showBlueprint: boolean;
 }) {
   const pathname = usePathname();
   const initials =
@@ -188,7 +198,7 @@ export function AppSidebar({
       {/* Only the links scroll, and only on a viewport too short to hold them.
           The account block below must never be the thing that scrolls away. */}
       <nav className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-3">
-        {NAV.map((item) => {
+        {NAV.filter((item) => showBlueprint || !("early" in item)).map((item) => {
           const active = isActive(pathname, item.href);
           return (
             <Link

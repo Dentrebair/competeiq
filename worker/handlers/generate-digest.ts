@@ -1,6 +1,9 @@
 import type { Job } from "pg-boss";
 
-import { geminiJsonWithUsage, isGeminiConfigured } from "@/lib/gemini";
+import { priceCutIn } from "@/lib/agent/guardrails";
+import { GeminiError, geminiJsonWithUsage, isGeminiConfigured, modelFor, type JsonResult } from "@/lib/gemini";
+import type { PricingPosture } from "@/lib/merchant-profile";
+import { addUse, modelUse, type ModelUse } from "@/lib/model-cost";
 import type { JobData } from "@/lib/queue/jobs";
 import {
   DIGEST_MAX_TOKENS,
@@ -9,7 +12,9 @@ import {
   type DigestOutput,
 } from "@/lib/pipeline/digest-prompt";
 import { buildDigestUserContent, type DigestAlertInput } from "@/lib/pipeline/digest-request";
-import { logError } from "../log";
+import type { PriorityAction } from "@/lib/types/database";
+import { log, logError } from "../log";
+import { saveAiUse } from "../spend";
 import {
   getDigestLock,
   getUnreadAlertsForDigest,
@@ -24,7 +29,7 @@ import {
 const MODEL_RETRY_ATTEMPTS = 2;
 const MODEL_RETRY_DELAY_MS = 5000;
 
-/** High thinking over a day of alerts can run for minutes. */
+/** Usually about ten seconds. The room is for a long day of alerts and a slow service. */
 const DIGEST_TIMEOUT_MS = 270_000;
 
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
@@ -58,10 +63,10 @@ async function runGenerateDigest(digestId: string): Promise<void> {
   }
 
   const [alerts, competitorNames, brand, lastPeriodEnd] = await Promise.all([
-    getUnreadAlertsForDigest(),
-    getActiveCompetitorNames(),
-    getBrandProfile(),
-    getLastReadyDigestPeriodEnd(),
+    getUnreadAlertsForDigest(lock.brand_id),
+    getActiveCompetitorNames(lock.brand_id),
+    getBrandProfile(lock.brand_id),
+    getLastReadyDigestPeriodEnd(lock.brand_id),
   ]);
 
   const periodEnd = new Date();
@@ -69,8 +74,11 @@ async function runGenerateDigest(digestId: string): Promise<void> {
   const userContent = buildDigestUserContent({ alerts, competitorNames, brand, periodStart, periodEnd });
 
   let result;
+  let spent: ModelUse | null = null;
   try {
-    result = await generateDigestContent(userContent);
+    result = await generateDigestContent(userContent, brand?.pricing_posture, (use) => {
+      spent = addUse(spent, use);
+    }).finally(() => saveAiUse(lock.brand_id, "briefing", spent));
   } catch (error) {
     await writeDigestFailure(digestId, error instanceof Error ? error.message : String(error));
     return;
@@ -118,24 +126,43 @@ function periodStartFor(
   return new Date(periodEnd.getTime() - ONE_DAY_MS);
 }
 
-async function generateDigestContent(userContent: string) {
+type CheckedDigest = Omit<DigestOutput, "priority_action"> & { priority_action: PriorityAction | null };
+
+async function generateDigestContent(
+  userContent: string,
+  posture: PricingPosture | null | undefined,
+  onSpend: (use: ModelUse) => void,
+): Promise<JsonResult<CheckedDigest>> {
   if (!isGeminiConfigured()) {
     // Said plainly in the failed row, rather than a connection error three
     // attempts later: this is a missing setting, not a flaky service.
     throw new Error("GEMINI_API_KEY is not set, so the briefing cannot be written.");
   }
 
+  let correction = "";
   for (let attempt = 0; attempt < MODEL_RETRY_ATTEMPTS; attempt++) {
     try {
-      return await geminiJsonWithUsage<DigestOutput>(userContent, DIGEST_SCHEMA, {
+      const result = await geminiJsonWithUsage<DigestOutput>(userContent + correction, DIGEST_SCHEMA, {
         tier: "reasoning",
         system: DIGEST_SYSTEM_PROMPT,
-        // Cross-competitor pattern-finding is the one place deep reasoning is wanted.
-        thinking: "high",
+        // Low finds the patterns across competitors. High can run for minutes (see ANALYSIS_CALL).
+        thinking: "low",
         maxOutputTokens: DIGEST_MAX_TOKENS,
         timeoutMs: DIGEST_TIMEOUT_MS,
       });
+      onSpend(modelUse(result.model, result.usage));
+      const { action, competitor } = result.data?.priority_action ?? {};
+      const cut = priceCutIn(action, posture, competitor);
+      if (!cut) return result;
+      if (attempt === MODEL_RETRY_ATTEMPTS - 1) {
+        // No priority action beats one the owner has ruled out. The rest of the briefing stands.
+        log("recommendation_withheld", { where: "briefing", reason: cut });
+        return { ...result, data: { ...result.data, priority_action: null } };
+      }
+      correction = `\n\nYour last answer's priority action was "${cut}". The owner has ruled out price cuts. Choose something else.`;
     } catch (error) {
+      // An answer that was cut off was still paid for.
+      if (error instanceof GeminiError && error.usage) onSpend(modelUse(modelFor("reasoning"), error.usage));
       if (attempt === MODEL_RETRY_ATTEMPTS - 1) throw error;
       logError("digest_model_call_retrying", error, { attempt });
       await new Promise((resolve) => setTimeout(resolve, MODEL_RETRY_DELAY_MS));

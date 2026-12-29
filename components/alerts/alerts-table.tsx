@@ -6,10 +6,14 @@ import { markAlertRead, markAlertUnread } from "@/app/actions/alerts";
 import { AnalysisProgress } from "@/components/analysis/analysis-progress";
 import { useAnalysis } from "@/components/analysis/use-analysis";
 import { ContextQuestions, RecommendationFeedbackControl, useOptionFeedback, type OptionState } from "@/components/alerts/recommendation-feedback";
+import { ChannelDrafts } from "@/components/channels/channel-drafts";
+import { useDraftStore, type DraftStore } from "@/components/channels/use-channel-drafts";
 import { AdvisoryNote, BrandContextNote, ScoreExplainer, SuggestedAction } from "@/components/alerts/decision-context";
 import { DecisionOptions } from "@/components/decision-options";
 import { LiveDot, SeverityChip, SignalTag, severityRail } from "@/components/ui/chips";
 import { EvidenceBody, InsightBlock, WhyItMatters } from "@/components/ui/insight-blocks";
+import { useChat } from "@/components/chat-provider";
+import { alertSurface, eventBadge } from "@/lib/alert-events";
 import { alertTitle, severityReason } from "@/lib/alert-title";
 import {
   PRIORITY_FILTER_LABEL,
@@ -23,7 +27,7 @@ import { getSignalStatus } from "@/lib/signal-status";
 import { signalTypeLabel } from "@/lib/signals";
 import { createClient } from "@/lib/supabase/client";
 import { reasonSignals, suggestQuestions, type ContextField } from "@/lib/feedback";
-import type { Alert, AlertAnalysis, OptionFeedback, RecommendationFeedback, SignalConfig } from "@/lib/types/database";
+import type { Alert, AlertAnalysis, ChannelDraft, OptionFeedback, RecommendationFeedback, SignalConfig } from "@/lib/types/database";
 
 /**
  * The triage queue.
@@ -33,14 +37,16 @@ import type { Alert, AlertAnalysis, OptionFeedback, RecommendationFeedback, Sign
  * this product exists to remove, so the impact reading and the options stay
  * behind a disclosure.
  *
- * Two tabs, not three. The database has exactly one triage state — `is_read` —
- * so "Needs attention" and "Read" are the only two the data can honestly
- * support. Snoozed and Resolved need columns that do not exist yet; a tab that
- * is always empty because the concept was never built is worse than no tab.
+ * Unread is split by where the rules route an alert (alertSurface): what needs
+ * attention, and the smaller changes that also make up the weekly digest. Snoozed and
+ * Resolved need columns that do not exist yet; a tab that is always empty because the
+ * concept was never built is worse than no tab.
  */
 
 type Connection = "connecting" | "live" | "error";
-type Tab = "unread" | "read";
+type Tab = "attention" | "weekly" | "read";
+
+const tabOf = (alert: Alert): Tab => (alert.is_read ? "read" : alertSurface(alert));
 
 /**
  * Whether a Realtime payload carries enough to render a row.
@@ -71,10 +77,12 @@ function ExpandedRow({
   onOptionFeedback,
   position,
   series,
+  drafts,
   onAnalysed,
   onToggleRead,
 }: {
   alert: Alert;
+  drafts: DraftStore;
   profile: DecisionProfile | null;
   feedback: Pick<RecommendationFeedback, "verdict" | "reason"> | undefined;
   onFeedback: (next: Pick<RecommendationFeedback, "verdict" | "reason">) => void;
@@ -87,6 +95,7 @@ function ExpandedRow({
   onToggleRead: () => void;
 }) {
   const run = useAnalysis(alert.id, onAnalysed);
+  const { openChat } = useChat();
 
   return (
     <div className="border-t border-border bg-surface-sunken px-6 py-5">
@@ -132,6 +141,7 @@ function ExpandedRow({
           onChange={onFeedback}
           className="mt-3 border-t border-border pt-3"
         />
+        <ChannelDrafts alert={alert} profile={profile} store={drafts} className="mt-4 border-t border-border pt-4" />
       </InsightBlock>
 
       {analysis?.alternatives?.length ? (
@@ -169,6 +179,21 @@ function ExpandedRow({
       <div className="mt-4 flex flex-wrap items-center gap-4">
         <button
           type="button"
+          onClick={() =>
+            openChat({
+              alertId: alert.id,
+              anchor: "alert",
+              subject: alertTitle(alert),
+              suggestions: ["Is this worth acting on this week?", "What should I check before I act?"],
+            })
+          }
+          className="rounded-lg border border-border bg-surface px-3.5 py-2 text-base font-medium text-ink
+                     transition-colors hover:border-border-strong"
+        >
+          Chat with AI about this
+        </button>
+        <button
+          type="button"
           onClick={onToggleRead}
           className="text-base font-medium text-ink-muted underline-offset-4 hover:text-ink hover:underline"
         >
@@ -195,10 +220,12 @@ export function AlertsTable({
   initialConfigs,
   initialFeedback,
   initialOptionFeedback,
+  initialDrafts,
   brandProfile,
   initialCompetitor,
   initialSignalType,
 }: {
+  initialDrafts: ChannelDraft[];
   initialAlerts: Alert[];
   initialAnalyses: AlertAnalysis[];
   initialConfigs: SignalConfig[];
@@ -218,10 +245,19 @@ export function AlertsTable({
     () => new Map(initialFeedback.map((row) => [row.alert_id, { verdict: row.verdict, reason: row.reason }])),
   );
   const options = useOptionFeedback(initialOptionFeedback);
+  const drafts = useDraftStore(initialDrafts);
   const [profile, setProfile] = useState<DecisionProfile | null>(brandProfile);
   const [signalConfigs, setSignalConfigs] = useState<SignalConfig[]>(initialConfigs);
   const [connection, setConnection] = useState<Connection>("connecting");
-  const [tab, setTab] = useState<Tab>("unread");
+  const [tab, setTab] = useState<Tab>(() => {
+    // A link to one signal should land where its alerts are, not on an empty tab.
+    const linked = initialAlerts.filter(
+      (a) =>
+        (!initialCompetitor || a.competitor_name === initialCompetitor) &&
+        (!initialSignalType || a.signal_type === initialSignalType),
+    );
+    return (["attention", "weekly"] as const).find((t) => linked.some((a) => tabOf(a) === t)) ?? "attention";
+  });
   const [priority, setPriority] = useState<PriorityFilter>("all");
   const [competitor, setCompetitor] = useState(initialCompetitor ?? "all");
   const [signalType, setSignalType] = useState(initialSignalType ?? "all");
@@ -321,14 +357,15 @@ export function AlertsTable({
 
   const counts = useMemo(
     () => ({
-      unread: alerts.filter((a) => !a.is_read).length,
-      read: alerts.filter((a) => a.is_read).length,
+      attention: alerts.filter((a) => tabOf(a) === "attention").length,
+      weekly: alerts.filter((a) => tabOf(a) === "weekly").length,
+      read: alerts.filter((a) => tabOf(a) === "read").length,
     }),
     [alerts],
   );
 
   const visible = useMemo(() => {
-    let rows = alerts.filter((a) => (tab === "unread" ? !a.is_read : a.is_read));
+    let rows = alerts.filter((a) => tabOf(a) === tab);
     if (competitor !== "all") rows = rows.filter((a) => a.competitor_name === competitor);
     if (signalType !== "all") rows = rows.filter((a) => a.signal_type === signalType);
     if (priority !== "all") rows = rows.filter((a) => matchesPriority(a, priority));
@@ -350,7 +387,8 @@ export function AlertsTable({
         <div className="flex items-center gap-1">
           {(
             [
-              ["unread", "Needs attention", counts.unread],
+              ["attention", "Needs attention", counts.attention],
+              ["weekly", "Smaller changes", counts.weekly],
               ["read", "Read", counts.read],
             ] as const
           ).map(([key, label, count]) => (
@@ -358,12 +396,12 @@ export function AlertsTable({
               key={key}
               type="button"
               onClick={() => setTab(key)}
-              className={`relative rounded-lg px-3 py-2 text-base transition-colors ${
+              className={`relative rounded-lg px-1.5 py-2 text-sm transition-colors sm:px-3 sm:text-base ${
                 tab === key ? "font-semibold text-ink" : "text-ink-muted hover:text-ink"
               }`}
             >
               {label}
-              <span className="tabular ml-2 rounded-full bg-surface-sunken px-1.5 py-0.5 text-sm text-ink-muted">
+              <span className="tabular ml-1 rounded-full bg-surface-sunken px-1.5 py-0.5 text-sm text-ink-muted sm:ml-2">
                 {count}
               </span>
               {tab === key ? (
@@ -516,15 +554,19 @@ export function AlertsTable({
                 signalType !== "all" ? signalTypeLabel(signalType) : null,
               ]
                 .filter(Boolean)
-                .join(" · ")} in ${tab === "unread" ? "Needs attention" : "Read"}. Try the other tab, or clear a filter above.`
-            : tab === "unread"
+                .join(" · ")} in ${{ attention: "Needs attention", weekly: "Smaller changes", read: "Read" }[tab]}. Try another tab, or clear a filter above.`
+            : tab === "weekly" && priority === "all"
+              ? "No smaller changes are waiting."
+              : tab === "attention"
               ? priority === "severity"
                 ? "No high-severity alerts are waiting. Choose All priorities to see everything."
                 : priority === "impact"
                   ? "No alerts scored as high business impact are waiting. Alerts that were not scored are not shown here. Choose All priorities to see everything."
-                  : "Nothing needs attention. That is a good day, not an error."
+                  : counts.weekly > 0
+                    ? `Nothing needs attention. ${counts.weekly} smaller ${counts.weekly === 1 ? "change is" : "changes are"} in the next tab.`
+                    : "Nothing needs attention. That is a good day, not an error."
               : priority !== "all"
-                ? "No read alerts match this priority filter."
+                ? "No alerts here match this priority filter."
                 : "Nothing has been marked read yet."}
         </p>
       ) : (
@@ -568,7 +610,7 @@ export function AlertsTable({
                       {alertTitle(alert)}
                     </span>
                     <span className="block truncate text-sm text-ink-faint">
-                      {alert.competitor_name}
+                      {[alert.competitor_name, eventBadge(alert.event)].filter(Boolean).join(" · ")}
                     </span>
                   </span>
 
@@ -622,6 +664,7 @@ export function AlertsTable({
                     onFeedback={(next) => setFeedback((prev) => new Map(prev).set(alert.id, next))}
                     optionFeedback={options.lookup(alert.id)}
                     onOptionFeedback={options.set(alert.id)}
+                    drafts={drafts}
                     position={pricePosition(alert, brandProfile)}
                     series={priceSeries(alerts, alert)}
                     onAnalysed={(analysis) =>

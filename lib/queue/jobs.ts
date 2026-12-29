@@ -26,12 +26,20 @@ export interface JobData {
    * process_apify_run evaluates from this run's data — the picker on Run
    * Now. Undefined (the schedule) means no restriction: every live signal is
    * evaluated, same as before this field existed.
+   *
+   * `trigger` is set when a person asked for the check. Anything without it came
+   * from a schedule, and is refused while automatic checks are off.
    */
-  start_scrape: { competitorId: string; signalTypes?: SignalType[] };
+  start_scrape: { competitorId: string; signalTypes?: SignalType[]; trigger?: "manual" };
   /** Turn one finished Collection Run into Alerts and a new Baseline. */
   process_apify_run: { runId: string };
   /** Fill in the digest row the app locked. */
   generate_digest: { digestId: string };
+  /**
+   * Once a day, set up by the worker itself. Writes a briefing only while a competitor
+   * has automatic checks on and something important changed; otherwise does nothing.
+   */
+  daily_briefing: Record<string, never>;
   /**
    * The backstop for a lost completion webhook. Fixed, always-on (scheduled
    * once at worker startup, not per-competitor, never enqueued by the app) —
@@ -43,6 +51,8 @@ export interface JobData {
    * No payload: it queries the database for whatever is stale right now.
    */
   sweep_stale_runs: Record<string, never>;
+  /** Compare the followed competitors for the Blueprint row the app opened. Reads saved checks; starts none. */
+  build_blueprint: { blueprintId: string };
 }
 
 export type JobName = keyof JobData;
@@ -76,10 +86,20 @@ export const JOBS = {
     queue: { policy: "exclusive", retryLimit: 2, retryDelay: 60, expireInSeconds: 1200 },
     work: { batchSize: 1, pollingIntervalSeconds: 10 },
   },
+  daily_briefing: {
+    queue: { policy: "exclusive", retryLimit: 2, retryDelay: 300, expireInSeconds: 120 },
+    work: { batchSize: 1, pollingIntervalSeconds: 60 },
+  },
   sweep_stale_runs: {
     // No retry: the next scheduled tick, one minute later, is already a retry.
     queue: { policy: "exclusive", retryLimit: 0, expireInSeconds: 120 },
     work: { batchSize: 1, pollingIntervalSeconds: 15 },
+  },
+  build_blueprint: {
+    // One retry covers a worker that stopped part way. A failure it can explain is written down instead.
+    queue: { policy: "exclusive", retryLimit: 1, retryDelay: 10, expireInSeconds: 300 },
+    // Someone is watching the page.
+    work: { batchSize: 1, pollingIntervalSeconds: 2 },
   },
 } satisfies Record<JobName, JobDefinition>;
 

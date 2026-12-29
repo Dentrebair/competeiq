@@ -26,8 +26,8 @@ const alert = (over: Partial<Alert>): Alert =>
     ...over,
   }) as Alert;
 
-const render = (alerts: Alert[], freeTier = false) =>
-  renderToStaticMarkup(createElement(ActivityChart, { competitor: "Acme", alerts, now: NOW, freeTier }));
+const render = (alerts: Alert[], autoCheck = true) =>
+  renderToStaticMarkup(createElement(ActivityChart, { competitor: "Acme", alerts, now: NOW, autoCheck }));
 
 describe("ActivityChart", () => {
   it("says nothing is recorded, and that it is not backfilled, with no alerts", () => {
@@ -60,8 +60,8 @@ describe("ActivityChart", () => {
     expect(render([alert({})])).toContain("not proof nothing changed");
   });
 
-  it("explains the free-tier limits only when they are enforced", () => {
-    expect(render([alert({})], true)).toContain("thin by design");
-    expect(render([alert({})], false)).not.toContain("thin by design");
+  it("says why the history has gaps while automatic checks are off", () => {
+    expect(render([alert({})], false)).toContain("Automatic checks are off");
+    expect(render([alert({})], true)).not.toContain("Automatic checks are off");
   });
 });

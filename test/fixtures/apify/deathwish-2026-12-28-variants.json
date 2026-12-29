@@ -1,0 +1,937 @@
+[
+ {
+  "title": "Snow Mercy Silipint Silicone Mug",
+  "store": "www.deathwishcoffee.com",
+  "vendor": "Silipint",
+  "url": "https://www.deathwishcoffee.com/products/snow-mercy-silipint-silicone-mug",
+  "priceMin": 25,
+  "priceMax": 25,
+  "compareAtPrice": null,
+  "currency": "USD",
+  "onSale": false,
+  "discountPercent": null,
+  "available": false,
+  "fullyOutOfStock": true,
+  "productType": "Mugs",
+  "options": [
+   "Title"
+  ],
+  "variantCount": 1,
+  "variants": [
+   {
+    "variantId": 67870953013303,
+    "productId": 15453648551991,
+    "title": "Default Title",
+    "sku": "UMSHOLI26K",
+    "position": 1,
+    "selectedOptions": {
+     "Title": "Default Title"
+    },
+    "available": false,
+    "requiresShipping": true,
+    "taxable": true,
+    "price": 25,
+    "compareAtPrice": null,
+    "weightGrams": 249,
+    "featuredImage": null,
+    "createdAt": "2026-12-01T13:39:16-05:00",
+    "updatedAt": "2026-12-28T07:56:18-05:00"
+   }
+  ],
+  "requiresShipping": true,
+  "productId": 15453648551991,
+  "handle": "snow-mercy-silipint-silicone-mug",
+  "createdAt": "2026-12-01T13:39:16-05:00",
+  "publishedAt": "2026-12-22T09:35:27-05:00",
+  "updatedAt": "2026-12-28T07:56:18-05:00"
+ },
+ {
+  "title": "Deck the Decals Sticker Pack",
+  "store": "www.deathwishcoffee.com",
+  "vendor": "Sticker App",
+  "url": "https://www.deathwishcoffee.com/products/deck-the-decals-sticker-pack",
+  "priceMin": 5,
+  "priceMax": 5,
+  "compareAtPrice": null,
+  "currency": "USD",
+  "onSale": false,
+  "discountPercent": null,
+  "available": true,
+  "fullyOutOfStock": false,
+  "productType": "Accessories",
+  "options": [
+   "Title"
+  ],
+  "variantCount": 1,
+  "variants": [
+   {
+    "variantId": 67841853390903,
+    "productId": 15447244242999,
+    "title": "Default Title",
+    "sku": "USHLDP26",
+    "position": 1,
+    "selectedOptions": {
+     "Title": "Default Title"
+    },
+    "available": true,
+    "requiresShipping": true,
+    "taxable": true,
+    "price": 5,
+    "compareAtPrice": null,
+    "weightGrams": 113,
+    "featuredImage": null,
+    "createdAt": "2026-11-24T12:26:51-05:00",
+    "updatedAt": "2026-12-28T07:56:18-05:00"
+   }
+  ],
+  "requiresShipping": true,
+  "productId": 15447244242999,
+  "handle": "deck-the-decals-sticker-pack",
+  "createdAt": "2026-11-24T12:26:51-05:00",
+  "publishedAt": "2026-12-11T17:33:21-05:00",
+  "updatedAt": "2026-12-28T07:56:18-05:00"
+ },
+ {
+  "title": "Dark Spirits Long Sleeve",
+  "store": "www.deathwishcoffee.com",
+  "vendor": "Planet Apparel",
+  "url": "https://www.deathwishcoffee.com/products/dark-spirits-long-sleeve",
+  "priceMin": 35,
+  "priceMax": 35,
+  "compareAtPrice": null,
+  "currency": "USD",
+  "onSale": false,
+  "discountPercent": null,
+  "available": true,
+  "fullyOutOfStock": false,
+  "productType": "Apparel",
+  "options": [
+   "Size"
+  ],
+  "variantCount": 6,
+  "variants": [
+   {
+    "variantId": 67596430344247,
+    "productId": 15401651306551,
+    "title": "S",
+    "sku": "USDRKS02",
+    "position": 1,
+    "selectedOptions": {
+     "Size": "S"
+    },
+    "available": false,
+    "requiresShipping": true,
+    "taxable": true,
+    "price": 35,
+    "compareAtPrice": null,
+    "weightGrams": 236,
+    "featuredImage": null,
+    "createdAt": "2026-10-05T14:26:50-04:00",
+    "updatedAt": "2026-12-28T07:56:18-05:00"
+   },
+   {
+    "variantId": 67596430377015,
+    "productId": 15401651306551,
+    "title": "M",
+    "sku": "USDRKS03",
+    "position": 2,
+    "selectedOptions": {
+     "Size": "M"
+    },
+    "available": false,
+    "requiresShipping": true,
+    "taxable": true,
+    "price": 35,
+    "compareAtPrice": null,
+    "weightGrams": 248,
+    "featuredImage": null,
+    "createdAt": "2026-10-05T14:26:50-04:00",
+    "updatedAt": "2026-12-28T07:56:18-05:00"
+   },
+   {
+    "variantId": 67596430409783,
+    "productId": 15401651306551,
+    "title": "L",
+    "sku": "USDRKS04",
+    "position": 3,
+    "selectedOptions": {
+     "Size": "L"
+    },
+    "available": false,
+    "requiresShipping": true,
+    "taxable": true,
+    "price": 35,
+    "compareAtPrice": null,
+    "weightGrams": 268,
+    "featuredImage": null,
+    "createdAt": "2026-10-05T14:26:50-04:00",
+    "updatedAt": "2026-12-28T07:56:18-05:00"
+   },
+   {
+    "variantId": 67596430442551,
+    "productId": 15401651306551,
+    "title": "XL",
+    "sku": "USDRKS05",
+    "position": 4,
+    "selectedOptions": {
+     "Size": "XL"
+    },
+    "available": false,
+    "requiresShipping": true,
+    "taxable": true,
+    "price": 35,
+    "compareAtPrice": null,
+    "weightGrams": 293,
+    "featuredImage": null,
+    "createdAt": "2026-10-05T14:26:50-04:00",
+    "updatedAt": "2026-12-28T07:56:18-05:00"
+   },
+   {
+    "variantId": 67596430475319,
+    "productId": 15401651306551,
+    "title": "2XL",
+    "sku": "USDRKS06",
+    "position": 5,
+    "selectedOptions": {
+     "Size": "2XL"
+    },
+    "available": true,
+    "requiresShipping": true,
+    "taxable": true,
+    "price": 35,
+    "compareAtPrice": null,
+    "weightGrams": 320,
+    "featuredImage": null,
+    "createdAt": "2026-10-05T14:26:50-04:00",
+    "updatedAt": "2026-12-28T07:56:18-05:00"
+   },
+   {
+    "variantId": 67596430508087,
+    "productId": 15401651306551,
+    "title": "3XL",
+    "sku": "USDRKS07",
+    "position": 6,
+    "selectedOptions": {
+     "Size": "3XL"
+    },
+    "available": false,
+    "requiresShipping": true,
+    "taxable": true,
+    "price": 35,
+    "compareAtPrice": null,
+    "weightGrams": 340,
+    "featuredImage": null,
+    "createdAt": "2026-10-05T14:26:50-04:00",
+    "updatedAt": "2026-12-28T07:56:18-05:00"
+   }
+  ],
+  "requiresShipping": true,
+  "productId": 15401651306551,
+  "handle": "dark-spirits-long-sleeve",
+  "createdAt": "2026-10-05T14:26:49-04:00",
+  "publishedAt": "2026-12-11T11:12:54-05:00",
+  "updatedAt": "2026-12-28T07:56:18-05:00"
+ },
+ {
+  "title": "Original Grind Tee",
+  "store": "www.deathwishcoffee.com",
+  "vendor": "Sportiqe",
+  "url": "https://www.deathwishcoffee.com/products/original-grind-tee",
+  "priceMin": 30,
+  "priceMax": 30,
+  "compareAtPrice": null,
+  "currency": "USD",
+  "onSale": false,
+  "discountPercent": null,
+  "available": true,
+  "fullyOutOfStock": false,
+  "productType": "Apparel",
+  "options": [
+   "Size"
+  ],
+  "variantCount": 6,
+  "variants": [
+   {
+    "variantId": 42446939947063,
+    "productId": 7526186156087,
+    "title": "S",
+    "sku": "USDUKEC02",
+    "position": 1,
+    "selectedOptions": {
+     "Size": "S"
+    },
+    "available": true,
+    "requiresShipping": true,
+    "taxable": true,
+    "price": 30,
+    "compareAtPrice": null,
+    "weightGrams": 227,
+    "featuredImage": null,
+    "createdAt": "2026-09-16T15:58:04-04:00",
+    "updatedAt": "2026-12-28T07:56:18-05:00"
+   },
+   {
+    "variantId": 42446939979831,
+    "productId": 7526186156087,
+    "title": "M",
+    "sku": "USDUKEC03",
+    "position": 2,
+    "selectedOptions": {
+     "Size": "M"
+    },
+    "available": true,
+    "requiresShipping": true,
+    "taxable": true,
+    "price": 30,
+    "compareAtPrice": null,
+    "weightGrams": 283,
+    "featuredImage": null,
+    "createdAt": "2026-09-16T15:58:04-04:00",
+    "updatedAt": "2026-12-28T07:56:18-05:00"
+   },
+   {
+    "variantId": 42446940012599,
+    "productId": 7526186156087,
+    "title": "L",
+    "sku": "USDUKEC04",
+    "position": 3,
+    "selectedOptions": {
+     "Size": "L"
+    },
+    "available": true,
+    "requiresShipping": true,
+    "taxable": true,
+    "price": 30,
+    "compareAtPrice": null,
+    "weightGrams": 340,
+    "featuredImage": null,
+    "createdAt": "2026-09-16T15:58:04-04:00",
+    "updatedAt": "2026-12-28T07:56:18-05:00"
+   },
+   {
+    "variantId": 42446940045367,
+    "productId": 7526186156087,
+    "title": "XL",
+    "sku": "USDUKEC05",
+    "position": 4,
+    "selectedOptions": {
+     "Size": "XL"
+    },
+    "available": true,
+    "requiresShipping": true,
+    "taxable": true,
+    "price": 30,
+    "compareAtPrice": null,
+    "weightGrams": 369,
+    "featuredImage": null,
+    "createdAt": "2026-09-16T15:58:04-04:00",
+    "updatedAt": "2026-12-28T07:56:18-05:00"
+   },
+   {
+    "variantId": 42446940078135,
+    "productId": 7526186156087,
+    "title": "2XL",
+    "sku": "USDUKEC06",
+    "position": 5,
+    "selectedOptions": {
+     "Size": "2XL"
+    },
+    "available": true,
+    "requiresShipping": true,
+    "taxable": true,
+    "price": 30,
+    "compareAtPrice": null,
+    "weightGrams": 397,
+    "featuredImage": null,
+    "createdAt": "2026-09-16T15:58:04-04:00",
+    "updatedAt": "2026-12-28T07:56:18-05:00"
+   },
+   {
+    "variantId": 42446940110903,
+    "productId": 7526186156087,
+    "title": "3XL",
+    "sku": "USDUKEC07",
+    "position": 6,
+    "selectedOptions": {
+     "Size": "3XL"
+    },
+    "available": true,
+    "requiresShipping": true,
+    "taxable": true,
+    "price": 30,
+    "compareAtPrice": null,
+    "weightGrams": 454,
+    "featuredImage": null,
+    "createdAt": "2026-09-16T15:58:04-04:00",
+    "updatedAt": "2026-12-28T07:56:18-05:00"
+   }
+  ],
+  "requiresShipping": true,
+  "productId": 7526186156087,
+  "handle": "original-grind-tee",
+  "createdAt": "2026-09-16T15:58:04-04:00",
+  "publishedAt": "2026-12-11T08:13:32-05:00",
+  "updatedAt": "2026-12-28T07:56:18-05:00"
+ },
+ {
+  "title": "Stealth Mode Snapback",
+  "store": "www.deathwishcoffee.com",
+  "vendor": "Sportiqe",
+  "url": "https://www.deathwishcoffee.com/products/stealth-mode-snapback",
+  "priceMin": 25,
+  "priceMax": 25,
+  "compareAtPrice": null,
+  "currency": "USD",
+  "onSale": false,
+  "discountPercent": null,
+  "available": true,
+  "fullyOutOfStock": false,
+  "productType": "Apparel",
+  "options": [
+   "Title"
+  ],
+  "variantCount": 1,
+  "variants": [
+   {
+    "variantId": 67703633870903,
+    "productId": 15420077244471,
+    "title": "Default Title",
+    "sku": "UHWREN26",
+    "position": 1,
+    "selectedOptions": {
+     "Title": "Default Title"
+    },
+    "available": true,
+    "requiresShipping": true,
+    "taxable": true,
+    "price": 25,
+    "compareAtPrice": null,
+    "weightGrams": 283,
+    "featuredImage": null,
+    "createdAt": "2026-11-02T11:17:12-05:00",
+    "updatedAt": "2026-12-28T07:56:18-05:00"
+   }
+  ],
+  "requiresShipping": true,
+  "productId": 15420077244471,
+  "handle": "stealth-mode-snapback",
+  "createdAt": "2026-11-02T11:17:12-05:00",
+  "publishedAt": "2026-12-11T08:09:32-05:00",
+  "updatedAt": "2026-12-28T07:56:18-05:00"
+ },
+ {
+  "title": "Deck the Skulls Ornament Set",
+  "store": "www.deathwishcoffee.com",
+  "vendor": "BAMKO",
+  "url": "https://www.deathwishcoffee.com/products/deck-the-skulls-ornament-set",
+  "priceMin": 20,
+  "priceMax": 20,
+  "compareAtPrice": 0,
+  "currency": "USD",
+  "onSale": false,
+  "discountPercent": null,
+  "available": true,
+  "fullyOutOfStock": false,
+  "productType": "Accessories",
+  "options": [
+   "Title"
+  ],
+  "variantCount": 1,
+  "variants": [
+   {
+    "variantId": 41943374889015,
+    "productId": 7356598026295,
+    "title": "Default Title",
+    "sku": "UOFLVS25",
+    "position": 1,
+    "selectedOptions": {
+     "Title": "Default Title"
+    },
+    "available": true,
+    "requiresShipping": true,
+    "taxable": true,
+    "price": 20,
+    "compareAtPrice": 0,
+    "weightGrams": 132,
+    "featuredImage": null,
+    "createdAt": "2025-10-14T11:41:02-04:00",
+    "updatedAt": "2026-12-28T07:56:18-05:00"
+   }
+  ],
+  "requiresShipping": true,
+  "productId": 7356598026295,
+  "handle": "deck-the-skulls-ornament-set",
+  "createdAt": "2025-10-14T11:41:02-04:00",
+  "publishedAt": "2026-12-10T14:28:23-05:00",
+  "updatedAt": "2026-12-28T07:56:18-05:00"
+ },
+ {
+  "title": "2027 Death Wish Coffee Mug",
+  "store": "www.deathwishcoffee.com",
+  "vendor": "Death Wish Coffee",
+  "url": "https://www.deathwishcoffee.com/products/2027-death-wish-coffee-mug",
+  "priceMin": 38,
+  "priceMax": 38,
+  "compareAtPrice": null,
+  "currency": "USD",
+  "onSale": false,
+  "discountPercent": null,
+  "available": true,
+  "fullyOutOfStock": false,
+  "productType": "Mugs",
+  "options": [
+   "Title"
+  ],
+  "variantCount": 1,
+  "variants": [
+   {
+    "variantId": 67746181709879,
+    "productId": 15431475265591,
+    "title": "Default Title",
+    "sku": "UMDWYM27K",
+    "position": 1,
+    "selectedOptions": {
+     "Title": "Default Title"
+    },
+    "available": true,
+    "requiresShipping": true,
+    "taxable": true,
+    "price": 38,
+    "compareAtPrice": null,
+    "weightGrams": 624,
+    "featuredImage": null,
+    "createdAt": "2026-11-11T14:45:47-05:00",
+    "updatedAt": "2026-12-28T07:56:18-05:00"
+   }
+  ],
+  "requiresShipping": true,
+  "productId": 15431475265591,
+  "handle": "2027-death-wish-coffee-mug",
+  "createdAt": "2026-11-11T14:45:47-05:00",
+  "publishedAt": "2026-12-08T09:13:37-05:00",
+  "updatedAt": "2026-12-28T07:56:18-05:00"
+ },
+ {
+  "title": "Backcountry Camo Long Sleeve",
+  "store": "www.deathwishcoffee.com",
+  "vendor": "Sportiqe",
+  "url": "https://www.deathwishcoffee.com/products/backcountry-camo-long-sleeve",
+  "priceMin": 35,
+  "priceMax": 35,
+  "compareAtPrice": null,
+  "currency": "USD",
+  "onSale": false,
+  "discountPercent": null,
+  "available": true,
+  "fullyOutOfStock": false,
+  "productType": "Apparel",
+  "options": [
+   "Size"
+  ],
+  "variantCount": 6,
+  "variants": [
+   {
+    "variantId": 42446940405815,
+    "productId": 7526186319927,
+    "title": "S",
+    "sku": "USSHERB02",
+    "position": 1,
+    "selectedOptions": {
+     "Size": "S"
+    },
+    "available": true,
+    "requiresShipping": true,
+    "taxable": true,
+    "price": 35,
+    "compareAtPrice": null,
+    "weightGrams": 397,
+    "featuredImage": null,
+    "createdAt": "2026-09-16T15:59:01-04:00",
+    "updatedAt": "2026-12-28T07:56:18-05:00"
+   },
+   {
+    "variantId": 42446940438583,
+    "productId": 7526186319927,
+    "title": "M",
+    "sku": "USSHERB03",
+    "position": 2,
+    "selectedOptions": {
+     "Size": "M"
+    },
+    "available": true,
+    "requiresShipping": true,
+    "taxable": true,
+    "price": 35,
+    "compareAtPrice": null,
+    "weightGrams": 425,
+    "featuredImage": null,
+    "createdAt": "2026-09-16T15:59:01-04:00",
+    "updatedAt": "2026-12-28T07:56:18-05:00"
+   },
+   {
+    "variantId": 42446940471351,
+    "productId": 7526186319927,
+    "title": "L",
+    "sku": "USSHERB04",
+    "position": 3,
+    "selectedOptions": {
+     "Size": "L"
+    },
+    "available": true,
+    "requiresShipping": true,
+    "taxable": true,
+    "price": 35,
+    "compareAtPrice": null,
+    "weightGrams": 454,
+    "featuredImage": null,
+    "createdAt": "2026-09-16T15:59:01-04:00",
+    "updatedAt": "2026-12-28T07:56:18-05:00"
+   },
+   {
+    "variantId": 42446940504119,
+    "productId": 7526186319927,
+    "title": "XL",
+    "sku": "USSHERB05",
+    "position": 4,
+    "selectedOptions": {
+     "Size": "XL"
+    },
+    "available": true,
+    "requiresShipping": true,
+    "taxable": true,
+    "price": 35,
+    "compareAtPrice": null,
+    "weightGrams": 482,
+    "featuredImage": null,
+    "createdAt": "2026-09-16T15:59:01-04:00",
+    "updatedAt": "2026-12-28T07:56:18-05:00"
+   },
+   {
+    "variantId": 42446940536887,
+    "productId": 7526186319927,
+    "title": "2XL",
+    "sku": "USSHERB06",
+    "position": 5,
+    "selectedOptions": {
+     "Size": "2XL"
+    },
+    "available": true,
+    "requiresShipping": true,
+    "taxable": true,
+    "price": 35,
+    "compareAtPrice": null,
+    "weightGrams": 510,
+    "featuredImage": null,
+    "createdAt": "2026-09-16T15:59:01-04:00",
+    "updatedAt": "2026-12-28T07:56:18-05:00"
+   },
+   {
+    "variantId": 42446940569655,
+    "productId": 7526186319927,
+    "title": "3XL",
+    "sku": "USSHERB07",
+    "position": 6,
+    "selectedOptions": {
+     "Size": "3XL"
+    },
+    "available": true,
+    "requiresShipping": true,
+    "taxable": true,
+    "price": 35,
+    "compareAtPrice": null,
+    "weightGrams": 539,
+    "featuredImage": null,
+    "createdAt": "2026-09-16T15:59:01-04:00",
+    "updatedAt": "2026-12-28T07:56:18-05:00"
+   }
+  ],
+  "requiresShipping": true,
+  "productId": 7526186319927,
+  "handle": "backcountry-camo-long-sleeve",
+  "createdAt": "2026-09-16T15:59:01-04:00",
+  "publishedAt": "2026-12-04T08:37:37-05:00",
+  "updatedAt": "2026-12-28T07:56:18-05:00"
+ },
+ {
+  "title": "Red Eye Hoodie",
+  "store": "www.deathwishcoffee.com",
+  "vendor": "Sportiqe",
+  "url": "https://www.deathwishcoffee.com/products/red-eye-hoodie",
+  "priceMin": 45,
+  "priceMax": 45,
+  "compareAtPrice": null,
+  "currency": "USD",
+  "onSale": false,
+  "discountPercent": null,
+  "available": true,
+  "fullyOutOfStock": false,
+  "productType": "Apparel",
+  "options": [
+   "Size"
+  ],
+  "variantCount": 6,
+  "variants": [
+   {
+    "variantId": 42446937620535,
+    "productId": 7526185861175,
+    "title": "S",
+    "sku": "UHDRMER02",
+    "position": 1,
+    "selectedOptions": {
+     "Size": "S"
+    },
+    "available": true,
+    "requiresShipping": true,
+    "taxable": true,
+    "price": 45,
+    "compareAtPrice": null,
+    "weightGrams": 482,
+    "featuredImage": null,
+    "createdAt": "2026-09-16T15:55:02-04:00",
+    "updatedAt": "2026-12-28T07:56:18-05:00"
+   },
+   {
+    "variantId": 42446937653303,
+    "productId": 7526185861175,
+    "title": "M",
+    "sku": "UHDRMER03",
+    "position": 2,
+    "selectedOptions": {
+     "Size": "M"
+    },
+    "available": true,
+    "requiresShipping": true,
+    "taxable": true,
+    "price": 45,
+    "compareAtPrice": null,
+    "weightGrams": 510,
+    "featuredImage": null,
+    "createdAt": "2026-09-16T15:55:02-04:00",
+    "updatedAt": "2026-12-28T07:56:18-05:00"
+   },
+   {
+    "variantId": 42446937686071,
+    "productId": 7526185861175,
+    "title": "L",
+    "sku": "UHDRMER04",
+    "position": 3,
+    "selectedOptions": {
+     "Size": "L"
+    },
+    "available": true,
+    "requiresShipping": true,
+    "taxable": true,
+    "price": 45,
+    "compareAtPrice": null,
+    "weightGrams": 539,
+    "featuredImage": null,
+    "createdAt": "2026-09-16T15:55:02-04:00",
+    "updatedAt": "2026-12-28T07:56:18-05:00"
+   },
+   {
+    "variantId": 42446937718839,
+    "productId": 7526185861175,
+    "title": "XL",
+    "sku": "UHDRMER05",
+    "position": 4,
+    "selectedOptions": {
+     "Size": "XL"
+    },
+    "available": true,
+    "requiresShipping": true,
+    "taxable": true,
+    "price": 45,
+    "compareAtPrice": null,
+    "weightGrams": 567,
+    "featuredImage": null,
+    "createdAt": "2026-09-16T15:55:02-04:00",
+    "updatedAt": "2026-12-28T07:56:18-05:00"
+   },
+   {
+    "variantId": 42446937751607,
+    "productId": 7526185861175,
+    "title": "2XL",
+    "sku": "UHDRMER06",
+    "position": 5,
+    "selectedOptions": {
+     "Size": "2XL"
+    },
+    "available": true,
+    "requiresShipping": true,
+    "taxable": true,
+    "price": 45,
+    "compareAtPrice": null,
+    "weightGrams": 595,
+    "featuredImage": null,
+    "createdAt": "2026-09-16T15:55:02-04:00",
+    "updatedAt": "2026-12-28T07:56:18-05:00"
+   },
+   {
+    "variantId": 42446937784375,
+    "productId": 7526185861175,
+    "title": "3XL",
+    "sku": "UHDRMER07",
+    "position": 6,
+    "selectedOptions": {
+     "Size": "3XL"
+    },
+    "available": true,
+    "requiresShipping": true,
+    "taxable": true,
+    "price": 45,
+    "compareAtPrice": null,
+    "weightGrams": 624,
+    "featuredImage": null,
+    "createdAt": "2026-09-16T15:55:02-04:00",
+    "updatedAt": "2026-12-28T07:56:18-05:00"
+   }
+  ],
+  "requiresShipping": true,
+  "productId": 7526185861175,
+  "handle": "red-eye-hoodie",
+  "createdAt": "2026-09-16T15:55:02-04:00",
+  "publishedAt": "2026-12-04T08:36:38-05:00",
+  "updatedAt": "2026-12-28T07:56:18-05:00"
+ },
+ {
+  "title": "Alpine Start Hoodie",
+  "store": "www.deathwishcoffee.com",
+  "vendor": "Sportiqe",
+  "url": "https://www.deathwishcoffee.com/products/alpine-start-hoodie",
+  "priceMin": 45,
+  "priceMax": 45,
+  "compareAtPrice": null,
+  "currency": "USD",
+  "onSale": false,
+  "discountPercent": null,
+  "available": true,
+  "fullyOutOfStock": false,
+  "productType": "Apparel",
+  "options": [
+   "Size"
+  ],
+  "variantCount": 6,
+  "variants": [
+   {
+    "variantId": 42446937849911,
+    "productId": 7526185926711,
+    "title": "S",
+    "sku": "UHOLALP02",
+    "position": 1,
+    "selectedOptions": {
+     "Size": "S"
+    },
+    "available": true,
+    "requiresShipping": true,
+    "taxable": true,
+    "price": 45,
+    "compareAtPrice": null,
+    "weightGrams": 482,
+    "featuredImage": null,
+    "createdAt": "2026-09-16T15:55:49-04:00",
+    "updatedAt": "2026-12-28T07:56:18-05:00"
+   },
+   {
+    "variantId": 42446937882679,
+    "productId": 7526185926711,
+    "title": "M",
+    "sku": "UHOLALP03",
+    "position": 2,
+    "selectedOptions": {
+     "Size": "M"
+    },
+    "available": true,
+    "requiresShipping": true,
+    "taxable": true,
+    "price": 45,
+    "compareAtPrice": null,
+    "weightGrams": 510,
+    "featuredImage": null,
+    "createdAt": "2026-09-16T15:55:49-04:00",
+    "updatedAt": "2026-12-28T07:56:18-05:00"
+   },
+   {
+    "variantId": 42446937915447,
+    "productId": 7526185926711,
+    "title": "L",
+    "sku": "UHOLALP04",
+    "position": 3,
+    "selectedOptions": {
+     "Size": "L"
+    },
+    "available": true,
+    "requiresShipping": true,
+    "taxable": true,
+    "price": 45,
+    "compareAtPrice": null,
+    "weightGrams": 539,
+    "featuredImage": null,
+    "createdAt": "2026-09-16T15:55:49-04:00",
+    "updatedAt": "2026-12-28T07:56:18-05:00"
+   },
+   {
+    "variantId": 42446937948215,
+    "productId": 7526185926711,
+    "title": "XL",
+    "sku": "UHOLALP05",
+    "position": 4,
+    "selectedOptions": {
+     "Size": "XL"
+    },
+    "available": true,
+    "requiresShipping": true,
+    "taxable": true,
+    "price": 45,
+    "compareAtPrice": null,
+    "weightGrams": 567,
+    "featuredImage": null,
+    "createdAt": "2026-09-16T15:55:49-04:00",
+    "updatedAt": "2026-12-28T07:56:18-05:00"
+   },
+   {
+    "variantId": 42446937980983,
+    "productId": 7526185926711,
+    "title": "2XL",
+    "sku": "UHOLALP06",
+    "position": 5,
+    "selectedOptions": {
+     "Size": "2XL"
+    },
+    "available": true,
+    "requiresShipping": true,
+    "taxable": true,
+    "price": 45,
+    "compareAtPrice": null,
+    "weightGrams": 595,
+    "featuredImage": null,
+    "createdAt": "2026-09-16T15:55:49-04:00",
+    "updatedAt": "2026-12-28T07:56:18-05:00"
+   },
+   {
+    "variantId": 42446938013751,
+    "productId": 7526185926711,
+    "title": "3XL",
+    "sku": "UHOLALP07",
+    "position": 6,
+    "selectedOptions": {
+     "Size": "3XL"
+    },
+    "available": true,
+    "requiresShipping": true,
+    "taxable": true,
+    "price": 45,
+    "compareAtPrice": null,
+    "weightGrams": 624,
+    "featuredImage": null,
+    "createdAt": "2026-09-16T15:55:49-04:00",
+    "updatedAt": "2026-12-28T07:56:18-05:00"
+   }
+  ],
+  "requiresShipping": true,
+  "productId": 7526185926711,
+  "handle": "alpine-start-hoodie",
+  "createdAt": "2026-09-16T15:55:48-04:00",
+  "publishedAt": "2026-12-04T08:36:29-05:00",
+  "updatedAt": "2026-12-28T07:56:18-05:00"
+ }
+]

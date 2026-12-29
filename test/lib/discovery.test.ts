@@ -1,3 +1,4 @@
+import { EMPTY_MERCHANT_PROFILE } from "@/lib/merchant-profile";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { DiscoveryFrame } from "@/lib/discovery-frames";
@@ -14,8 +15,10 @@ const mocks = vi.hoisted(() => ({
   checkShopifyCompat: vi.fn(),
   stored: new Map<string, Record<string, unknown>>(),
   upsertOptions: undefined as Record<string, unknown> | undefined,
+  usage: [] as Record<string, unknown>[],
 }));
 
+vi.mock("@/lib/dal", () => ({ getBrand: async () => ({ id: "brand-1", maxAiUsdPerDay: 3 }) }));
 vi.mock("@/lib/gemini", async (original) => ({
   ...(await original<typeof import("@/lib/gemini")>()),
   geminiStream: mocks.stream,
@@ -30,7 +33,8 @@ const { runDiscovery, parseCandidates, profileBrief } = await import("@/lib/disc
 const { createProgress } = await import("@/lib/discovery-progress");
 
 const supabase = {
-  from: () => {
+  from: (table: string) => {
+    if (table === "usage_log") return { insert: async (row: Record<string, unknown>) => { mocks.usage.push(row); return { error: null }; } };
     let max = Infinity;
     const builder: Record<string, unknown> = {
       select: () => builder,
@@ -87,7 +91,7 @@ function roundsOf(...rounds: Spec[][]) {
         candidates: list.map((c) => ({ domain: c.domain, name: c.domain, rationale: `why ${c.domain}`, fit: c.fit ?? "good" })),
       }),
     };
-    yield { type: "done", usage: null, truncated: false, model: "m" };
+    yield { type: "done", usage: {}, truncated: false, model: "m" };
   });
 
   const specs = new Map(rounds.flat().map((c) => [c.domain, c]));
@@ -144,6 +148,8 @@ describe("profileBrief", () => {
     expect(
       profileBrief({
         id: "brand-1",
+        ...EMPTY_MERCHANT_PROFILE,
+        target_niche: "Slim leather wallets",
         singleton: true,
         url: "https://mine.example",
         name: "Mine",
@@ -170,6 +176,8 @@ describe("profileBrief", () => {
 });
 
 describe("runDiscovery", () => {
+  beforeEach(() => { mocks.usage.length = 0; });
+
   it("keeps monitorable stores, rejects the rest with a reason, and sets weak ones aside", async () => {
     roundsOf([
       { domain: "close.example", fit: "strong" },
@@ -193,7 +201,7 @@ describe("runDiscovery", () => {
     roundsOf(strong(3));
     await run().outcome;
     expect(mocks.stored.size).toBe(3);
-    expect(mocks.upsertOptions).toEqual({ onConflict: "domain", ignoreDuplicates: true });
+    expect(mocks.upsertOptions).toEqual({ onConflict: "brand_id,domain", ignoreDuplicates: true });
   });
 
   it("emits interim results after each round, and progress that never goes backwards", async () => {
@@ -279,7 +287,7 @@ describe("runDiscovery", () => {
   it("treats a truncated search as a failure instead of reading half an answer", async () => {
     mocks.stream.mockImplementation(async function* () {
       yield { type: "text", text: '{"candidates":[' };
-      yield { type: "done", usage: null, truncated: true, model: "m" };
+      yield { type: "done", usage: {}, truncated: true, model: "m" };
     });
     await expect(run().outcome).rejects.toThrow(/ran out of room/);
   });

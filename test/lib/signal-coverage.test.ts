@@ -54,3 +54,15 @@ describe("signalCoverage", () => {
     expect(Number.isFinite(result.percent)).toBe(true);
   });
 });
+
+describe("signalCoverage with a choice of products", () => {
+  it("does not count catalog changes unless the whole store is monitored", () => {
+    const configs = [{ signal_type: "catalog_change" as const, enabled: true }];
+    expect(signalCoverage(configs, null, "whole_store")).toMatchObject({ possible: 4, tracked: 1 });
+    expect(signalCoverage(configs, null, "count")).toMatchObject({
+      possible: 3,
+      tracked: 0,
+      unsupported: [expect.objectContaining({ signal: "catalog_change" })],
+    });
+  });
+});

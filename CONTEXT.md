@@ -4,18 +4,34 @@ A competitor-intelligence context for collecting commercial changes, evaluating 
 
 ## Intelligence
 
+**Brand**:
+One customer of the app: an invited store with its own logins, competitors, limits and data. A login belongs to one Brand and sees nothing of the others.
+_Avoid_: Workspace, tenant, merchant, account
+
 **Brand Profile**:
 The operator's own business details and stated priorities, used to find
 relevant competitors and interpret their changes in the operator's context.
 It is context for decisions, not a monitored competitor.
 _Avoid_: Competitor, monitored store
 
+**Stage**:
+How far along the operator's business is, as they state it: not selling yet, selling under $1M a year, or selling $1M or more. It decides which profile answers are needed and which goals make sense.
+_Avoid_: Tier, plan, segment
+
+**Main Product**:
+One of the operator's own products they say matters most, chosen from their store or typed in. Never a competitor's product.
+_Avoid_: Hero SKU, monitored product
+
+**Monitoring Scope**:
+Which of a competitor's products the owner chose to monitor: a number of them, the whole store, or specific ones. Decided before anything is collected.
+_Avoid_: Product limit, scan size
+
 **Collection Run**:
 One Apify execution for one competitor, together with the observations it returns.
 _Avoid_: Scrape, workflow run
 
 **Signal Evaluation**:
-The process of comparing a Collection Run with the current Baseline and deciding which monitored signal each change represents.
+The process of comparing a Collection Run with the current Baseline and deciding, by fixed rules, which changes are news and how severe each one is.
 _Avoid_: Detection, workflow step
 
 **Alert**:
@@ -23,8 +39,36 @@ An operator-facing record of a commercially meaningful change found by Signal Ev
 _Avoid_: Event, notification
 
 **Digest**:
-A Claude-generated briefing that summarizes recent Alerts and recommends the operator's next action.
+An AI-written briefing that summarizes recent Alerts and recommends the operator's next action. Written on request, or each morning while a competitor has automatic checks on.
 _Avoid_: Report, email
+
+**Weekly Digest**:
+A week's quieter Alerts sorted into lists. Put together from saved Alerts, with no AI, so it is not a Digest.
+_Avoid_: Weekly briefing
+
+**Channel Draft**:
+A ready-to-use text and short plan for one Alert on one of the operator's sales channels, written only when that channel is opened.
+_Avoid_: Playbook, recommendation (that is the Alert's own)
+
+**Launch Blueprint**:
+A one-time comparison of the followed competitors' stores for an operator who is not selling yet or is under $1M a year, built only from what their last checks read.
+_Avoid_: Market report (it covers only the followed stores)
+
+**Price Map**:
+The part of a Launch Blueprint that counts competitors' products by category and price range, and marks each range from Crowded to Open.
+_Avoid_: Gap analysis (an open range is not proof of demand)
+
+**Launch Plan**:
+The short first-offer plan written from a Launch Blueprint, only when the operator asks for it.
+_Avoid_: Strategy, Playbook
+
+**Brand Rule**:
+A rule the operator wrote in their own words, given to every model call.
+_Avoid_: Guardrail (that is a check in code)
+
+**Key Product**:
+A competitor's product whose changes rank higher: one the owner picked, any product when they monitor 10 or fewer, or a likely bestseller.
+_Avoid_: Hero SKU, Main Product (that is the operator's own)
 
 **Baseline**:
 The latest accepted competitor observations, used as the comparison point for the next Collection Run.
@@ -33,6 +77,10 @@ _Avoid_: Snapshot, cache
 **Baseline History**:
 The record of how each Collection Run changed the Baseline, precise enough to reverse a single run.
 _Avoid_: Audit log, price log
+
+**Product Observation**:
+What one Collection Run read about one product, including its sizes. Kept for every run, unlike the Baseline, which holds only the latest.
+_Avoid_: Snapshot, scan result
 
 ## Processing
 

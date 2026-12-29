@@ -9,12 +9,13 @@ import {
 import { QuickCheck } from "@/components/overview/quick-check";
 import { WhoMoved } from "@/components/overview/who-moved";
 import { LiveDot } from "@/components/ui/chips";
-import { requireUser } from "@/lib/dal";
+import { alertSurface } from "@/lib/alert-events";
+import { getBrand, requireUser } from "@/lib/dal";
 import { DECISION_PROFILE_COLUMNS, type DecisionProfile } from "@/lib/decision-context";
 import { FEEDBACK_LIMIT } from "@/lib/feedback";
 import { SIGNAL_TYPES, isSignalLive, type SignalType } from "@/lib/signals";
 import { createClient } from "@/lib/supabase/server";
-import { FREE_TIER_MAX_COMPETITORS } from "@/lib/tier";
+import { FASTEST_CHECK_HOURS } from "@/lib/tier";
 import {
   normalizeSeverity,
   SEVERITY_ORDER,
@@ -33,6 +34,7 @@ const HISTORY_DAYS = 120;
 const PRIORITY_ROWS = 5;
 
 function cadenceLabel(hours: number): string {
+  if (hours === Infinity) return "When you run a check";
   if (hours === 24) return "Daily";
   if (hours === 168) return "Weekly";
   if (hours % 24 === 0) return `Every ${hours / 24}d`;
@@ -48,6 +50,7 @@ export default async function OverviewPage() {
   // The authorization boundary. The layout calls this too; both are deliberate,
   // because a page can render without its layout on some navigations.
   await requireUser();
+  const brand = await getBrand();
   const supabase = await createClient();
 
   // Server Components render once per request, so reading the clock here is the
@@ -143,8 +146,9 @@ export default async function OverviewPage() {
   // Sorting purely by severity meant one busy rival could take all three slots
   // and the briefing would say nothing at all about the others, which reads as
   // "they were quiet" rather than "they were crowded out".
-  const unread = [...alerts]
-    .filter((alert) => !alert.is_read)
+  const waiting = alerts.filter((alert) => !alert.is_read);
+  const unread = waiting
+    .filter((alert) => alertSurface(alert) === "attention")
     .sort((a, b) => {
       const rank = priorityRank(a) - priorityRank(b);
       if (rank !== 0) return rank;
@@ -201,14 +205,16 @@ export default async function OverviewPage() {
   // The obvious detector — `signal_configs.last_run_at` — is unusable, because
   // WF-02 writes `competitors.last_scanned_at` and never touches it. So the test
   // is whether the signal has actually produced an alert in the window.
+  const automatic = new Set(competitors.filter((c) => c.auto_check).map((c) => c.id));
   const fastestHours = new Map<SignalType, number>();
   for (const config of configs) {
     if (!config.enabled) continue;
+    const hours = automatic.has(config.competitor_id) ? Math.max(config.frequency_hours, FASTEST_CHECK_HOURS) : Infinity;
     // Competitors can disagree on cadence. Show the fastest, since that governs
     // how quickly anything reaches this grid at all.
     const current = fastestHours.get(config.signal_type);
-    if (current === undefined || config.frequency_hours < current) {
-      fastestHours.set(config.signal_type, config.frequency_hours);
+    if (current === undefined || hours < current) {
+      fastestHours.set(config.signal_type, hours);
     }
   }
 
@@ -238,7 +244,7 @@ export default async function OverviewPage() {
   // Room left on the free tier. The quick check is shown regardless: with no room
   // it still shows who matches, and says adding needs a free slot, rather than
   // vanishing and leaving no way to see the feature at all.
-  const openSlots = Math.max(0, FREE_TIER_MAX_COMPETITORS - (totalResult.count ?? 0));
+  const openSlots = Math.max(0, (brand?.maxCompetitors ?? 0) - (totalResult.count ?? 0));
   const savedStore = profileResult.data as { name: string | null; url: string | null } | null;
   const savedStoreLabel = savedStore
     ? (savedStore.name ?? savedStore.url?.replace(/^https?:\/\//, "").replace(/\/$/, "") ?? null)
@@ -276,6 +282,7 @@ export default async function OverviewPage() {
 
         <DailyBriefing
           rows={briefingRows}
+          smallerChanges={waiting.length - unread.length}
           generatedAt={digest?.generated_at ?? digest?.created_at ?? null}
           profile={(profileForDecisions.data as DecisionProfile | null) ?? null}
           initialFeedback={(feedbackResult.data ?? []) as RecommendationFeedback[]}

@@ -1,0 +1,76 @@
+{
+  "_about": "Trimmed from the stores' public pages, read 2026-12-28: the sentences and script addresses a home page is searched for, and the first product links of the list in each order.",
+  "www.deathwishcoffee.com": {
+    "home": [
+      "START A SUBSCRIPTION + GET A FREE WELCOME KIT ($50 VALUE)",
+      "Build Your Own Bundle Save Up to 15% Off"
+    ],
+    "scripts": [
+      "static.ordergroove.com",
+      "cdn.rebuyengine.com",
+      "rebuyengine.com",
+      "cached.rebuyengine.com",
+      "static.klaviyo.com"
+    ],
+    "best_selling": [
+      "death-wish-coffee",
+      "death-cups",
+      "valhalla-java-odin-force-blend",
+      "valhalla-java-single-serve-pods",
+      "death-wish-and-valhalla-java-bundle"
+    ],
+    "by_name": [
+      "2027-death-wish-coffee-mug",
+      "6-cup-chemex-brewer",
+      "after-hours-womens-full-zip-jacket",
+      "alpine-start-hoodie",
+      "backcountry-camo-long-sleeve"
+    ]
+  },
+  "www.onyxcoffeelab.com": {
+    "home": [
+      "Shop the 2026 Onyx Gift Guide Subscribe & Save on your coffee Free Shipping On Orders $50+"
+    ],
+    "scripts": [
+      "static.klaviyo.com",
+      "config.gorgias.chat",
+      "config.gorgias.help"
+    ],
+    "best_selling": [
+      "monarch",
+      "southern-weather",
+      "roasters-choice",
+      "tropical-weather",
+      "geometry",
+      "eclipse",
+      "cold-brew"
+    ],
+    "by_name": [
+      "bro-were-a-tech-startup",
+      "that-one-time-in-italy",
+      "100-cacao",
+      "2026-advent-calendar",
+      "matcha-white-chocolate",
+      "51-dark-milk-mocha-monarch",
+      "52-ecuador-dark-milk"
+    ]
+  },
+  "www.tentree.com": {
+    "home": [
+      "Shop Free shipping with code FREESHIP. Ends Jan 3.",
+      "FREE SHIPPING ON ORDERS OVER $100 $10 EXPRESS SHIPPING OR FREE OVER $200"
+    ],
+    "scripts": [
+      "static.klaviyo.com",
+      "cdn.attn.tv",
+      "cdn-static.okendo.io",
+      "cdn.rebuyengine.com"
+    ],
+    "best_selling": [
+      "e-gift-code"
+    ],
+    "by_name": [
+      "e-gift-code"
+    ]
+  }
+}

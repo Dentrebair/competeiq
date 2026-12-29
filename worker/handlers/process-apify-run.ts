@@ -2,27 +2,32 @@ import type { Job } from "pg-boss";
 
 import type { JobData } from "@/lib/queue/jobs";
 import {
-  evaluateSignals,
   firstRunSummary,
   interpretationRequest,
+  interpretationSchema,
   parseInterpretation,
   alertRow,
   baselineRows,
 } from "@/lib/pipeline/signal-evaluation";
+import { confirmRemovals, evaluateGrowth } from "@/lib/pipeline/growth-rules";
 import type { ApifyProduct, Interpretation, DetectedChange } from "@/lib/pipeline/signal-evaluation";
 import type { SignalType } from "@/lib/signals";
 import { baselineHistoryRows } from "@/lib/pipeline/baseline-history";
+import { observationRows } from "@/lib/pipeline/product-observations";
+import { applyScope } from "@/lib/pipeline/run-scope";
 import { summarizeRun } from "@/lib/pipeline/run-summary";
 import { requireEnv } from "@/lib/env";
-import { geminiJson, isGeminiConfigured } from "@/lib/gemini";
-import {
-  INTERPRETATION_OUTPUT_SCHEMA,
-  INTERPRETATION_OUTPUT_SCHEMA_WITH_SCORE,
-} from "@/lib/pipeline/interpretation-prompt";
+import { priceCutIn } from "@/lib/agent/guardrails";
+import { GeminiError, geminiJsonWithUsage, isGeminiConfigured, modelFor } from "@/lib/gemini";
+import { addUse, modelUse, type ModelUse } from "@/lib/model-cost";
 import { log, logError } from "../log";
+import { saveAiUse, saveRunCost } from "../spend";
 import {
   getCompetitorForRun,
   getBaseline,
+  getHeldCuts,
+  getRivalPromos,
+  getSellouts,
   persistProcessedRun,
   recordRunError,
   updateScrapeRunStatus,
@@ -36,7 +41,7 @@ const APIFY_API_URL = "https://api.apify.com/v2";
  * Turn one finished Collection Run into Alerts and a new Baseline.
  *
  * 1. Fetch the run and dataset from Apify API
- * 2. Evaluate signals: detect changes (price, catalog, promo)
+ * 2. Find what changed and how much it matters (growth-rules.ts)
  * 3. Have the model interpret each change (with retries)
  * 4. Persist in one transaction: alerts + baseline updates
  * 5. Deliver via Realtime to the browser
@@ -74,6 +79,8 @@ async function processRun(job: Job<JobData["process_apify_run"]>): Promise<void>
   try {
     const run = await fetchApifyRun(runId);
     apifyStatus = run.status;
+    // Whatever became of the run, it was paid for.
+    await saveRunCost(runId, run.usageTotalUsd);
     if (run.status !== "SUCCEEDED") {
       throw new Error(`Apify run ${runId} is ${run.status}, not SUCCEEDED`);
     }
@@ -81,27 +88,64 @@ async function processRun(job: Job<JobData["process_apify_run"]>): Promise<void>
       throw new Error(`Apify run ${runId} has no dataset`);
     }
 
-    const products = await fetchApifyDataset(run.defaultDatasetId);
+    const read = await fetchApifyDataset(run.defaultDatasetId);
     // Global rule: an empty dataset from a successful run is a failure signal
-    // until proven otherwise, not "nothing changed".
-    if (products.length === 0) {
-      throw new Error(`Apify run ${runId} returned an empty dataset`);
+    // until proven otherwise, not "nothing changed". The Actor skips a
+    // store that refuses it and still reports success, so this is what a refusal looks like.
+    if (read.length === 0) {
+      throw new Error(
+        competitor.scope?.read_by === "names"
+          ? "The store did not return any of the products you are monitoring. It may be limiting requests, or they may have been renamed or taken down."
+          : `Apify run ${runId} returned an empty dataset`,
+      );
     }
-    log("process_apify_run_dataset_fetched", { runId, productCount: products.length });
 
     const baseline = await getBaseline(competitor.id);
-    const requestedSignals = competitor.requestedSignals as SignalType[] | null;
-    const changes: DetectedChange[] = evaluateSignals(products, baseline, competitor, requestedSignals);
+    const scoped = applyScope(competitor.scope ?? null, read, baseline);
+    const { products } = scoped;
+    log("process_apify_run_dataset_fetched", {
+      runId,
+      productCount: read.length,
+      monitoredCount: products.length,
+      isPick: scoped.isPick,
+      missing: scoped.result?.missing ?? 0,
+    });
+    if (products.length === 0) {
+      throw new Error("None of the products you are monitoring were found in this store. Choose what to monitor again.");
+    }
 
-    // A first run correctly produces nothing from price/catalog/inventory —
-    // there's no baseline yet to compare against (see evaluateSignals). But
-    // the operator still wants to see something after their first Run Now,
-    // not silence — added separately so the WF-02 parity-tested diff
-    // branches above are never touched by this.
+    const requestedSignals = competitor.requestedSignals as SignalType[] | null;
+    // A signal the operator switched off is still read, so its Baseline stays current and
+    // switching it back on does not report months of old changes. It just raises no alert.
+    // One left out of a Run Now is different: its Baseline waits for the next full check.
+    const reported = requestedSignals ?? (competitor.enabledSignals as SignalType[] | undefined) ?? null;
+    const checksCatalog = !requestedSignals || requestedSignals.includes("catalog_change");
+    const now = new Date();
+    // With catalog changes left out of this run, a missing product waits for the next one.
+    const gone = confirmRemovals(checksCatalog ? scoped.removed : [], baseline, now);
+    const [sellouts, rivalPromos, heldCuts] = await Promise.all([
+      getSellouts(competitor.id, runId),
+      getRivalPromos(competitor.id),
+      getHeldCuts(competitor.id),
+    ]);
+    const changes: DetectedChange[] = evaluateGrowth({
+      products,
+      baseline,
+      competitor,
+      scope: competitor.scope ?? null,
+      catalog: scoped.catalog,
+      removed: gone.confirmed,
+      sellouts,
+      rivalPromos,
+      heldCuts,
+      allowedSignals: reported,
+    });
+
+    // Nothing to compare with on a first check, so say what was found instead of nothing.
     const isFirstRun = baseline.filter((row) => row?.product_handle).length === 0;
     if (isFirstRun) {
-      const summary = firstRunSummary(products, competitor);
-      const allowed = requestedSignals ? new Set<string>(requestedSignals) : null;
+      const summary = firstRunSummary(products, competitor, scoped.storeReadInFull);
+      const allowed = reported ? new Set<string>(reported) : null;
       changes.push(...summary.filter((change) => !allowed || allowed.has(change.signal_type)));
     }
 
@@ -109,40 +153,55 @@ async function processRun(job: Job<JobData["process_apify_run"]>): Promise<void>
       runId,
       changeCount: changes.length,
       isFirstRun,
-      requestedSignals: competitor.requestedSignals ?? "all",
+      requestedSignals: competitor.requestedSignals ?? "all enabled",
     });
 
     // The brand profile only sharpens the wording. If it cannot be read (a grant not
     // yet applied, a blip), the changes are still worth recording, so carry on
     // generalised rather than failing the whole run over it.
     const brand = changes.length
-      ? await getBrandProfile().catch((error: unknown) => {
+      ? await getBrandProfile(competitor.brandId).catch((error: unknown) => {
           logError("brand_profile_unreadable", error, { runId });
           return null;
         })
       : null;
+    let spent: ModelUse | null = null;
     const interpretations = await Promise.all(
-      changes.map((change) => interpretWithRetry(change, brand)),
+      changes.map((change) => interpretWithRetry(change, brand, (use) => { spent = addUse(spent, use); })),
     );
+    await saveAiUse(competitor.brandId, "alert_summary", spent);
     const alerts = changes.map((change, i) => ({
       ...alertRow(change, interpretations[i], runId),
       // The first look at a store records its catalogue; nothing has changed yet, so there is
       // no move to rate.
-      impact_score: change.is_baseline ? null : (interpretations[i]?.impact_score ?? null),
+      impact_score: change.event === "first_check" ? null : (interpretations[i]?.impact_score ?? null),
     }));
 
-    const now = new Date();
     await persistProcessedRun({
       runId,
       competitorId: competitor.id,
       alerts,
-      baseline: baselineRows(products, competitor.id, now),
+      baseline: baselineRows(products, competitor.id, now, {
+        previous: baseline,
+        allowedSignals: requestedSignals,
+        // With catalog changes left out of this run, a product new to the store stays
+        // unstamped, so the next full run still reports it.
+        scopeVersion: (handle) =>
+          !scoped.catalog || checksCatalog || scoped.catalog.tracked.has(handle) ? scoped.version : null,
+      }),
       baselineHistory: baselineHistoryRows(products, baseline, competitor.id, runId),
+      observations: observationRows(products, competitor.id, runId),
+      removed:
+        scoped.version !== null && gone.confirmed.length > 0
+          ? { scopeVersion: scoped.version, handles: gone.confirmed }
+          : undefined,
+      newlyMissing: gone.newlyMissing,
     });
 
     // What this run pulled, for the card. Never a reason to fail the run: the alerts and
     // baseline are already saved, and the summary is only a courtesy.
-    await recordRunCollected(runId, summarizeRun(products)).catch((error: unknown) =>
+    const collected = { ...summarizeRun(products), ...(scoped.result ? { scope: scoped.result } : {}) };
+    await recordRunCollected(runId, collected).catch((error: unknown) =>
       logError("run_summary_not_recorded", error, { runId }),
     );
 
@@ -160,7 +219,8 @@ async function processRun(job: Job<JobData["process_apify_run"]>): Promise<void>
 /**
  * Verified against a live `GET /v2/actor-runs/{id}` response (run
  * 7K7t0Nh2X0lqm7i9D, Death Wish Coffee, 2026-08-23): the response is wrapped
- * in `data`, and `status`/`defaultDatasetId` are exactly these field names.
+ * in `data`, and `status`/`defaultDatasetId` are exactly these field names. So is
+ * `usageTotalUsd`, seen on two real runs of this Actor in December 2026.
  */
 async function fetchApifyRun(runId: string) {
   const res = await fetch(`${APIFY_API_URL}/actor-runs/${runId}`, {
@@ -172,7 +232,7 @@ async function fetchApifyRun(runId: string) {
   }
 
   const body = (await res.json()) as {
-    data: { id: string; status: string; defaultDatasetId: string | null; finishedAt: string };
+    data: { id: string; status: string; defaultDatasetId: string | null; finishedAt: string; usageTotalUsd?: number };
   };
   return body.data;
 }
@@ -200,7 +260,8 @@ let warnedUnconfigured = false;
  */
 async function interpretWithRetry(
   change: Parameters<typeof interpretationRequest>[0],
-  brand: Awaited<ReturnType<typeof getBrandProfile>> = null,
+  brand: Awaited<ReturnType<typeof getBrandProfile>>,
+  onSpend: (use: ModelUse) => void,
   maxRetries: number = 3,
 ): Promise<Interpretation | null> {
   // No key is not a transient failure. Retrying with backoff would only delay
@@ -216,24 +277,36 @@ async function interpretWithRetry(
   }
 
   const { system, messages } = interpretationRequest(change, brand);
+  let correction = "";
 
   for (let attempt = 0; attempt < maxRetries; attempt++) {
     try {
       // Low thinking: this is a two-sentence read of a figure that is already
       // known, run on every change, and the budget includes thinking tokens.
-      const reply = await geminiJson<unknown>(
-        messages[0].content,
-        brand ? INTERPRETATION_OUTPUT_SCHEMA_WITH_SCORE : INTERPRETATION_OUTPUT_SCHEMA,
+      const { data: reply, usage, model } = await geminiJsonWithUsage<unknown>(
+        messages[0].content + correction,
+        interpretationSchema(brand),
         {
           system,
           thinking: "low",
           maxOutputTokens: 4000,
         },
       );
-      const reading = parseInterpretation(JSON.stringify(reply));
+      onSpend(modelUse(model, usage));
+      const reading = parseInterpretation(JSON.stringify(reply), brand);
       // Without a business profile there is nothing to score against.
-      return brand ? reading : { ...reading, impact_score: null };
+      if (!brand) return { ...reading, impact_score: null };
+
+      const cut = priceCutIn(reading.recommended_action, brand.pricing_posture, change.competitor_name);
+      if (!cut) return reading;
+      // Asked for once more, then shown without an action: no advice beats advice they have ruled out.
+      if (correction || attempt === maxRetries - 1) {
+        log("recommendation_withheld", { change: change.product_title, competitor: change.competitor_name, reason: cut });
+        return { ...reading, recommended_action: "", move_channel: null };
+      }
+      correction = `\n\nYour last answer recommended "${cut}". The owner has ruled out price cuts. Recommend something else.`;
     } catch (error) {
+      if (error instanceof GeminiError && error.usage) onSpend(modelUse(modelFor("standard"), error.usage));
       if (attempt === maxRetries - 1) {
         logError("interpretation_call_exhausted", error, {
           change: change.product_title,

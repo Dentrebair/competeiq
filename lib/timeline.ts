@@ -96,7 +96,7 @@ export type PriceNote = { title: string; before: number; after: number; currency
 export function priceNotes(alerts: Alert[]): PriceNote[] {
   const notes: PriceNote[] = [];
   for (const alert of alerts) {
-    if (alert.signal_type !== "sku_price_change") continue;
+    if (alert.signal_type !== "sku_price_change" || alert.event === "price_cut_held") continue;
     if (typeof alert.previous_price !== "number" || typeof alert.current_price !== "number") continue;
     notes.push({
       title: alert.product_title ?? alert.product_handle ?? "A product",

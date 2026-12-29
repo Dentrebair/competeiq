@@ -2,6 +2,7 @@ import { requireEnv } from "@/lib/env";
 import { log, logError } from "../log";
 import { getStaleRuns, updateScrapeRunStatus } from "../db";
 import { enqueueFromWorker } from "../queue-client";
+import { saveRunCost } from "../spend";
 
 const APIFY_API_URL = "https://api.apify.com/v2";
 
@@ -104,6 +105,7 @@ async function resolveStaleRun(runId: string, competitorId: string): Promise<voi
   }
 
   if (apifyStatus === "FAILED" || apifyStatus === "ABORTED" || apifyStatus === "TIMED-OUT") {
+    await saveRunCost(runId, checked.costUsd);
     await updateScrapeRunStatus(
       runId,
       "failed",
@@ -129,7 +131,7 @@ async function resolveStaleRun(runId: string, competitorId: string): Promise<voi
   log("sweep_stale_run_resolved", { runId, competitorId, category: "apify_hung" });
 }
 
-type ApifyCheckResult = { ok: true; status: string } | { ok: false; error: string };
+type ApifyCheckResult = { ok: true; status: string; costUsd?: number } | { ok: false; error: string };
 
 /**
  * Tries up to MAX_APIFY_CHECK_ATTEMPTS times, a few seconds apart, before
@@ -140,8 +142,8 @@ async function fetchApifyRunStatusWithRetries(runId: string): Promise<ApifyCheck
   let lastError = "unknown error";
   for (let attempt = 1; attempt <= MAX_APIFY_CHECK_ATTEMPTS; attempt++) {
     try {
-      const status = await fetchApifyRunStatus(runId);
-      return { ok: true, status };
+      const run = await fetchApifyRunStatus(runId);
+      return { ok: true, status: run.status, costUsd: run.usageTotalUsd };
     } catch (error) {
       lastError = error instanceof Error ? error.message : String(error);
       if (attempt < MAX_APIFY_CHECK_ATTEMPTS) {
@@ -157,13 +159,13 @@ async function fetchApifyRunStatusWithRetries(runId: string): Promise<ApifyCheck
  * process-apify-run.ts and check-apify-run.ts use). An older `/v2/runs/`
  * path was in use here before — not a documented endpoint.
  */
-async function fetchApifyRunStatus(runId: string): Promise<string> {
+async function fetchApifyRunStatus(runId: string): Promise<{ status: string; usageTotalUsd?: number }> {
   const res = await fetch(`${APIFY_API_URL}/actor-runs/${runId}`, {
     headers: { Authorization: `Bearer ${requireEnv("APIFY_API_TOKEN")}` },
   });
   if (!res.ok) {
     throw new Error(`Failed to fetch Apify run ${runId}: ${res.status} ${res.statusText}`);
   }
-  const body = (await res.json()) as { data: { status: string } };
-  return body.data.status;
+  const body = (await res.json()) as { data: { status: string; usageTotalUsd?: number } };
+  return body.data;
 }

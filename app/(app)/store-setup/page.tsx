@@ -1,15 +1,15 @@
 import { PageHeader } from "@/components/page-header";
 import { StoreSetup } from "@/components/store-setup/store-setup";
-import { requireUser } from "@/lib/dal";
+import { getBrand, requireUser } from "@/lib/dal";
 import { createClient } from "@/lib/supabase/server";
-import { FREE_TIER_MAX_COMPETITORS } from "@/lib/tier";
-import type { BrandProfile, CompetitorSuggestion } from "@/lib/types/database";
+import type { BrandProfile, BrandRule, CompetitorSuggestion } from "@/lib/types/database";
 
 export default async function StoreSetupPage() {
   await requireUser();
+  const brand = await getBrand();
   const supabase = await createClient();
 
-  const [{ data: profile }, { data: suggestions }, { count }] = await Promise.all([
+  const [{ data: profile }, { data: suggestions }, { count }, { data: rules }] = await Promise.all([
     supabase.from("brand_profile").select("*").limit(1).maybeSingle(),
     // Only open suggestions. Accepted ones became competitors; dismissed ones
     // stay in the table purely so they are never proposed again.
@@ -20,6 +20,7 @@ export default async function StoreSetupPage() {
       .order("match_score", { ascending: false, nullsFirst: false })
       .order("created_at", { ascending: false }),
     supabase.from("competitors").select("id", { count: "exact", head: true }),
+    supabase.from("brand_rules").select("*").order("created_at"),
   ]);
 
   return (
@@ -31,7 +32,8 @@ export default async function StoreSetupPage() {
       <StoreSetup
         profile={(profile as BrandProfile | null) ?? null}
         initialSuggestions={(suggestions ?? []) as CompetitorSuggestion[]}
-        openSlots={Math.max(0, FREE_TIER_MAX_COMPETITORS - (count ?? 0))}
+        initialRules={(rules ?? []) as BrandRule[]}
+        openSlots={Math.max(0, (brand?.maxCompetitors ?? 0) - (count ?? 0))}
       />
     </main>
   );

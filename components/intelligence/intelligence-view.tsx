@@ -9,16 +9,18 @@ import { AdvisoryNote, BrandContextNote, ScoreExplainer, SuggestedAction } from 
 import { AnalysisProgress } from "@/components/analysis/analysis-progress";
 import { useAnalysis } from "@/components/analysis/use-analysis";
 import { useChat } from "@/components/chat-provider";
+import { ChannelDrafts } from "@/components/channels/channel-drafts";
+import { useDraftStore, type DraftStore } from "@/components/channels/use-channel-drafts";
 import { DecisionOptions } from "@/components/decision-options";
 import { TimeAgo } from "@/components/time-ago";
 import { SeverityChip, SignalMark, SignalTag } from "@/components/ui/chips";
 import { CollapsibleSection, SectionCard } from "@/components/ui/colored-section";
-import { EvidenceBody, SentenceList } from "@/components/ui/insight-blocks";
+import { EvidenceBody, SentenceList, StoreMatch } from "@/components/ui/insight-blocks";
 import { alertTitle, severityReason } from "@/lib/alert-title";
 import type { DecisionProfile } from "@/lib/decision-context";
 import { formatDayKey, utcDayKey } from "@/lib/format";
 import { SIGNAL_TYPES, SIGNAL_TYPE_LABELS } from "@/lib/signals";
-import { normalizeSeverity, type Alert, type AlertAnalysis, type OptionFeedback, type RecommendationFeedback } from "@/lib/types/database";
+import { normalizeSeverity, type Alert, type AlertAnalysis, type ChannelDraft, type OptionFeedback, type RecommendationFeedback } from "@/lib/types/database";
 
 /**
  * Investigate one competitor move.
@@ -104,9 +106,11 @@ function DetailPane({
   onFeedback,
   optionFeedback,
   onOptionFeedback,
+  drafts,
   onAnalysed,
 }: {
   alert: Alert;
+  drafts: DraftStore;
   analysis: AlertAnalysis | null;
   profile: DecisionProfile | null;
   feedback: Pick<RecommendationFeedback, "verdict" | "reason"> | undefined;
@@ -158,6 +162,7 @@ function DetailPane({
           </span>
         }
       >
+        <StoreMatch alert={alert} />
         {alert.impact ? (
           <SentenceList text={alert.impact} />
         ) : !alert.ai_available ? (
@@ -181,6 +186,7 @@ function DetailPane({
           onChange={onFeedback}
           className="mt-3 border-t border-border pt-3"
         />
+        <ChannelDrafts alert={alert} profile={profile} store={drafts} className="mt-4 border-t border-border pt-4" />
 
         {hasOptions ? (
           <DecisionOptions
@@ -295,9 +301,11 @@ export function IntelligenceView({
   initialAnalyses,
   initialFeedback,
   initialOptionFeedback,
+  initialDrafts,
   competitors,
   profile,
 }: {
+  initialDrafts: ChannelDraft[];
   alerts: Alert[];
   /** Request time from the server. See the page for why it is not read here. */
   now: number;
@@ -315,6 +323,7 @@ export function IntelligenceView({
     () => new Map(initialFeedback.map((row) => [row.alert_id, { verdict: row.verdict, reason: row.reason }])),
   );
   const options = useOptionFeedback(initialOptionFeedback);
+  const drafts = useDraftStore(initialDrafts);
   const [query, setQuery] = useState("");
   const [competitor, setCompetitor] = useState("all");
   const [signal, setSignal] = useState("all");
@@ -439,7 +448,7 @@ export function IntelligenceView({
       */}
       {/* On wide screens each column scrolls on its own, so reading a long detail never
           scrolls the list away and the list never has to be scrolled to reach the detail. */}
-      <div className="grid items-start gap-4 lg:h-[calc(100vh-12rem)] lg:grid-cols-[300px_minmax(0,1fr)] lg:items-stretch xl:grid-cols-[320px_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 items-start gap-4 lg:h-[calc(100vh-12rem)] lg:grid-cols-[300px_minmax(0,1fr)] lg:items-stretch xl:grid-cols-[320px_minmax(0,1fr)]">
         <div className="rounded-xl border border-border bg-surface shadow-[var(--shadow-card)] lg:min-h-0 lg:overflow-y-auto">
           <div className="flex items-center justify-between border-b border-border px-4 py-3">
             <p className="eyebrow">Signal timeline</p>
@@ -525,6 +534,7 @@ export function IntelligenceView({
             onFeedback={(next) => setFeedback((prev) => new Map(prev).set(selected.id, next))}
             optionFeedback={options.lookup(selected.id)}
             onOptionFeedback={options.set(selected.id)}
+            drafts={drafts}
             onAnalysed={(analysis) => setAnalyses((prev) => new Map(prev).set(analysis.alert_id, analysis))}
           />
         ) : (

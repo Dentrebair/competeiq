@@ -128,7 +128,7 @@ export function ProgressPanel({
           <p className="text-base font-semibold text-ink">{title}</p>
           {trailing}
         </div>
-        {detail ? <p className="truncate text-sm text-ink-muted">{detail}</p> : null}
+        {detail ? <p className="line-clamp-2 text-sm text-ink-muted">{detail}</p> : null}
         {children}
       </div>
       {onStop && !complete ? (

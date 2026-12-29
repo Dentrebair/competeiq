@@ -12,12 +12,13 @@ import type { FeedbackReason, FeedbackVerdict, OptionFeedback, RecommendationFee
 /** Most feedback rows a page reads. One operator gives a few per alert, so this is far above real use. */
 export const FEEDBACK_LIMIT = 2000;
 
-export const FEEDBACK_VERDICTS: FeedbackVerdict[] = ["useful", "not_useful", "acted_on"];
+export const FEEDBACK_VERDICTS: FeedbackVerdict[] = ["useful", "not_useful", "acted_on", "drove_results"];
 
 export const VERDICT_LABEL: Record<FeedbackVerdict, string> = {
   useful: "Useful",
   not_useful: "Not useful",
   acted_on: "I acted on it",
+  drove_results: "It got results",
 };
 
 export const FEEDBACK_REASONS: FeedbackReason[] = [

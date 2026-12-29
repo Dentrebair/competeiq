@@ -47,7 +47,7 @@ describe("configuration", () => {
 
   it("has a default model per tier, each overridable from the environment", () => {
     expect(modelFor("standard")).toBe("gemini-3.8-flash");
-    expect(modelFor("reasoning")).toBe("gemini-4-argon");
+    expect(modelFor("reasoning")).toBe("gemini-4-carbon");
     process.env.GEMINI_MODEL = "custom-standard";
     process.env.GEMINI_REASONING_MODEL = "custom-reasoning";
     expect(modelFor("standard")).toBe("custom-standard");
@@ -66,7 +66,7 @@ describe("geminiJson and geminiJsonWithUsage", () => {
 
     const { body } = sent(fetchMock);
     expect(body).toEqual({
-      model: "gemini-4-argon",
+      model: "gemini-4-carbon",
       input: "extract",
       system_instruction: "Be careful.",
       generation_config: { max_output_tokens: 9000, thinking_level: "high" },
@@ -91,7 +91,7 @@ describe("geminiJson and geminiJsonWithUsage", () => {
     const result = await geminiJsonWithUsage<{ a: number }>("x", schema, { tier: "reasoning" });
 
     expect(result.data).toEqual({ a: 1 });
-    expect(result.model).toBe("gemini-4-argon");
+    expect(result.model).toBe("gemini-4-carbon");
     expect(result.usage).toEqual({ input_tokens: 40, output_tokens: 12, thought_tokens: 300, cached_tokens: 5 });
   });
 
@@ -200,7 +200,7 @@ describe("geminiStream", () => {
 
     const { body } = sent(fetchMock);
     expect(body).toMatchObject({
-      model: "gemini-4-argon",
+      model: "gemini-4-carbon",
       stream: true,
       system_instruction: "Be brief.",
       generation_config: { max_output_tokens: 12000, thinking_level: "medium", thinking_summaries: "auto" },

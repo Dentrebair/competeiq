@@ -32,9 +32,10 @@ const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/interactions"
  */
 export type ModelTier = "standard" | "reasoning";
 
+/** gemini-4-argon was the reasoning model until Google retired it on 15 December 2026 and named this one. */
 const DEFAULT_MODELS: Record<ModelTier, string> = {
   standard: "gemini-3.8-flash",
-  reasoning: "gemini-4-argon",
+  reasoning: "gemini-4-carbon",
 };
 
 const MODEL_ENV: Record<ModelTier, string> = {
@@ -56,12 +57,17 @@ export interface CallOptions {
   /** Includes thinking tokens; see the note above. */
   maxOutputTokens?: number;
   timeoutMs?: number;
+  /** Stops the request when nobody is waiting for the answer any more. */
+  signal?: AbortSignal;
 }
 
 const JSON_TIMEOUT_MS = 90_000;
 const STREAM_TIMEOUT_MS = 300_000;
 
-export class GeminiError extends Error {}
+export class GeminiError extends Error {
+  /** Set when the call was paid for but its answer could not be used. */
+  usage?: ModelUsage;
+}
 
 export function isGeminiConfigured(): boolean {
   return Boolean(process.env.GEMINI_API_KEY);
@@ -103,10 +109,12 @@ function networkFailure(error: unknown, timeoutMs: number): GeminiError {
   return new GeminiError(`Could not reach Gemini: ${error instanceof Error ? error.message : "network error"}`);
 }
 
-async function interact(body: Record<string, unknown>, timeoutMs: number): Promise<unknown> {
+async function interact(body: Record<string, unknown>, timeoutMs: number, signal?: AbortSignal): Promise<unknown> {
   const key = apiKey();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  if (signal?.aborted) controller.abort();
+  signal?.addEventListener("abort", () => controller.abort(), { once: true });
 
   let response: Response;
   try {
@@ -204,18 +212,18 @@ export async function geminiJsonWithUsage<T>(
   const body = requestBody(prompt, options, {
     response_format: { type: "text", mime_type: "application/json", schema },
   });
-  const response = await interact(body, options.timeoutMs ?? JSON_TIMEOUT_MS);
+  const response = await interact(body, options.timeoutMs ?? JSON_TIMEOUT_MS, options.signal);
+  const paidFor = (error: GeminiError) => Object.assign(error, { usage: usageOf(response) });
 
   if ((response as { status?: string }).status === "incomplete") {
-    throw new GeminiError("Gemini's answer was cut off before it finished. Try again.");
+    throw paidFor(new GeminiError("Gemini's answer was cut off before it finished. Try again."));
   }
 
   let data: T;
   try {
     data = JSON.parse(textOf(response)) as T;
   } catch (error) {
-    if (error instanceof GeminiError) throw error;
-    throw new GeminiError("Gemini returned text that was not valid JSON.");
+    throw paidFor(error instanceof GeminiError ? error : new GeminiError("Gemini returned text that was not valid JSON."));
   }
 
   return { data, usage: usageOf(response), model: body.model as string };
@@ -247,8 +255,6 @@ function stepsFor(turns: ChatTurn[]) {
 }
 
 export interface StreamOptions extends CallOptions {
-  /** Stops the request when the reader goes away. */
-  signal?: AbortSignal;
   /**
    * Make the streamed text JSON matching this schema. Reasoning summaries still
    * stream first, so a long structured answer can show its progress.

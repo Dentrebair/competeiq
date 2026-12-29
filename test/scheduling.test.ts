@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { fastestEnabledFrequency, frequencyToCron, isSchedulableFrequency, scheduleFor } from "@/lib/scheduling";
+import {
+  automaticCadence,
+  fastestEnabledFrequency,
+  frequencyToCron,
+  isSchedulableFrequency,
+  nextCheckAt,
+  scheduleFor,
+} from "@/lib/scheduling";
 import type { SignalConfigForScheduling } from "@/lib/scheduling";
 
 const config = (
@@ -66,18 +73,36 @@ describe("fastestEnabledFrequency", () => {
 });
 
 describe("scheduleFor", () => {
-  const liveConfigs = [config("sku_price_change", 6)];
+  const on = { active: true, auto_check: true };
+  const liveConfigs = [config("sku_price_change", 3), config("catalog_change", 168)];
 
-  it("returns null for an inactive competitor regardless of its signals", () => {
-    expect(scheduleFor(false, liveConfigs)).toBeNull();
+  it("schedules nothing while automatic checks are off, or the competitor is paused", () => {
+    expect(scheduleFor({ active: true, auto_check: false }, liveConfigs)).toBeNull();
+    expect(scheduleFor({ active: false, auto_check: true }, liveConfigs)).toBeNull();
   });
 
-  it("returns the cron for an active competitor with a qualifying signal", () => {
-    expect(scheduleFor(true, liveConfigs)).toEqual({ cron: "0 */6 * * *" });
+  it("checks once a day at most, whatever a signal is set to", () => {
+    expect(scheduleFor(on, liveConfigs)).toEqual({ cron: "0 0 * * *" });
+    expect(automaticCadence(on, [config("sku_price_change", 168)])).toBe(168);
   });
 
   it("returns null for an active competitor with nothing enabled", () => {
-    expect(scheduleFor(true, [config("sku_price_change", 6, false)])).toBeNull();
+    expect(scheduleFor(on, [config("sku_price_change", 6, false)])).toBeNull();
+  });
+});
+
+describe("nextCheckAt", () => {
+  const next = (hours: number, now: string) => new Date(nextCheckAt(hours, Date.parse(now))).toISOString();
+
+  it("is the next midnight UTC for a daily check, even at midnight itself", () => {
+    expect(next(24, "2026-12-28T18:30:00Z")).toBe("2026-12-29T00:00:00.000Z");
+    expect(next(24, "2026-12-28T00:00:00Z")).toBe("2026-12-29T00:00:00.000Z");
+  });
+
+  it("follows the days a longer cadence's cron steps through", () => {
+    expect(next(168, "2026-12-16T09:00:00Z")).toBe("2026-12-22T00:00:00.000Z");
+    expect(next(168, "2026-12-29T09:00:00Z")).toBe("2027-01-01T00:00:00.000Z");
+    expect(next(48, "2026-12-28T09:00:00Z")).toBe("2026-12-29T00:00:00.000Z");
   });
 });
 

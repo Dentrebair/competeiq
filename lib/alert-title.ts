@@ -46,6 +46,9 @@ function rawAlertTitle(alert: Alert): string {
       : null;
   const product = alert.product_title?.trim() || null;
 
+  const named = product ? eventTitle(alert, product, magnitude) : null;
+  if (named) return named;
+
   if (magnitude !== null && product) {
     // A promotion is framed as a discount, a price change as a cut or rise —
     // "28% off" and "28% price cut" describe different commercial moves and the
@@ -76,6 +79,29 @@ function rawAlertTitle(alert: Alert): string {
   return firstSentence(alert.summary);
 }
 
+/** Alerts from before supabase/33 have no event and fall through to the signal type. */
+function eventTitle(alert: Alert, product: string, magnitude: number | null): string | null {
+  const facts = alert.facts ?? {};
+  switch (alert.event) {
+    case "sold_out":
+      return `Sold out: ${product}`;
+    case "partly_sold_out":
+      return `${facts.sizes_out} of ${facts.sizes_total} options sold out: ${product}`;
+    case "back_in_stock":
+      return `Back in stock: ${product}`;
+    case "promotion":
+      return facts.product_count ? `${product} on sale, up to ${facts.deepest_pct}% off` : null;
+    case "price_cut_held":
+      return magnitude === null ? null : `${magnitude.toFixed(0)}% price cut has lasted two weeks: ${product}`;
+    case "launch":
+      return facts.product_count ? product : `New product: ${product}`;
+    case "removal":
+      return facts.product_count ? product : `No longer sold: ${product}`;
+    default:
+      return null;
+  }
+}
+
 /**
  * The one-line "what actually moved", for a row that has no room for prose.
  *
@@ -84,6 +110,8 @@ function rawAlertTitle(alert: Alert): string {
  * make.
  */
 export function alertMovement(alert: Alert): string | null {
+  if (alert.event === "sold_out") return "In stock → Sold out";
+  if (alert.event === "back_in_stock") return "Sold out → In stock";
   const before = formatPrice(alert.previous_price, alert.currency);
   const after = formatPrice(alert.current_price, alert.currency);
   return before && after ? `${before} → ${after}` : null;
@@ -93,17 +121,14 @@ export function alertMovement(alert: Alert): string | null {
  * Why this severity, in three or four words.
  *
  * A bare "LOW" tells the operator the rating without the reason, and they have
- * no way to judge whether they agree. Severity is computed in WF-02 purely from
- * the size of the move, so the size *is* the explanation — and it is in the row
- * already.
- *
- * Only stated where it is genuinely derivable. For a catalogue change the band
- * comes from a removed-product count the app never receives, so inventing a
- * qualifier there would be exactly the false precision this codebase keeps
- * arguing against.
+ * no way to judge whether they agree. For a price or a promotion the size of the
+ * move is the explanation, and it is in the row already. For stock and catalogue
+ * changes the headline itself says why, so nothing is added.
  */
 export function severityReason(alert: Alert): string | null {
   if (!alert.ai_available) return null;
+  // Its size no longer explains a severity that was lowered.
+  if (alert.facts?.lowered_from) return "not your products";
 
   const magnitude =
     typeof alert.delta_pct === "number" && Number.isFinite(alert.delta_pct)

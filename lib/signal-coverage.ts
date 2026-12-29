@@ -1,12 +1,13 @@
 import { capabilitiesFor } from "@/lib/competitor-capabilities";
+import { scopeGap, type ScopeMode } from "@/lib/monitoring-scope";
 import { isMonitored, SIGNAL_TYPE_LABELS, type SignalType } from "@/lib/signals";
 import type { CompatEvidence } from "@/lib/store-compat";
 
 /**
  * How much of what one competitor can be monitored for is actually being
  * monitored. "Possible" is what its own feed supports (a store that does not
- * publish stock status cannot have inventory tracked, however the toggle is set),
- * so the figure moves with the store instead of being the same fixed count for
+ * publish stock status cannot have inventory tracked, however the toggle is set)
+ * and what the owner chose to monitor (a few products cannot show launches), so the figure moves with the store instead of being the same fixed count for
  * everyone. Signals nobody collects yet are not part of it: they are the
  * product's gap, not this competitor's.
  *
@@ -18,7 +19,7 @@ export interface SignalCoverage {
   tracked: number;
   /** Whole percent of the possible signals being tracked; 0 when none are possible. */
   percent: number;
-  /** Live signals this store cannot support, with the store's own reason. */
+  /** Live signals that cannot be reported for this store and choice of products, with the reason. */
   unsupported: { signal: SignalType; label: string; note: string }[];
   /** Signals the store supports but that are switched off. */
   off: SignalType[];
@@ -29,8 +30,14 @@ export interface SignalCoverage {
 export function signalCoverage(
   configs: { signal_type: SignalType; enabled: boolean }[],
   evidence: CompatEvidence | null | undefined,
+  scopeMode: ScopeMode = "whole_store",
 ): SignalCoverage {
-  const live = capabilitiesFor(evidence).filter((c) => !c.comingSoon);
+  const live = capabilitiesFor(evidence)
+    .filter((c) => !c.comingSoon)
+    .map((c) => {
+      const gap = scopeGap(c.signal, scopeMode);
+      return gap ? { ...c, available: false, note: gap } : c;
+    });
   const supported = live.filter((c) => c.available);
   const trackedSet = new Set(configs.filter(isMonitored).map((c) => c.signal_type));
 

@@ -1,0 +1,370 @@
+{
+ "catalogue": [
+  {
+   "title": "Snow Mercy Silipint Silicone Mug",
+   "url": "https://www.deathwishcoffee.com/products/snow-mercy-silipint-silicone-mug",
+   "priceMin": 25,
+   "priceMax": 25,
+   "compareAtPrice": null,
+   "currency": "USD",
+   "available": false,
+   "fullyOutOfStock": true,
+   "productType": "Mugs",
+   "publishedAt": "2026-12-22T09:35:27-05:00",
+   "variants": [
+    {
+     "variantId": 67870953013303,
+     "title": "Default Title",
+     "price": 25,
+     "compareAtPrice": null,
+     "available": false
+    }
+   ]
+  },
+  {
+   "title": "Deck the Decals Sticker Pack",
+   "url": "https://www.deathwishcoffee.com/products/deck-the-decals-sticker-pack",
+   "priceMin": 5,
+   "priceMax": 5,
+   "compareAtPrice": null,
+   "currency": "USD",
+   "available": true,
+   "fullyOutOfStock": false,
+   "productType": "Accessories",
+   "publishedAt": "2026-12-11T17:33:21-05:00",
+   "variants": [
+    {
+     "variantId": 67841853390903,
+     "title": "Default Title",
+     "price": 5,
+     "compareAtPrice": null,
+     "available": true
+    }
+   ]
+  },
+  {
+   "title": "Dark Spirits Long Sleeve",
+   "url": "https://www.deathwishcoffee.com/products/dark-spirits-long-sleeve",
+   "priceMin": 35,
+   "priceMax": 35,
+   "compareAtPrice": null,
+   "currency": "USD",
+   "available": true,
+   "fullyOutOfStock": false,
+   "productType": "Apparel",
+   "publishedAt": "2026-12-11T11:12:54-05:00",
+   "variants": [
+    {
+     "variantId": 67596430344247,
+     "title": "S",
+     "price": 35,
+     "compareAtPrice": null,
+     "available": false
+    },
+    {
+     "variantId": 67596430377015,
+     "title": "M",
+     "price": 35,
+     "compareAtPrice": null,
+     "available": false
+    },
+    {
+     "variantId": 67596430409783,
+     "title": "L",
+     "price": 35,
+     "compareAtPrice": null,
+     "available": false
+    },
+    {
+     "variantId": 67596430442551,
+     "title": "XL",
+     "price": 35,
+     "compareAtPrice": null,
+     "available": false
+    },
+    {
+     "variantId": 67596430475319,
+     "title": "2XL",
+     "price": 35,
+     "compareAtPrice": null,
+     "available": true
+    },
+    {
+     "variantId": 67596430508087,
+     "title": "3XL",
+     "price": 35,
+     "compareAtPrice": null,
+     "available": false
+    }
+   ]
+  },
+  {
+   "title": "Original Grind Tee",
+   "url": "https://www.deathwishcoffee.com/products/original-grind-tee",
+   "priceMin": 30,
+   "priceMax": 30,
+   "compareAtPrice": null,
+   "currency": "USD",
+   "available": true,
+   "fullyOutOfStock": false,
+   "productType": "Apparel",
+   "publishedAt": "2026-12-11T08:13:32-05:00",
+   "variants": [
+    {
+     "variantId": 42446939947063,
+     "title": "S",
+     "price": 30,
+     "compareAtPrice": null,
+     "available": true
+    },
+    {
+     "variantId": 42446939979831,
+     "title": "M",
+     "price": 30,
+     "compareAtPrice": null,
+     "available": true
+    },
+    {
+     "variantId": 42446940012599,
+     "title": "L",
+     "price": 30,
+     "compareAtPrice": null,
+     "available": true
+    },
+    {
+     "variantId": 42446940045367,
+     "title": "XL",
+     "price": 30,
+     "compareAtPrice": null,
+     "available": true
+    },
+    {
+     "variantId": 42446940078135,
+     "title": "2XL",
+     "price": 30,
+     "compareAtPrice": null,
+     "available": true
+    },
+    {
+     "variantId": 42446940110903,
+     "title": "3XL",
+     "price": 30,
+     "compareAtPrice": null,
+     "available": true
+    }
+   ]
+  },
+  {
+   "title": "Stealth Mode Snapback",
+   "url": "https://www.deathwishcoffee.com/products/stealth-mode-snapback",
+   "priceMin": 25,
+   "priceMax": 25,
+   "compareAtPrice": null,
+   "currency": "USD",
+   "available": true,
+   "fullyOutOfStock": false,
+   "productType": "Apparel",
+   "publishedAt": "2026-12-11T08:09:32-05:00",
+   "variants": [
+    {
+     "variantId": 67703633870903,
+     "title": "Default Title",
+     "price": 25,
+     "compareAtPrice": null,
+     "available": true
+    }
+   ]
+  }
+ ],
+ "names": [
+  {
+   "title": "Snow Mercy Silipint Silicone Mug",
+   "url": "https://www.deathwishcoffee.com/products/snow-mercy-silipint-silicone-mug",
+   "priceMin": 25,
+   "priceMax": 25,
+   "compareAtPrice": null,
+   "currency": "USD",
+   "available": false,
+   "fullyOutOfStock": true,
+   "productType": "Mugs",
+   "publishedAt": "2026-12-22T09:35:27-05:00",
+   "variants": [
+    {
+     "variantId": 67870953013303,
+     "title": "Default Title",
+     "price": 25,
+     "compareAtPrice": null,
+     "available": false
+    }
+   ]
+  },
+  {
+   "title": "Deck the Decals Sticker Pack",
+   "url": "https://www.deathwishcoffee.com/products/deck-the-decals-sticker-pack",
+   "priceMin": 5,
+   "priceMax": 5,
+   "compareAtPrice": null,
+   "currency": "USD",
+   "available": true,
+   "fullyOutOfStock": false,
+   "productType": "Accessories",
+   "publishedAt": "2026-12-11T17:33:21-05:00",
+   "variants": [
+    {
+     "variantId": 67841853390903,
+     "title": "Default Title",
+     "price": 5,
+     "compareAtPrice": null,
+     "available": true
+    }
+   ]
+  },
+  {
+   "title": "Dark Spirits Long Sleeve",
+   "url": "https://www.deathwishcoffee.com/products/dark-spirits-long-sleeve",
+   "priceMin": 35,
+   "priceMax": 35,
+   "compareAtPrice": null,
+   "currency": "USD",
+   "available": true,
+   "fullyOutOfStock": false,
+   "productType": "Apparel",
+   "publishedAt": "2026-12-11T11:12:54-05:00",
+   "variants": [
+    {
+     "variantId": 67596430344247,
+     "title": "S",
+     "price": 35,
+     "compareAtPrice": null,
+     "available": false
+    },
+    {
+     "variantId": 67596430377015,
+     "title": "M",
+     "price": 35,
+     "compareAtPrice": null,
+     "available": false
+    },
+    {
+     "variantId": 67596430409783,
+     "title": "L",
+     "price": 35,
+     "compareAtPrice": null,
+     "available": false
+    },
+    {
+     "variantId": 67596430442551,
+     "title": "XL",
+     "price": 35,
+     "compareAtPrice": null,
+     "available": false
+    },
+    {
+     "variantId": 67596430475319,
+     "title": "2XL",
+     "price": 35,
+     "compareAtPrice": null,
+     "available": true
+    },
+    {
+     "variantId": 67596430508087,
+     "title": "3XL",
+     "price": 35,
+     "compareAtPrice": null,
+     "available": false
+    }
+   ]
+  },
+  {
+   "title": "Stealth Mode Snapback",
+   "url": "https://www.deathwishcoffee.com/products/stealth-mode-snapback",
+   "priceMin": 25,
+   "priceMax": 25,
+   "compareAtPrice": null,
+   "currency": "USD",
+   "available": true,
+   "fullyOutOfStock": false,
+   "productType": "Apparel",
+   "publishedAt": "2026-12-11T08:09:32-05:00",
+   "variants": [
+    {
+     "variantId": 67703633870903,
+     "title": "Default Title",
+     "price": 25,
+     "compareAtPrice": null,
+     "available": true
+    }
+   ]
+  },
+  {
+   "title": "Light Roast Coffee",
+   "url": "https://www.deathwishcoffee.com/products/light-roast-coffee",
+   "priceMin": 19.99,
+   "priceMax": 84.99,
+   "compareAtPrice": null,
+   "currency": "USD",
+   "available": true,
+   "fullyOutOfStock": false,
+   "productType": "Coffee",
+   "publishedAt": "2024-09-26T09:44:08-04:00",
+   "variants": [
+    {
+     "variantId": 41224639217719,
+     "title": "Ground / 1 lb",
+     "price": 19.99,
+     "compareAtPrice": null,
+     "available": true
+    },
+    {
+     "variantId": 41224639250487,
+     "title": "Ground / 2 lbs",
+     "price": 39.98,
+     "compareAtPrice": null,
+     "available": true
+    },
+    {
+     "variantId": 41224639283255,
+     "title": "Ground / 3 lbs",
+     "price": 59.97,
+     "compareAtPrice": null,
+     "available": true
+    },
+    {
+     "variantId": 41224639316023,
+     "title": "Ground / 5 lbs",
+     "price": 84.99,
+     "compareAtPrice": null,
+     "available": true
+    },
+    {
+     "variantId": 41224639348791,
+     "title": "Whole Bean / 1 lb",
+     "price": 19.99,
+     "compareAtPrice": null,
+     "available": true
+    },
+    {
+     "variantId": 41224639381559,
+     "title": "Whole Bean / 2 lbs",
+     "price": 39.98,
+     "compareAtPrice": null,
+     "available": true
+    },
+    {
+     "variantId": 41224639414327,
+     "title": "Whole Bean / 3 lbs",
+     "price": 59.97,
+     "compareAtPrice": null,
+     "available": true
+    },
+    {
+     "variantId": 41224639447095,
+     "title": "Whole Bean / 5 lbs",
+     "price": 84.99,
+     "compareAtPrice": null,
+     "available": true
+    }
+   ]
+  }
+ ]
+}

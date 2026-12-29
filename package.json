@@ -14,7 +14,8 @@
     "lint": "eslint",
     "test": "vitest run",
     "test:queue": "bash scripts/test-queue.sh",
-    "test:migrations": "bash scripts/test-migrations.sh"
+    "test:migrations": "bash scripts/test-migrations.sh",
+    "eval:drafts": "tsx --env-file=.env.local evals/run-channel-drafts.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.4",

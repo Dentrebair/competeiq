@@ -2,7 +2,8 @@ import { MIN_MATCH_PCT, matchScore, type ModelFit } from "@/lib/competitor-match
 import { EXPECTED_SEARCHES, type createProgress } from "@/lib/discovery-progress";
 import type { DiscoveryFrame, DiscoveryStage } from "@/lib/discovery-frames";
 import { MAX_SUGGESTIONS, MIN_STRONG_MATCHES, STRONG_MATCH_PCT } from "@/lib/discovery-config";
-import { geminiStream, thoughtTitle } from "@/lib/gemini";
+import { meteredStream } from "@/lib/ai-usage";
+import { thoughtTitle } from "@/lib/gemini";
 import { checkShopifyCompat, type CompatResult } from "@/lib/store-compat";
 import { isPipelineMonitorable, readStore } from "@/lib/store-reader";
 import type { createClient } from "@/lib/supabase/server";
@@ -92,6 +93,7 @@ export function profileBrief(profile: BrandProfile): string {
     const unit = profile.currency ? `${profile.currency} ` : "";
     lines.push(`Price range: ${unit}${profile.price_min}–${unit}${profile.price_max}`);
   }
+  if (profile.target_niche) lines.push(`Niche, in their own words: ${profile.target_niche}`);
   if (profile.audience) lines.push(`Audience: ${profile.audience}`);
   if (profile.positioning) lines.push(`Positioning: ${profile.positioning}`);
   if (profile.priorities) lines.push(`Business priorities: ${profile.priorities}`);
@@ -329,7 +331,7 @@ export async function runDiscovery(input: DiscoveryInput): Promise<DiscoveryOutc
       let lastTitle: string | null = null;
       let truncated = false;
 
-      for await (const event of geminiStream([{ role: "user", content: promptFor([...seen]) }], {
+      for await (const event of meteredStream(supabase, "competitor_search", [{ role: "user", content: promptFor([...seen]) }], {
         tier: "standard",
         search: true,
         schema: CANDIDATE_SCHEMA,
@@ -436,7 +438,7 @@ export async function runDiscovery(input: DiscoveryInput): Promise<DiscoveryOutc
         // before (they are excluded up front), so there is nothing to rewrite, and a
         // merge would need UPDATE on `domain`, which is deliberately not granted: it is
         // the dedupe key (supabase/05).
-        .upsert(kept, { onConflict: "domain", ignoreDuplicates: true })
+        .upsert(kept, { onConflict: "brand_id,domain", ignoreDuplicates: true })
         .select();
       if (error) throw new Error(error.message);
       saved = (data ?? []) as CompetitorSuggestion[];

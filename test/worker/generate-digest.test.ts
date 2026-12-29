@@ -9,7 +9,8 @@ import type { JobData } from "@/lib/queue/jobs";
  */
 
 const model = vi.hoisted(() => ({ run: vi.fn(), configured: { current: true } }));
-vi.mock("@/lib/gemini", () => ({
+vi.mock("@/lib/gemini", async (original) => ({
+  ...(await original<typeof import("@/lib/gemini")>()),
   geminiJsonWithUsage: model.run,
   isGeminiConfigured: () => model.configured.current,
 }));
@@ -22,6 +23,7 @@ const db = vi.hoisted(() => ({
   getLastReadyDigestPeriodEnd: vi.fn(),
   writeDigestReady: vi.fn(),
   writeDigestFailure: vi.fn(),
+  recordWorkerAiUse: vi.fn(),
 }));
 vi.mock("@/worker/db", () => db);
 
@@ -59,7 +61,7 @@ const PARSED_OUTPUT = {
 function modelSucceeds(usage: Partial<{ input_tokens: number; output_tokens: number; thought_tokens: number }> = {}) {
   model.run.mockResolvedValue({
     data: PARSED_OUTPUT,
-    model: "gemini-4-argon",
+    model: "gemini-4-carbon",
     usage: {
       input_tokens: usage.input_tokens ?? 1000,
       output_tokens: usage.output_tokens ?? 200,
@@ -72,7 +74,7 @@ function modelSucceeds(usage: Partial<{ input_tokens: number; output_tokens: num
 beforeEach(() => {
   vi.clearAllMocks();
   model.configured.current = true;
-  db.getDigestLock.mockResolvedValue({ id: "digest-1" });
+  db.getDigestLock.mockResolvedValue({ id: "digest-1", brand_id: "brand-1" });
   db.getUnreadAlertsForDigest.mockResolvedValue([ALERT]);
   db.getActiveCompetitorNames.mockResolvedValue(["Acme Co", "Other Co"]);
   db.getBrandProfile.mockResolvedValue(null);
@@ -98,6 +100,17 @@ describe("generateDigest", () => {
     expect(call.alertIds).toEqual([42]);
     // Thinking is billed separately from the answer, so it is recorded, not folded in.
     expect(call.modelUsage).toEqual({ input_tokens: 5000, output_tokens: 800, thought_tokens: 3000, cached_tokens: 0 });
+  });
+
+  it("reads only the brand the briefing is for, and files its cost there", async () => {
+    modelSucceeds({ input_tokens: 5000, output_tokens: 800, thought_tokens: 3200 });
+    await generateDigest(jobFor("digest-1"));
+    for (const read of [db.getUnreadAlertsForDigest, db.getActiveCompetitorNames, db.getBrandProfile, db.getLastReadyDigestPeriodEnd]) {
+      expect(read).toHaveBeenCalledExactlyOnceWith("brand-1");
+    }
+    expect(db.recordWorkerAiUse).toHaveBeenCalledExactlyOnceWith("brand-1", {
+      purpose: "briefing", model: "gemini-4-carbon", tokens_in: 5000, tokens_out: 4000, cost_usd: expect.closeTo(0.105),
+    });
   });
 
   it("uses the previous ready digest's period_end as this one's period_start", async () => {
@@ -173,7 +186,7 @@ describe("generateDigest", () => {
     expect(db.writeDigestFailure).toHaveBeenCalledWith("digest-1", expect.stringContaining("no output"));
   });
 
-  it("uses the reasoning model at high thinking, with the briefing prompt and schema", async () => {
+  it("uses the reasoning model at low thinking, with the briefing prompt and schema", async () => {
     modelSucceeds();
 
     await generateDigest(jobFor("digest-1"));
@@ -181,7 +194,7 @@ describe("generateDigest", () => {
     const [content, schema, options] = model.run.mock.calls[0];
     expect(content).toContain("Acme Co");
     expect(schema).toMatchObject({ required: expect.arrayContaining(["headline", "priority_action"]) });
-    expect(options).toMatchObject({ tier: "reasoning", thinking: "high" });
+    expect(options).toMatchObject({ tier: "reasoning", thinking: "low" });
     expect(options.system).toContain("morning intelligence briefing");
   });
 
@@ -201,5 +214,18 @@ describe("generateDigest", () => {
 
     expect(db.writeDigestFailure).not.toHaveBeenCalled();
     expect(model.run).not.toHaveBeenCalled();
+  });
+});
+
+describe("generateDigest for an owner who never discounts", () => {
+  const briefing = (action: string) => ({ data: { ...PARSED_OUTPUT, priority_action: { ...PARSED_OUTPUT.priority_action, action } }, model: "m", usage: {} });
+
+  it("asks once more for another priority action, then sends the briefing without one", async () => {
+    db.getBrandProfile.mockResolvedValue({ name: "Mine", pricing_posture: "never_discount" });
+    model.run.mockResolvedValue(briefing("Lower your price on the widget."));
+    await generateDigest(jobFor("digest-1"));
+    expect(model.run).toHaveBeenCalledTimes(2);
+    expect(model.run.mock.calls[1][0]).toMatch(/ruled out price cuts/);
+    expect(db.writeDigestReady.mock.calls[0][0]).toMatchObject({ headline: "A quiet day.", priorityAction: null });
   });
 });

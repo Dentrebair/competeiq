@@ -3,13 +3,18 @@
 import { revalidatePath } from "next/cache";
 
 import { addCompetitor } from "@/app/actions/competitors";
-import { geminiJson, isGeminiConfigured } from "@/lib/gemini";
-import { requireUser } from "@/lib/dal";
+import type { ScopeInput } from "@/lib/monitoring-scope";
+import { isGeminiConfigured } from "@/lib/gemini";
+import { aiSpendingStop, meteredJson } from "@/lib/ai-usage";
+import { getBrand, requireUser } from "@/lib/dal";
+import { checkMerchantProfile, isSelling } from "@/lib/merchant-profile";
 import {
   fetchPageText,
+  listShopifyProducts,
   normaliseStoreUrl,
   readStore,
   type CatalogueSource,
+  type ListedProduct,
   type StoreRead,
 } from "@/lib/store-reader";
 import { isKnownSignalType, isSignalLive, type SignalType } from "@/lib/signals";
@@ -20,7 +25,6 @@ import {
 } from "@/lib/brand-profile-draft";
 import { MAX_DESCRIPTION_CHARS, MAX_URL_CHARS } from "@/lib/store-input";
 import { createClient } from "@/lib/supabase/server";
-import { FREE_TIER_MAX_COMPETITORS } from "@/lib/tier";
 import type { CompetitorSuggestion } from "@/lib/types/database";
 import { userError } from "@/lib/user-messages";
 
@@ -206,13 +210,17 @@ export async function readStoreDraft(rawUrl: string): Promise<DraftResult> {
     };
   }
 
+  const supabase = await createClient();
+  const stop = await aiSpendingStop(supabase);
+  if (stop) return { ok: true, draft: { ...base, note: `${read.note} Audience and positioning were not filled in. ${stop.error}` } };
+
   try {
-    const parsed = await geminiJson<{
+    const parsed = await meteredJson<{
       name: string;
       categories: string[];
       audience: string;
       positioning: string;
-    }>(await interpretationInput(read), INTERPRETATION_SCHEMA, {
+    }>(supabase, "store_reading", await interpretationInput(read), INTERPRETATION_SCHEMA, {
       system: INTERPRETATION_SYSTEM,
       thinking: "low",
       maxOutputTokens: 4000,
@@ -289,13 +297,17 @@ export async function readStoreDraftFromDescription(rawDescription: string): Pro
     };
   }
 
+  const supabase = await createClient();
+  const stop = await aiSpendingStop(supabase);
+  if (stop) return { ok: true, draft: { ...base, note: `${base.note} Categories, audience and positioning were not filled in. ${stop.error}` } };
+
   try {
-    const parsed = await geminiJson<{
+    const parsed = await meteredJson<{
       name: string;
       categories: string[];
       audience: string;
       positioning: string;
-    }>(description, INTERPRETATION_SCHEMA, {
+    }>(supabase, "store_reading", description, INTERPRETATION_SCHEMA, {
       system: DESCRIPTION_SYSTEM,
       thinking: "low",
       maxOutputTokens: 4000,
@@ -354,7 +366,13 @@ export async function saveBrandProfile(
     last_read_at: new Date().toISOString(),
   };
 
-  const { data: existing } = await supabase.from("brand_profile").select("id").limit(1).maybeSingle();
+  const { data: existing } = await supabase.from("brand_profile").select("id, stage").limit(1).maybeSingle();
+
+  // A description would clear the address of a store that is live, which is the one
+  // thing its stage says it has.
+  if (!draft.url && isSelling(existing?.stage ?? null)) {
+    return { ok: false, error: "You told us your store is live, so enter its web address instead of a description." };
+  }
 
   const { error } = existing
     ? await supabase.from("brand_profile").update(fields).eq("id", (existing as { id: string }).id)
@@ -365,6 +383,64 @@ export async function saveBrandProfile(
   revalidatePath("/");
   revalidatePath("/competitors");
   return { ok: true };
+}
+
+/**
+ * Save what the owner said about their business (supabase/31). Complete or not at
+ * all: half-answered, "never discount" and "clear stock" would read as the whole story.
+ */
+export async function saveMerchantProfile(input: unknown): Promise<{ ok: boolean; error?: string }> {
+  await requireUser();
+
+  const checked = checkMerchantProfile(input);
+  if (!checked.ok) return { ok: false, error: checked.error };
+  const { profile } = checked;
+
+  const supabase = await createClient();
+  const failed = (message: string) => ({
+    ok: false,
+    error: userError("save_merchant_profile_failed", message, "Couldn't save your answers. Try again."),
+  });
+
+  const { data: existing, error: readError } = await supabase
+    .from("brand_profile")
+    .select("id, url")
+    .limit(1)
+    .maybeSingle();
+  if (readError) return failed(readError.message);
+  if (isSelling(profile.stage) && !existing?.url) {
+    return { ok: false, error: "Verify your store address first." };
+  }
+
+  const { error } = existing
+    ? await supabase.from("brand_profile").update(profile).eq("id", existing.id)
+    : await supabase.from("brand_profile").insert({ url: null, catalogue_source: "described", ...profile });
+  if (error) return failed(error.message);
+
+  revalidatePath("/");
+  revalidatePath("/store-setup");
+  return { ok: true };
+}
+
+export type OwnProductsResult =
+  | { ok: true; products: ListedProduct[]; mayHaveMore: boolean }
+  | { ok: false; error: string };
+
+/** The owner's own products to choose from, read only when they ask. Uses the saved address, not one from the browser. */
+export async function listOwnProducts(): Promise<OwnProductsResult> {
+  await requireUser();
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("brand_profile").select("url").limit(1).maybeSingle();
+  if (error) {
+    return { ok: false, error: userError("list_own_products_failed", error.message, "Couldn't load your store. Try again.") };
+  }
+  if (!data?.url) return { ok: false, error: "Verify your store address first." };
+
+  const list = await listShopifyProducts(data.url);
+  return list
+    ? { ok: true, ...list }
+    : { ok: false, error: "We couldn't read a product list from your store. Add your main products by name instead." };
 }
 
 const ANSWER_FIELDS = ["margin_limits", "stock_constraints", "target_customer"] as const;
@@ -449,7 +525,8 @@ export async function saveBusinessContext(
 /** Turn a suggestion into a monitored competitor, reusing the normal add path. */
 async function acceptSuggestion(
   id: string,
-  signals?: SignalType[],
+  signals: SignalType[],
+  products: ScopeInput,
 ): Promise<{ ok: boolean; error?: string; warning?: string }> {
   await requireUser();
 
@@ -471,8 +548,10 @@ async function acceptSuggestion(
   const form = new FormData();
   form.set("name", suggestion.name);
   form.set("url", suggestion.url);
-  // Which signals to monitor. Left off, addCompetitor keeps its default of all.
-  for (const signal of signals ?? []) form.append("signals", signal);
+  for (const signal of signals) form.append("signals", signal);
+  form.set("products", products.choice);
+  form.set("products_custom", products.custom);
+  form.set("products_links", products.links);
 
   const result = await addCompetitor({ ok: false, error: null, warning: null }, form);
 
@@ -501,7 +580,7 @@ export interface AddSuggestedResult {
  * can show exactly which were added.
  */
 export async function addSuggestedCompetitors(
-  selections: { id: string; signals: string[] }[],
+  selections: { id: string; signals: string[]; products: ScopeInput }[],
 ): Promise<{ ok: boolean; error?: string; results: AddSuggestedResult[] }> {
   await requireUser();
 
@@ -514,26 +593,31 @@ export async function addSuggestedCompetitors(
     if (!valid) {
       return { ok: false, error: "Choose at least one signal to monitor for each competitor.", results: [] };
     }
+    // Everything else about the choice needs the store's address, so addCompetitor checks it.
+    if (!selection.products?.choice) {
+      return { ok: false, error: "Choose how many products to monitor for each competitor.", results: [] };
+    }
   }
 
   const supabase = await createClient();
   const { count } = await supabase.from("competitors").select("id", { count: "exact", head: true });
-  const open = Math.max(0, FREE_TIER_MAX_COMPETITORS - (count ?? 0));
+  const limit = (await getBrand())?.maxCompetitors ?? 0;
+  const open = Math.max(0, limit - (count ?? 0));
 
   if (selections.length > open) {
     return {
       ok: false,
       error:
         open === 0
-          ? `You have reached the free-tier limit of ${FREE_TIER_MAX_COMPETITORS} competitors.`
-          : `You can add ${open} more ${open === 1 ? "competitor" : "competitors"} on the free tier.`,
+          ? `You have reached your limit of ${limit} competitors.`
+          : `You can add ${open} more ${open === 1 ? "competitor" : "competitors"}.`,
       results: [],
     };
   }
 
   const results: AddSuggestedResult[] = [];
   for (const selection of selections) {
-    const outcome = await acceptSuggestion(selection.id, selection.signals as SignalType[]);
+    const outcome = await acceptSuggestion(selection.id, selection.signals as SignalType[], selection.products);
     results.push({ id: selection.id, ...outcome });
   }
 

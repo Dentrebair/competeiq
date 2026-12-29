@@ -2,10 +2,18 @@
 
 import { revalidatePath } from "next/cache";
 
-import { requireUser } from "@/lib/dal";
+import { getBrand, requireUser } from "@/lib/dal";
 import { isPipelineLive } from "@/lib/pipeline-mode";
 import { enqueue, isQueueConfigured, setSchedule, clearSchedule } from "@/lib/queue/intake";
 import { isUuid } from "@/lib/ids";
+import {
+  checkScopeInput,
+  scopeGap,
+  scopeChanges,
+  scopeToColumns,
+  type ScopeColumns,
+  type ScopeInput,
+} from "@/lib/monitoring-scope";
 import { isSchedulableFrequency, scheduleFor } from "@/lib/scheduling";
 import { BLOCKED_RUN_PREFIX } from "@/lib/scrape-runs";
 import {
@@ -18,11 +26,7 @@ import {
 import { checkShopifyCompat } from "@/lib/store-compat";
 import { isPipelineMonitorable, normaliseStoreUrl, readStore } from "@/lib/store-reader";
 import { createClient } from "@/lib/supabase/server";
-import {
-  FREE_TIER_CADENCE_HOURS,
-  FREE_TIER_MAX_COMPETITORS,
-  FREE_TIER_RUN_NOW_COOLDOWN_HOURS,
-} from "@/lib/tier";
+import { FREE_TIER_RUN_NOW_COOLDOWN_HOURS } from "@/lib/tier";
 import { QUEUE_NOT_CONFIGURED, userError } from "@/lib/user-messages";
 
 export interface CompetitorActionState {
@@ -41,9 +45,17 @@ export interface CompetitorActionState {
    * `suggestAlternativesFor` rather than parsing the error string.
    */
   notShopify?: boolean;
+  /** Set when a competitor was added and its first check was queued, so its card can say so at once. */
+  startedId?: string;
 }
 
 const EMPTY: CompetitorActionState = { ok: false, error: null, warning: null };
+
+/**
+ * Checks a person asked for collapse with each other, but not with a scheduled one still
+ * waiting: that one is refused while automatic checks are off, and would take this with it.
+ */
+const manualKey = (competitorId: string) => `manual:${competitorId}`;
 
 /** Postgres unique_violation. */
 const UNIQUE_VIOLATION = "23505";
@@ -82,7 +94,7 @@ async function syncCompetitorSchedule(
   const supabase = await createClient();
 
   const [{ data: competitor, error: cErr }, { data: configs, error: sErr }] = await Promise.all([
-    supabase.from("competitors").select("id, active").eq("id", competitorId).single(),
+    supabase.from("competitors").select("id, active, auto_check").eq("id", competitorId).single(),
     supabase
       .from("signal_configs")
       .select("signal_type, frequency_hours, enabled")
@@ -102,13 +114,12 @@ async function syncCompetitorSchedule(
 
   try {
     const schedule = scheduleFor(
-      competitor.active,
+      competitor,
       configs.map((c) => ({
         signal_type: c.signal_type as SignalType,
         frequency_hours: c.frequency_hours,
         enabled: c.enabled,
       })),
-      (await isPipelineLive()) ? FREE_TIER_CADENCE_HOURS : undefined,
     );
 
     if (schedule) {
@@ -139,6 +150,10 @@ async function syncCompetitorSchedule(
  * scheduled is recoverable (pause and resume it, or change a signal, and the schedule is
  * written again), whereas losing the
  * operator's typed input to a transient queue error is not.
+ *
+ * Nothing is read from Apify until the owner has said which products to monitor, and
+ * saving that choice is what starts the first check. After that it is checked only when
+ * the owner asks, until they switch automatic checks on.
  *
  * Validation runs in two stages before any of that, because "wrong URL" and
  * "real site, wrong platform" are different problems with different fixes:
@@ -180,17 +195,26 @@ export async function addCompetitor(
 
   if (await isPipelineLive()) {
     const { count } = await supabase.from("competitors").select("id", { count: "exact", head: true });
-    if ((count ?? 0) >= FREE_TIER_MAX_COMPETITORS) {
-      return {
-        ...EMPTY,
-        error: `The free tier can monitor at most ${FREE_TIER_MAX_COMPETITORS} competitors at once.`,
-      };
-    }
+    if ((count ?? 0) >= ((await getBrand())?.maxCompetitors ?? 0)) return { ...EMPTY, error: await limitReached() };
   }
 
   const domain = deriveDomain(rawUrl);
   if (!domain || !normaliseStoreUrl(rawUrl)) {
     return { ...EMPTY, error: `"${rawUrl}" is not a valid URL.` };
+  }
+
+  const chosen = checkScopeInput(
+    {
+      choice: String(formData.get("products") ?? ""),
+      custom: String(formData.get("products_custom") ?? ""),
+      links: String(formData.get("products_links") ?? ""),
+    },
+    domain,
+  );
+  if (!chosen.ok) return { ...EMPTY, error: chosen.error };
+  const gaps = [...picked].map((signal) => scopeGap(signal, chosen.scope.mode));
+  if (choseSignals && gaps.length && gaps.every(Boolean)) {
+    return { ...EMPTY, error: `${gaps[0]}. Choose another signal, or the whole store.` };
   }
 
   const read = await readStore(rawUrl);
@@ -225,7 +249,7 @@ export async function addCompetitor(
 
   const { data: competitor, error } = await supabase
     .from("competitors")
-    .insert({ name, domain, url })
+    .insert({ name, domain, url, ...scopeToColumns(chosen.scope) })
     .select("id")
     .single();
 
@@ -233,6 +257,8 @@ export async function addCompetitor(
     if (error?.code === UNIQUE_VIOLATION) {
       return { ...EMPTY, error: `${domain} is already being monitored.` };
     }
+    // Two added at once: the count above let both through, and the database did not.
+    if (error?.message.includes("competitor_limit_reached")) return { ...EMPTY, error: await limitReached() };
     return { ...EMPTY, error: userError("add_competitor_failed", error?.message, "Couldn't save that competitor. Try again.") };
   }
 
@@ -256,15 +282,97 @@ export async function addCompetitor(
   }
 
   const synced = await syncCompetitorSchedule(competitor.id);
+  const first = synced.ok ? await startFirstCheck(competitor.id, name) : null;
   revalidatePath("/competitors");
 
   return {
     ok: true,
     error: null,
-    warning: synced.ok
-      ? compatWarning
-      : `${name} was saved, but the schedule could not be set: ${synced.error} Pausing and resuming it will retry.`,
+    warning: !synced.ok
+      ? `${name} was saved, but the schedule could not be set: ${synced.error} Pausing and resuming it will retry.`
+      : (first?.warning ?? compatWarning),
+    ...(first?.started ? { startedId: competitor.id } : {}),
   };
+}
+
+/** Null when the competitor is this brand's, or what to say when it is not. */
+async function notOurs(supabase: Awaited<ReturnType<typeof createClient>>, competitorId: string): Promise<string | null> {
+  const { data, error } = await supabase.from("competitors").select("id").eq("id", competitorId).maybeSingle();
+  if (error) return userError("read_competitor_failed", error.message, "Couldn't load that competitor. Try again.", { competitorId });
+  return data ? null : "That competitor does not exist.";
+}
+
+async function limitReached(): Promise<string> {
+  const limit = (await getBrand())?.maxCompetitors ?? 0;
+  return `You can monitor up to ${limit} ${limit === 1 ? "competitor" : "competitors"} at once. Delete one to add another.`;
+}
+
+/**
+ * Take one of the brand's checks for today (supabase/36), or say why not. Counted in the
+ * database, so deleting a competitor and adding it again does not hand the check back.
+ */
+async function claimCheck(): Promise<string | null> {
+  if (!(await isPipelineLive())) return null;
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("claim_check");
+  if (error) return userError("claim_check_failed", error.message, "Couldn't check today's limit. Try again in a moment.");
+  return data ? null : "You have used today's checks. The count resets at midnight UTC.";
+}
+
+/**
+ * The first check of a new competitor. Not subject to the Run Now cooldown: there is
+ * no earlier run to wait on. A paused pipeline keeps the job, so say it is waiting
+ * rather than let the card look as if it were running.
+ */
+async function startFirstCheck(competitorId: string, name: string): Promise<{ started: boolean; warning: string | null }> {
+  const refused = await claimCheck();
+  if (refused) return { started: false, warning: `${name} was saved, but its first check hasn't started. ${refused}` };
+  try {
+    await enqueue("start_scrape", { competitorId, trigger: "manual" }, { singletonKey: manualKey(competitorId) });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Could not queue the first check.";
+    return {
+      started: false,
+      warning: userError("first_check_failed", message, `${name} was saved, but its first check couldn't start. Use Run now on its card.`, { competitorId }),
+    };
+  }
+  if (await isPipelineLive()) return { started: true, warning: null };
+  return {
+    started: false,
+    warning: `${name} was saved. Monitoring is switched off, so its first check will run when it is switched on.`,
+  };
+}
+
+/**
+ * Change which products of a competitor are monitored. Applies from the next check:
+ * the worker picks the products afresh whenever a choice is saved.
+ */
+export async function updateMonitoringScope(competitorId: string, input: ScopeInput): Promise<CompetitorActionState> {
+  await requireUser();
+  if (!isUuid(competitorId)) return { ...EMPTY, error: "That competitor does not exist." };
+
+  const supabase = await createClient();
+  const { data: competitor, error: readError } = await supabase
+    .from("competitors")
+    .select("domain, scope_mode, scope_limit, scope_handles")
+    .eq("id", competitorId)
+    .maybeSingle();
+  if (readError) {
+    return { ...EMPTY, error: userError("read_scope_failed", readError.message, "Couldn't load that competitor. Try again.", { competitorId }) };
+  }
+  if (!competitor) return { ...EMPTY, error: "That competitor does not exist." };
+
+  const chosen = checkScopeInput(input, competitor.domain);
+  if (!chosen.ok) return { ...EMPTY, error: chosen.error };
+  if (!scopeChanges(competitor as ScopeColumns, chosen.scope)) return { ok: true, error: null, warning: null };
+
+  const { error } = await supabase.from("competitors").update(scopeToColumns(chosen.scope)).eq("id", competitorId);
+  if (error) {
+    return { ...EMPTY, error: userError("update_scope_failed", error.message, "Couldn't save that choice. Try again.", { competitorId }) };
+  }
+
+  revalidatePath("/competitors");
+  return { ok: true, error: null, warning: null };
 }
 
 /** Change one signal's cadence or on/off state, then resync the competitor's schedule. */
@@ -353,6 +461,35 @@ export async function setCompetitorActive(
   };
 }
 
+/** Switch a competitor's automatic checks on or off. Off is the default, and Run now works either way. */
+export async function setAutomaticChecks(competitorId: string, on: boolean): Promise<CompetitorActionState> {
+  await requireUser();
+  if (!isUuid(competitorId)) return { ...EMPTY, error: "That competitor does not exist." };
+  if (typeof on !== "boolean") return { ...EMPTY, error: "Automatic checks can only be on or off." };
+
+  const supabase = await createClient();
+  const { error } = await supabase.from("competitors").update({ auto_check: on }).eq("id", competitorId);
+  if (error) {
+    return { ...EMPTY, error: userError("set_automatic_checks_failed", error.message, "Couldn't change automatic checks. Try again.", { competitorId }) };
+  }
+
+  const synced = await syncCompetitorSchedule(competitorId);
+  revalidatePath("/competitors");
+  revalidatePath("/");
+
+  // Off needs no warning: the worker refuses a leftover schedule by itself.
+  if (!on) return { ok: true, error: null, warning: null };
+  return {
+    ok: true,
+    error: null,
+    warning: !synced.ok
+      ? `Saved, but the schedule could not be set: ${synced.error} Switching it off and on again will retry.`
+      : (await isPipelineLive())
+        ? null
+        : "Saved. Monitoring is switched off, so automatic checks will start when it is switched on.",
+  };
+}
+
 /**
  * Run Now — replaces n8n's Manual Trigger. Enqueues the same start_scrape
  * job the competitor's own schedule would fire, immediately.
@@ -390,8 +527,13 @@ export async function runCompetitorNow(
     return { ...EMPTY, error: QUEUE_NOT_CONFIGURED };
   }
 
+  // The queue does not know whose competitor an id is, so this has to. Row-level security
+  // makes another brand's competitor look the same as one that does not exist.
+  const supabase = await createClient();
+  const missing = await notOurs(supabase, competitorId);
+  if (missing) return { ...EMPTY, error: missing };
+
   if (await isPipelineLive()) {
-    const supabase = await createClient();
     const { data: lastRun } = await supabase
       .from("scrape_runs")
       .select("started_at")
@@ -414,8 +556,11 @@ export async function runCompetitorNow(
     }
   }
 
+  const refused = await claimCheck();
+  if (refused) return { ...EMPTY, error: refused };
+
   try {
-    await enqueue("start_scrape", { competitorId, signalTypes }, { singletonKey: competitorId });
+    await enqueue("start_scrape", { competitorId, signalTypes, trigger: "manual" }, { singletonKey: manualKey(competitorId) });
     return { ok: true, error: null, warning: null };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not queue the scrape.";
@@ -437,6 +582,12 @@ export async function runCompetitorNow(
  */
 export async function deleteCompetitor(competitorId: string): Promise<CompetitorActionState> {
   await requireUser();
+  if (!isUuid(competitorId)) return { ...EMPTY, error: "That competitor does not exist." };
+
+  // Before its schedule is touched: clearing one goes around row-level security.
+  const supabase = await createClient();
+  const missing = await notOurs(supabase, competitorId);
+  if (missing) return { ...EMPTY, error: missing };
 
   if (isQueueConfigured()) {
     try {
@@ -448,7 +599,6 @@ export async function deleteCompetitor(competitorId: string): Promise<Competitor
     }
   }
 
-  const supabase = await createClient();
   const { error } = await supabase.from("competitors").delete().eq("id", competitorId);
 
   if (error) {

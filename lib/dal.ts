@@ -42,8 +42,40 @@ export const getUser = cache(async (): Promise<User | null> => {
   return user;
 });
 
+export interface Brand {
+  id: string;
+  name: string;
+  maxCompetitors: number;
+  maxAiUsdPerDay: number;
+}
+
 /**
- * Require an authenticated operator. Redirects to /login when absent.
+ * The brand this login belongs to, with what it may use (supabase/36). Null when it has
+ * none, or its pilot has ended. Row-level security decides which brand comes back, so
+ * there is no id here for anyone to change.
+ */
+export const getBrand = cache(async (): Promise<Brand | null> => {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("brands")
+    .select("id, name, max_competitors, max_ai_usd_per_day")
+    .limit(1)
+    .maybeSingle();
+
+  // Not the same as having no brand: an owner must not be told their account is gone
+  // because one read failed.
+  if (error) throw new Error(`Could not read this login's brand: ${error.message}`);
+  if (!data) return null;
+  return {
+    id: data.id,
+    name: data.name,
+    maxCompetitors: data.max_competitors,
+    maxAiUsdPerDay: Number(data.max_ai_usd_per_day),
+  };
+});
+
+/**
+ * Require an owner: signed in, and with a brand. Redirects to /login or /no-brand.
  *
  * `redirect()` throws internally, so this never returns for an anonymous
  * caller — no need to branch on the result at call sites.
@@ -51,15 +83,22 @@ export const getUser = cache(async (): Promise<User | null> => {
 export async function requireUser(): Promise<User> {
   const user = await getUser();
   if (!user) redirect("/login");
+  if (!(await getBrand())) redirect("/no-brand");
   return user;
 }
 
 /**
- * Same check for Route Handlers, which should answer 401 rather than redirect.
+ * Same check for Route Handlers, which should answer with a status rather than redirect.
  * Returns null on success so callers can `if (unauthorized) return unauthorized`.
  */
 export async function requireUserOrRespond(): Promise<Response | null> {
   const user = await getUser();
-  if (user) return null;
-  return Response.json({ error: "Not authenticated" }, { status: 401 });
+  if (!user) return Response.json({ error: "Not authenticated" }, { status: 401 });
+  try {
+    if (await getBrand()) return null;
+  } catch (error) {
+    console.error(JSON.stringify({ event: "brand_unreadable", error: error instanceof Error ? error.message : String(error) }));
+    return Response.json({ error: "Couldn't load your account. Try again in a moment." }, { status: 503 });
+  }
+  return Response.json({ error: "This login is not linked to an active brand." }, { status: 403 });
 }

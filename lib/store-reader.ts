@@ -37,6 +37,9 @@
  * ---------------------------------------------------------------------------
  */
 
+import type { FeedProduct } from "@/lib/blueprint/catalogue";
+import { isPublicUrl } from "@/lib/public-address";
+
 export type CatalogueSource = "confirmed" | "page_data" | "inferred" | "described";
 
 export interface StoreRead {
@@ -86,6 +89,7 @@ const USER_AGENT =
   "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 
 const REQUEST_TIMEOUT_MS = 12_000;
+const MAX_REDIRECTS = 5;
 /** 250 is Shopify's per-page maximum; four pages covers 1,000 products. */
 const MAX_FEED_PAGES = 4;
 const SHOPIFY_PAGE_SIZE = 250;
@@ -104,19 +108,30 @@ export async function get(url: string, timeoutMs = REQUEST_TIMEOUT_MS): Promise<
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(url, {
-      redirect: "follow",
-      signal: controller.signal,
-      headers: { "User-Agent": USER_AGENT, Accept: "*/*" },
-    });
-    const body = await response.text();
-    return {
-      ok: response.ok,
-      status: response.status,
-      contentType: response.headers.get("content-type") ?? "",
-      body,
-      finalUrl: response.url || url,
-    };
+    // Redirects are followed here, not by fetch, so every stop is checked before it is read.
+    let current = url;
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      if (!(await isPublicUrl(current, controller.signal))) break;
+      const response = await fetch(current, {
+        redirect: "manual",
+        signal: controller.signal,
+        headers: { "User-Agent": USER_AGENT, Accept: "*/*" },
+      });
+      const next = response.status >= 300 && response.status < 400 ? response.headers.get("location") : null;
+      if (next) {
+        await response.body?.cancel();
+        current = new URL(next, current).href;
+        continue;
+      }
+      return {
+        ok: response.ok,
+        status: response.status,
+        contentType: response.headers.get("content-type") ?? "",
+        body: await response.text(),
+        finalUrl: current,
+      };
+    }
+    return { ok: false, status: 0, contentType: "", body: "", finalUrl: url };
   } catch {
     // Timeout, DNS failure, TLS failure, connection refused. All mean "this
     // route did not answer", never "this store is empty".
@@ -193,12 +208,26 @@ function topCategories(values: string[], limit = 8): string[] {
  * so an empty page is the terminator.
  * ========================================================================== */
 
+const OWN_FEED_PAGES = 2;
+
+/** A store's public product list as the feed gives it, up to two pages. Null when it could not be read. */
+export async function readShopifyFeed(origin: string): Promise<{ products: FeedProduct[]; mayHaveMore: boolean } | null> {
+  const products: FeedProduct[] = [];
+  for (let page = 1; page <= OWN_FEED_PAGES && products.length === SHOPIFY_PAGE_SIZE * (page - 1); page++) {
+    const body = asJson(await get(`${origin}/products.json?limit=${SHOPIFY_PAGE_SIZE}&page=${page}`)) as { products?: unknown } | null;
+    if (!Array.isArray(body?.products)) break;
+    products.push(...(body.products as FeedProduct[]));
+  }
+  return products.length ? { products, mayHaveMore: products.length >= SHOPIFY_PAGE_SIZE * OWN_FEED_PAGES } : null;
+}
+
 interface ShopifyVariant {
   price?: string | number;
   available?: boolean;
 }
 interface ShopifyProduct {
   title?: string;
+  handle?: string;
   product_type?: string;
   tags?: string[];
   variants?: ShopifyVariant[];
@@ -268,6 +297,33 @@ async function readShopify(origin: string): Promise<Partial<StoreRead> | null> {
       ? `Read ${products.length}+ products from the Shopify product feed (stopped at the page cap).`
       : `Read ${products.length} products from the Shopify product feed.`,
   };
+}
+
+export interface ListedProduct {
+  title: string;
+  handle: string;
+  /** The lowest price of any size, or null when none is readable. */
+  price: number | null;
+  category: string | null;
+}
+
+/**
+ * The newest products in a Shopify store's own feed, for the owner to choose from.
+ * One free request, never Apify. Null when the store has no readable feed. A full
+ * page means there may be more, and the caller has to say so.
+ */
+export async function listShopifyProducts(
+  origin: string,
+): Promise<{ products: ListedProduct[]; mayHaveMore: boolean } | null> {
+  const page = asJson(await get(`${origin}/products.json?limit=${SHOPIFY_PAGE_SIZE}`)) as { products?: unknown } | null;
+  if (!Array.isArray(page?.products) || page.products.length === 0) return null;
+
+  const products = (page.products as ShopifyProduct[]).flatMap((product): ListedProduct[] => {
+    if (!product?.title || !product.handle) return [];
+    const { min } = priceRange((product.variants ?? []).map((variant) => Number(variant.price)));
+    return [{ title: product.title, handle: product.handle, price: min, category: product.product_type || null }];
+  });
+  return products.length ? { products, mayHaveMore: page.products.length >= SHOPIFY_PAGE_SIZE } : null;
 }
 
 /* ==========================================================================
@@ -619,7 +675,13 @@ export async function fetchPageText(url: string, maxChars = 12_000): Promise<str
   const result = await get(url);
   if (!result.ok || !result.body) return null;
 
-  const text = result.body
+  const text = visibleText(result.body);
+  return text ? text.slice(0, maxChars) : null;
+}
+
+/** A page's HTML as the prose a visitor reads. */
+export function visibleText(html: string): string {
+  return html
     // Script and style bodies are not prose and swamp everything that is.
     .replace(/<script[\s\S]*?<\/script>/gi, " ")
     .replace(/<style[\s\S]*?<\/style>/gi, " ")
@@ -632,8 +694,6 @@ export async function fetchPageText(url: string, maxChars = 12_000): Promise<str
     .replace(/&#39;/gi, "'")
     .replace(/\s+/g, " ")
     .trim();
-
-  return text ? text.slice(0, maxChars) : null;
 }
 
 /**

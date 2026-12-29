@@ -1,6 +1,6 @@
 import { Monitoring, type CompetitorRow } from "@/components/competitors/monitoring";
 import { PageHeader } from "@/components/page-header";
-import { requireUser } from "@/lib/dal";
+import { getBrand, requireUser } from "@/lib/dal";
 import { isPipelineLive } from "@/lib/pipeline-mode";
 import { timelineAlerts } from "@/lib/timeline";
 import { SIGNAL_TYPES } from "@/lib/signals";
@@ -15,6 +15,7 @@ const SIGNAL_ORDER = new Map(SIGNAL_TYPES.map((type, index) => [type, index]));
 
 export default async function CompetitorsPage() {
   await requireUser();
+  const brand = await getBrand();
   // Captured once on the server: the graph range needs a reference point, and the clock
   // read during a client render would make it depend on when React rendered.
   // eslint-disable-next-line react-hooks/purity
@@ -114,7 +115,7 @@ export default async function CompetitorsPage() {
           </p>
         </div>
       ) : (
-        <Monitoring competitors={competitors} pipelineLive={pipelineLive} now={serverNow} />
+        <Monitoring competitors={competitors} maxCompetitors={brand?.maxCompetitors ?? 0} pipelineLive={pipelineLive} now={serverNow} />
       )}
     </main>
   );

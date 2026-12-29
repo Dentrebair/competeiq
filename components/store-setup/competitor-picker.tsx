@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useId, useMemo, useState, useTransition } from "react";
 
 import { addSuggestedCompetitors, dismissSuggestion, type AddSuggestedResult } from "@/app/actions/onboarding";
+import { ProductScopeFields } from "@/components/competitors/product-scope";
+import { EMPTY_SCOPE_INPUT, checkScopeInput, scopeGap, type ScopeInput } from "@/lib/monitoring-scope";
 import { capabilitiesFor } from "@/lib/competitor-capabilities";
 import { MIN_MATCH_PCT } from "@/lib/competitor-match";
 import { MIN_STRONG_MATCHES, SHOWN_SUGGESTIONS, STRONG_MATCH_PCT } from "@/lib/discovery-config";
@@ -12,7 +14,7 @@ import { SIGNAL_TYPE_LABELS, type SignalType } from "@/lib/signals";
 import type { CompetitorSuggestion } from "@/lib/types/database";
 
 /**
- * Pick which discovered competitors to monitor, and which signals for each.
+ * Pick which discovered competitors to monitor, and which products and signals for each.
  *
  * Ranked by match, highest first, and cut to `maxShown`: discovery gathers up
  * to eight, but the free tier has room for two, so two are shown and the rest
@@ -57,10 +59,10 @@ function matchTone(score: number | null): string {
   return "bg-surface-sunken text-ink-muted";
 }
 
+/** Not the product count: that is only known once a check has read the store. */
 function evidenceBits(suggestion: CompetitorSuggestion): string[] {
   const evidence = suggestion.evidence ?? {};
   return [
-    typeof evidence.product_count === "number" ? `${evidence.product_count} products` : null,
     typeof evidence.price_min === "number" && typeof evidence.price_max === "number"
       ? `${formatPrice(evidence.price_min, evidence.currency ?? null)}–${formatPrice(
           evidence.price_max,
@@ -132,6 +134,7 @@ export function CompetitorPicker({
   const groupId = useId();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [signals, setSignals] = useState<Record<string, Set<SignalType>>>({});
+  const [scopes, setScopes] = useState<Record<string, ScopeInput>>({});
   const [whyOpen, setWhyOpen] = useState<string | null>(null);
   const [adding, startAdding] = useTransition();
   const [topError, setTopError] = useState<string | null>(null);
@@ -152,8 +155,18 @@ export function CompetitorPicker({
 
   const signalsFor = (suggestion: CompetitorSuggestion) => signals[suggestion.id] ?? defaultSignals(suggestion);
 
-  const missingSignals = chosen.filter((s) => signalsFor(s).size === 0);
-  const canAdd = chosen.length > 0 && missingSignals.length === 0 && !adding;
+  const scopeFor = (suggestion: CompetitorSuggestion) => scopes[suggestion.id] ?? EMPTY_SCOPE_INPUT;
+  // Launches and removals can only be seen with the whole store. The tick is kept, so
+  // switching to the whole store later turns it on, but it does not count until then.
+  const gapFor = (s: CompetitorSuggestion, signal: SignalType) => {
+    const { choice } = scopeFor(s);
+    return choice === "" ? null : scopeGap(signal, choice === "whole_store" || choice === "specific" ? choice : "count");
+  };
+  const hasSignal = (s: CompetitorSuggestion) =>
+    [...signalsFor(s)].some((signal) => !gapFor(s, signal));
+  const missingSignals = chosen.filter((s) => !hasSignal(s));
+  const scopesReady = chosen.every((s) => checkScopeInput(scopeFor(s), s.domain).ok);
+  const canAdd = chosen.length > 0 && missingSignals.length === 0 && scopesReady && !adding;
 
   const toggle = (suggestion: CompetitorSuggestion) => {
     setTopError(null);
@@ -180,7 +193,7 @@ export function CompetitorPicker({
       setRowErrors({});
 
       const result = await addSuggestedCompetitors(
-        chosen.map((s) => ({ id: s.id, signals: [...signalsFor(s)] })),
+        chosen.map((s) => ({ id: s.id, signals: [...signalsFor(s)], products: scopeFor(s) })),
       );
 
       if (result.error && result.results.length === 0) {
@@ -265,7 +278,7 @@ export function CompetitorPicker({
         <div role="status" className="mb-4 rounded-xl border border-sev-low bg-sev-low-wash px-4 py-3 text-base text-sev-low">
           <p className="font-medium">Added {added.map((a) => a.name).join(", ")}.</p>
           <p className="mt-1 text-sm">
-            Monitoring begins at its next scheduled check, or run it now from{" "}
+            {added.every((a) => a.warning) ? "See it on" : "The first check is starting. Follow it on"}{" "}
             <Link href="/competitors" className="font-medium underline underline-offset-2">
               Competitors
             </Link>
@@ -279,7 +292,7 @@ export function CompetitorPicker({
 
       {openSlots === 0 ? (
         <p role="status" className="mb-4 rounded-xl border border-border bg-surface-sunken px-4 py-3 text-base text-ink-muted">
-          You have reached the free-tier limit of competitors. Remove one on the{" "}
+          You have reached your limit of competitors. Remove one on the{" "}
           <Link href="/competitors" className="font-medium text-accent underline underline-offset-2">
             Competitors
           </Link>{" "}
@@ -422,20 +435,39 @@ export function CompetitorPicker({
         <div className={`mt-5 rounded-xl border border-border bg-surface ${compact ? "p-4" : "p-5"}`}>
           <h3 className="text-base font-semibold text-ink">What should we monitor?</h3>
           <p className="mt-1 text-sm text-ink-muted">
-            These come from each store&apos;s public product feed, so they are known before anything runs and cost
-            nothing. The first check confirms them. Ticked signals are scheduled, and you can change them later.
+            Choose how many products to check and which signals to watch. The first check starts when you add the
+            competitor, and you can change both later.
           </p>
 
           <div className="mt-4 grid gap-5">
             {chosen.map((suggestion) => {
-              const capabilities = capabilitiesFor(suggestion.compat?.evidence);
+              const capabilities = capabilitiesFor(suggestion.compat?.evidence).map((c) => {
+                const gap = gapFor(suggestion, c.signal);
+                return gap ? { ...c, available: false, note: gap } : c;
+              });
               const live = capabilities.filter((c) => !c.comingSoon);
               const soon = capabilities.filter((c) => c.comingSoon);
               const picked = signalsFor(suggestion);
+              const scope = scopeFor(suggestion);
+              const scopeCheck = checkScopeInput(scope, suggestion.domain);
+              // Not while the field is still empty: that is unfinished, not a mistake.
+              const typed = scope.choice === "custom" ? scope.custom : scope.choice === "specific" ? scope.links : "";
               return (
                 <fieldset key={suggestion.id} className="min-w-0">
                   <legend className="text-base font-semibold text-ink">{suggestion.name}</legend>
-                  <div className={compact ? "mt-2 flex flex-wrap gap-2" : "mt-2 grid gap-2"}>
+                  <div className="mt-2">
+                    <ProductScopeFields
+                      value={scope}
+                      disabled={adding}
+                      onChange={(next) => setScopes((prev) => ({ ...prev, [suggestion.id]: next }))}
+                    />
+                    {typed.trim() && !scopeCheck.ok ? (
+                      <p role="alert" className="mt-2 text-sm text-sev-critical">
+                        {scopeCheck.error}
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className={compact ? "mt-3 flex flex-wrap gap-2" : "mt-3 grid gap-2"}>
                     {live.map((capability) => {
                       const id = `${groupId}-${suggestion.id}-${capability.signal}`;
                       return (
@@ -481,7 +513,7 @@ export function CompetitorPicker({
                       Coming soon: {soon.map((c) => SIGNAL_TYPE_LABELS[c.signal]).join(", ")}.
                     </p>
                   ) : null}
-                  {picked.size === 0 ? (
+                  {!hasSignal(suggestion) ? (
                     <p role="alert" className="mt-2 text-sm text-sev-critical">
                       Choose at least one signal for {suggestion.name}.
                     </p>

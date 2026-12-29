@@ -6,6 +6,7 @@ import {
   type ContextSource,
   type DecisionProfile,
 } from "@/lib/decision-context";
+import { moveChannelLabel } from "@/lib/alert-events";
 import { tidyText } from "@/lib/tidy-text";
 import type { Alert } from "@/lib/types/database";
 
@@ -26,7 +27,8 @@ const SOURCE_TONE: Record<ContextSource, string> = {
 
 /**
  * Severity and business impact side by side, with one line saying they differ.
- * Severity is how big the competitor's move is. Business impact is how much it
+ * Severity is set by fixed rules on the competitor's move, and lowered when it touches
+ * none of the owner's main products. Business impact is how much it
  * matters to this store. An alert can be one without the other.
  */
 export function ScoreExplainer({ alert, className = "" }: { alert: Alert; className?: string }) {
@@ -39,7 +41,7 @@ export function ScoreExplainer({ alert, className = "" }: { alert: Alert; classN
         <span className="text-sm text-ink-faint">Business impact: not scored for this alert</span>
       ) : null}
       <span className="text-sm text-ink-faint">
-        Severity is the size of the move. Business impact is how much it matters to your store.
+        Severity comes from fixed rules about the move. Business impact is how much it matters to your store.
       </span>
     </div>
   );
@@ -106,7 +108,15 @@ export function BrandContextNote({
  */
 export function SuggestedAction({ alert, className = "" }: { alert: Alert; className?: string }) {
   if (alert.recommended_action) {
-    return <p className={`text-base font-medium leading-relaxed text-ink ${className}`}>{tidyText(alert.recommended_action)}</p>;
+    const channel = moveChannelLabel(alert.move_channel);
+    return (
+      <div className={className}>
+        {channel ? (
+          <span className="mb-1.5 inline-block rounded bg-surface-sunken px-2 py-0.5 text-sm font-medium text-ink-muted">{channel}</span>
+        ) : null}
+        <p className="text-base font-medium leading-relaxed text-ink">{tidyText(alert.recommended_action)}</p>
+      </div>
+    );
   }
   return (
     <p className={`text-base text-ink-faint ${className}`}>

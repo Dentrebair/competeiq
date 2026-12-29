@@ -7,6 +7,8 @@ import type { DiscoveryFrame } from "@/lib/discovery-frames";
 const mocks = vi.hoisted(() => ({
   configured: { current: true },
   authorized: { current: true },
+  /** What the brand has spent on AI today, or null when it cannot be read. */
+  spent: { current: 0 as number | null },
   run: vi.fn(),
   readDraft: vi.fn(),
   readDescription: vi.fn(),
@@ -16,8 +18,9 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/dal", () => ({
   requireUserOrRespond: async () => (mocks.authorized.current ? null : Response.json({ error: "no" }, { status: 401 })),
+  getBrand: async () => ({ id: "brand-1", name: "Mine", maxCompetitors: 2, maxAiUsdPerDay: 3 }),
 }));
-vi.mock("@/lib/gemini", () => ({ isGeminiConfigured: () => mocks.configured.current }));
+vi.mock("@/lib/gemini", async (original) => ({ ...(await original<typeof import("@/lib/gemini")>()), isGeminiConfigured: () => mocks.configured.current }));
 vi.mock("@/app/actions/onboarding", () => ({
   readStoreDraft: mocks.readDraft,
   readStoreDraftFromDescription: mocks.readDescription,
@@ -29,6 +32,7 @@ vi.mock("@/lib/discovery", async (original) => ({
 }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
+    rpc: async () => ({ data: mocks.spent.current, error: mocks.spent.current === null ? { message: "denied" } : null }),
     from: (table: string) => {
       const builder: Record<string, unknown> = {
         select: () => builder,
@@ -58,6 +62,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.configured.current = true;
   mocks.authorized.current = true;
+  mocks.spent.current = 0;
   mocks.profile.current = { url: "https://mine.example", categories: ["wallets"] };
   mocks.run.mockResolvedValue(OUTCOME);
 });
@@ -66,6 +71,14 @@ describe("POST /api/discovery", () => {
   it("refuses anyone who is not signed in", async () => {
     mocks.authorized.current = false;
     expect((await post({ mode: "profile" })).status).toBe(401);
+    expect(mocks.run).not.toHaveBeenCalled();
+  });
+
+  it.each([[3, 429, "used up"], [null, 500, "Could not check"]])("spends nothing when today's spending is %s", async (spent, status, message) => {
+    mocks.spent.current = spent;
+    const response = await post({ mode: "profile" });
+    expect(response.status).toBe(status);
+    expect((await response.json()).error).toContain(message);
     expect(mocks.run).not.toHaveBeenCalled();
   });
 
@@ -107,6 +120,12 @@ describe("POST /api/discovery", () => {
     expect(profile).not.toBeNull();
   });
 
+  it("scores a business with no store yet on what it plans to sell", async () => {
+    mocks.profile.current = { url: null, categories: [], target_niche: "cold brew coffee" };
+    await frames(await post({ mode: "profile" }));
+    expect(mocks.run.mock.calls[0][0].profile.categories).toEqual(["cold brew coffee"]);
+  });
+
   it("runs alternatives unscored, for one round, excluding the failed site", async () => {
     await frames(await post({ mode: "alternatives", name: "Acme", url: "https://acme.example" }));
     const input = mocks.run.mock.calls[0][0];
@@ -118,7 +137,7 @@ describe("POST /api/discovery", () => {
   it("asks for a store profile first when there is none", async () => {
     mocks.profile.current = null;
     const out = await frames(await post({ mode: "profile" }));
-    expect(out).toEqual([{ type: "error", message: expect.stringMatching(/Read your store first/) }]);
+    expect(out).toEqual([{ type: "error", message: expect.stringMatching(/Tell us about your business/) }]);
     expect(mocks.run).not.toHaveBeenCalled();
   });
 

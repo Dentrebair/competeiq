@@ -4,7 +4,7 @@ import type { Job, JobWithMetadata } from "pg-boss";
 
 import type { JobData } from "@/lib/queue/jobs";
 import { requireEnv } from "@/lib/env";
-import { FREE_TIER_MAX_PRODUCTS_PER_COMPETITOR } from "@/lib/tier";
+import { planRead, type ReadInput } from "@/lib/pipeline/run-scope";
 import { log, logError } from "../log";
 import { followRun } from "../follow-run";
 import { describeStartFailure } from "../start-errors";
@@ -12,6 +12,7 @@ import { BLOCKED_RUN_PREFIX } from "@/lib/scrape-runs";
 import { checkShopifyCompat, type CompatResult } from "@/lib/store-compat";
 import {
   getScrapeTarget,
+  getTrackedProducts,
   recordRunError,
   recordScrapeRun,
   updateScrapeRunStatus,
@@ -24,9 +25,10 @@ const APIFY_API_URL = "https://api.apify.com/v2";
 /**
  * trovevault/shopify-products-scraper — verified live against the actor and
  * the exact input n8n's last production run used (2026-09-14): domains, a
- * residential proxy, and maxProducts capped to the free-tier product limit
- * (lib/tier.ts) to protect the Apify free plan's budget. One fixed actor for
- * every competitor, so this is a constant, not config.
+ * residential proxy, and maxProducts. Which addresses and how many products come
+ * from what the owner chose to monitor (lib/pipeline/run-scope.ts); the number is
+ * never left at the Actor's default of 0, which reads, and bills, a whole
+ * catalogue. One fixed actor for every competitor, so this is a constant, not config.
  */
 const ACTOR_ID = "dsYHmuqeHvtR7NYxx";
 
@@ -56,7 +58,7 @@ export async function startScrape(jobs: Job<JobData["start_scrape"]>[]): Promise
   const withMetadata = jobs as unknown as JobWithMetadata<JobData["start_scrape"]>[];
   for (const job of withMetadata) {
     try {
-      await runStartScrape(job.data.competitorId, job.data.signalTypes, job.retryCount);
+      await runStartScrape(job.data, job.retryCount);
     } catch (error) {
       logError("start_scrape_failed", error, { competitorId: job.data.competitorId });
       await showStartFailure(job.data.competitorId, error, job.data.signalTypes, job.retryCount);
@@ -90,13 +92,19 @@ async function showStartFailure(
 }
 
 async function runStartScrape(
-  competitorId: string,
-  signalTypes?: string[],
+  { competitorId, signalTypes, trigger }: JobData["start_scrape"],
   retryCount?: number,
 ): Promise<void> {
   const competitor = await getScrapeTarget(competitorId);
   if (!competitor) {
     throw new Error(`No active competitor ${competitorId} to scrape`);
+  }
+
+  // The app clears the schedule when automatic checks are off. This covers the ones it
+  // did not: saved before the switch existed, or left behind by a failed clear.
+  if (trigger !== "manual" && !competitor.autoCheck) {
+    log("start_scrape_skipped", { competitorId, reason: "automatic checks are off" });
+    return;
   }
 
   log("start_scrape_started", {
@@ -135,15 +143,22 @@ async function runStartScrape(
     log("start_scrape_compat_warning", { competitorId, reasons: compat.reasons });
   }
 
-  const run = await startApifyRun(competitor.url);
-  await recordScrapeRun(run.id, competitor.id, signalTypes, retryCount);
+  const { input, scope } = planRead(competitor, await getTrackedProducts(competitor.id, competitor.scopeVersion));
+  const run = await startApifyRun(competitor.url, input);
+  await recordScrapeRun(run.id, competitor.id, signalTypes, retryCount, scope);
 
   // No webhook will announce this run's end, so watch it ourselves rather than
   // leave the card waiting for the sweep. Not awaited: the job is done once the run
   // is started, and the sweep covers a restart mid-watch.
   if (!run.webhook) void followRun(run.id);
 
-  log("start_scrape_run_created", { competitorId, runId: run.id });
+  log("start_scrape_run_created", {
+    competitorId,
+    runId: run.id,
+    scope: scope.mode,
+    readBy: scope.read_by,
+    readLimit: scope.read_limit,
+  });
 }
 
 /**
@@ -200,7 +215,10 @@ export function isPublicWebhookUrl(appUrl: string): boolean {
   );
 }
 
-async function startApifyRun(url: string): Promise<{ id: string; webhook: boolean }> {
+async function startApifyRun(
+  url: string,
+  input: ReadInput,
+): Promise<{ id: string; webhook: boolean }> {
   // Trailing slash on APP_URL (easy to paste in as-is from a browser address
   // bar) would otherwise double up before /api/webhooks/apify.
   const appUrl = requireEnv("APP_URL").replace(/\/+$/, "");
@@ -233,8 +251,7 @@ async function startApifyRun(url: string): Promise<{ id: string; webhook: boolea
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        domains: [url],
-        maxProducts: FREE_TIER_MAX_PRODUCTS_PER_COMPETITOR,
+        ...input,
         proxyConfiguration: { useApifyProxy: true, apifyProxyGroups: ["RESIDENTIAL"] },
       }),
     },

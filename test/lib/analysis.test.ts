@@ -1,3 +1,5 @@
+import { modelFor } from "@/lib/gemini";
+import { modelCostUsd } from "@/lib/model-cost";
 import { describe, expect, it } from "vitest";
 
 import { ANALYSIS_CALL, ANALYSIS_SCHEMA, ANALYSIS_SYSTEM_PROMPT, alertContext, parseAnalysis } from "@/lib/analysis";
@@ -51,11 +53,10 @@ describe("parseAnalysis", () => {
 });
 
 describe("the call", () => {
-  it("leaves room for thinking inside its output budget", () => {
-    expect(ANALYSIS_CALL).toMatchObject({ tier: "reasoning", thinking: "high" });
-    // The briefing used ~1,100 thinking tokens against ~260 of answer on a small input.
-    expect(ANALYSIS_CALL.maxOutputTokens).toBeGreaterThanOrEqual(16000);
-    expect(ANALYSIS_CALL.timeoutMs).toBeGreaterThanOrEqual(120_000);
+  it("keeps thinking low and caps what one click can cost", () => {
+    expect(ANALYSIS_CALL).toMatchObject({ tier: "reasoning", thinking: "low" });
+    expect(modelCostUsd(modelFor("reasoning"), { output_tokens: ANALYSIS_CALL.maxOutputTokens } as never)).toBeLessThanOrEqual(0.2);
+    expect(ANALYSIS_CALL.maxOutputTokens).toBeGreaterThanOrEqual(6000);
   });
 });
 

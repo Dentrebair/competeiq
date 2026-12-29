@@ -1,5 +1,6 @@
 "use server";
 
+import { isDraftFeedback } from "@/lib/agent/draft";
 import { requireUser } from "@/lib/dal";
 import {
   CONTEXT_FIELDS,
@@ -155,5 +156,26 @@ export async function submitOptionOutcome(alertId: number, approach: unknown, ou
     return { ok: false, error: userError("submit_option_outcome_failed", error.message, "Couldn't save your answer. Try again.", { alertId }) };
   }
   if (!data?.length) return { ok: false, error: "Choose this option first, then say whether it helped." };
+  return { ok: true };
+}
+
+/** What the owner did with one channel draft. Later drafts are shown it (lib/agent/memory.ts). */
+export async function submitDraftFeedback(draftId: unknown, feedback: unknown): Promise<FeedbackResult> {
+  await requireUser();
+
+  if (typeof draftId !== "string" || !draftId || !isDraftFeedback(feedback)) {
+    return { ok: false, error: "That answer wasn't recognised." };
+  }
+
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("channel_drafts")
+    .update({ feedback, feedback_at: new Date().toISOString() })
+    .eq("id", draftId)
+    .select("id");
+  if (error) {
+    return { ok: false, error: userError("submit_draft_feedback_failed", error.message, "Couldn't save your answer. Try again.", { draftId }) };
+  }
+  if (!data?.length) return { ok: false, error: "That draft is no longer here. Reload and try again." };
   return { ok: true };
 }

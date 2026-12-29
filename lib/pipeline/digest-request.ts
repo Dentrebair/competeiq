@@ -4,6 +4,8 @@
  * so it can be unit tested without a database or a model.
  */
 
+import { merchantProfileLines, type BrandRuleText, type MerchantProfile } from "@/lib/merchant-profile";
+
 export interface DigestAlertInput {
   id: number;
   competitor_name: string;
@@ -13,9 +15,12 @@ export interface DigestAlertInput {
   impact: string | null;
   recommended_action: string | null;
   created_at: string;
+  /** Added by supabase/33. Null on older alerts. */
+  event?: string | null;
+  matched_product?: string | null;
 }
 
-export interface BrandProfileInput {
+export interface BrandProfileInput extends Partial<MerchantProfile> {
   url?: string | null;
   name?: string | null;
   categories?: string[] | null;
@@ -30,10 +35,12 @@ export interface BrandProfileInput {
   stock_constraints?: string | null;
   target_customer?: string | null;
   catalogue_source?: string | null;
+  /** The owner's own rules, always followed. */
+  rules?: BrandRuleText[] | null;
 }
 
 /**
- * The operator's answers to the follow-up questions, as profile lines. They are
+ * The operator's answers from Store setup and the follow-up questions, as profile lines. They are
  * the operator's own words, so they are labelled stated and sit beside priorities
  * and notes. Data only: the instructions around this block do not change.
  */
@@ -42,6 +49,7 @@ export function answerLines(brand: BrandProfileInput): (string | null)[] {
     brand.margin_limits ? `Stated margin or discount limits: ${brand.margin_limits}` : null,
     brand.stock_constraints ? `Stated stock constraints: ${brand.stock_constraints}` : null,
     brand.target_customer ? `Stated target customer: ${brand.target_customer}` : null,
+    ...merchantProfileLines(brand),
   ];
 }
 
@@ -109,6 +117,8 @@ export function buildDigestUserContent(params: {
         // before WF-02 gained impact is absence of data, not absence of impact.
         impact: a.impact ?? undefined,
         recommended_action: a.recommended_action,
+        what_happened: a.event ?? undefined,
+        affects_main_product: a.matched_product ?? undefined,
         detected_at: a.created_at,
       })),
       null,

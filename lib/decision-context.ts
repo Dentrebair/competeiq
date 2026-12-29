@@ -1,3 +1,11 @@
+import {
+  CHANNEL_LABEL,
+  POSTURE_LABEL,
+  PRIORITY_LABEL,
+  STAGE_OPTIONS,
+  heroProductLabel,
+  type MerchantProfile,
+} from "@/lib/merchant-profile";
 import { normalizeSeverity, type Alert, type BrandProfile } from "@/lib/types/database";
 
 /**
@@ -24,11 +32,12 @@ export type DecisionProfile = Pick<
   | "stock_constraints"
   | "target_customer"
   | "updated_at"
+  | keyof MerchantProfile
 >;
 
 /** The columns to select for a `DecisionProfile`, so pages and the type cannot drift. */
 export const DECISION_PROFILE_COLUMNS =
-  "name, catalogue_source, categories, product_count, price_min, price_max, currency, audience, positioning, priorities, notes, margin_limits, stock_constraints, target_customer, updated_at";
+  "name, catalogue_source, categories, product_count, price_min, price_max, currency, audience, positioning, priorities, notes, margin_limits, stock_constraints, target_customer, updated_at, stage, target_niche, pricing_posture, priority_90d, active_channels, hero_products";
 
 /** Where a detail came from. Stated outranks read, and read outranks inferred. */
 export type ContextSource = "stated" | "store" | "inferred";
@@ -69,6 +78,15 @@ export function contextItems(profile: DecisionProfile | null): ContextItem[] {
       : "inferred";
 
   const items: ContextItem[] = [];
+  const stated = (label: string, value: string | null | undefined) => {
+    if (value) items.push({ label, value, source: "stated" });
+  };
+  stated("Stage", profile.stage && STAGE_OPTIONS[profile.stage].label);
+  stated("Main goal, next 90 days", profile.priority_90d && PRIORITY_LABEL[profile.priority_90d]);
+  stated("Discounts", profile.pricing_posture && POSTURE_LABEL[profile.pricing_posture]);
+  stated("Main products", profile.hero_products.map((p) => heroProductLabel(p, profile.currency)).join(", "));
+  stated("Sales channels", profile.active_channels.map((c) => CHANNEL_LABEL[c]).join(", "));
+  stated("Niche", profile.target_niche);
   if (profile.priorities) items.push({ label: "Priorities", value: clip(profile.priorities), source: "stated" });
   if (profile.notes) items.push({ label: "Notes", value: clip(profile.notes), source: "stated" });
   if (profile.margin_limits) items.push({ label: "Margin or discount limits", value: clip(profile.margin_limits), source: "stated" });
@@ -122,8 +140,7 @@ export const PRIORITY_FILTER_LABEL: Record<PriorityFilter, string> = {
 };
 
 /**
- * Severity is the size of the competitor's move, set by the model reading it. An
- * alert whose interpretation failed has no severity, so it never matches.
+ * Severity comes from fixed rules on the competitor's move (ADR-0008). An alert whose interpretation failed has no severity, so it never matches.
  * Business impact is the score against the operator's own context. An alert with
  * no score never matches either: a missing score is not a high or a low one.
  */

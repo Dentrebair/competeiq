@@ -6,9 +6,11 @@ import {
   parseAnalysis,
   type AnalysisFrame,
 } from "@/lib/analysis";
-import { brandContextBlock } from "@/lib/brand-profile";
+import { priceCutIn } from "@/lib/agent/guardrails";
+import { brandContextBlock, readBrandProfile } from "@/lib/brand-profile";
 import { requireUserOrRespond } from "@/lib/dal";
-import { geminiStream, isGeminiConfigured, thoughtTitle, type StreamEvent } from "@/lib/gemini";
+import { isGeminiConfigured, thoughtTitle, type StreamEvent } from "@/lib/gemini";
+import { aiSpendingStop, meteredStream } from "@/lib/ai-usage";
 import { createClient } from "@/lib/supabase/server";
 import type { Alert } from "@/lib/types/database";
 
@@ -65,7 +67,10 @@ export async function POST(request: Request) {
   if (alertError) return Response.json({ error: `Could not read that alert: ${alertError.message}` }, { status: 500 });
   if (!alertRow) return Response.json({ error: "That alert no longer exists." }, { status: 404 });
 
-  const brandContext = await brandContextBlock();
+  const stop = await aiSpendingStop(supabase);
+  if (stop) return Response.json({ error: stop.error }, { status: stop.status });
+
+  const [brandContext, profile] = await Promise.all([brandContextBlock(), readBrandProfile()]);
   const prompt = `${brandContext}${alertContext(alertRow as Alert)}
 
 Give the deeper impact reading and the alternatives.`;
@@ -91,7 +96,7 @@ Give the deeper impact reading and the alternatives.`;
         let writing = false;
         let finished: Extract<StreamEvent, { type: "done" }> | null = null;
 
-        for await (const event of geminiStream([{ role: "user", content: prompt }], {
+        for await (const event of meteredStream(supabase, "analysis", [{ role: "user", content: prompt }], {
           ...ANALYSIS_CALL,
           system: ANALYSIS_SYSTEM_PROMPT,
           schema: ANALYSIS_SCHEMA,
@@ -121,12 +126,21 @@ Give the deeper impact reading and the alternatives.`;
         const content = parseAnalysis(text);
         if (!content) throw new Error("The analysis did not come back in the expected shape. Try again.");
 
+        // An option the owner has ruled out is not a choice. Not worth another 40 seconds
+        // to replace one, so it is left out unless nothing else remains.
+        const alternatives = content.alternatives.filter(
+          ({ approach, action }) => !priceCutIn(`${approach}\n${action}`, profile?.pricing_posture, alertRow.competitor_name),
+        );
+        if (alternatives.length === 0) {
+          throw new Error("Every option it came up with was a price cut, which you've ruled out in Store setup. Try again.");
+        }
+
         const { data: saved, error: saveError } = await supabase
           .from("alert_analyses")
           .upsert(
             {
               alert_id: alertId,
-              alternatives: content.alternatives,
+              alternatives,
               deeper_impact: content.deeper_impact,
               model: finished.model,
               usage: finished.usage,

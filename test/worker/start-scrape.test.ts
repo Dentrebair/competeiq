@@ -1,8 +1,8 @@
 import type { Job } from "pg-boss";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { MonitoringScope } from "@/lib/monitoring-scope";
 import type { JobData } from "@/lib/queue/jobs";
-import { FREE_TIER_MAX_PRODUCTS_PER_COMPETITOR } from "@/lib/tier";
 
 /**
  * start_scrape against a mocked Apify API and the database — no network, no
@@ -13,6 +13,7 @@ import { FREE_TIER_MAX_PRODUCTS_PER_COMPETITOR } from "@/lib/tier";
 
 const db = vi.hoisted(() => ({
   getScrapeTarget: vi.fn(),
+  getTrackedProducts: vi.fn(),
   recordScrapeRun: vi.fn(),
   updateScrapeRunStatus: vi.fn(),
   recordRunError: vi.fn(),
@@ -28,10 +29,19 @@ vi.mock("@/lib/store-compat", () => compat);
 
 const { startScrape, isPublicWebhookUrl } = await import("@/worker/handlers/start-scrape");
 
-const COMPETITOR = { id: "comp-1", name: "Acme Co", url: "https://acme.example" };
+const COMPETITOR = {
+  id: "comp-1",
+  name: "Acme Co",
+  url: "https://acme.example",
+  scope: { mode: "count", limit: 25 } as MonitoringScope,
+  scopeVersion: 3,
+  autoCheck: false,
+};
+/** What a first check of COMPETITOR records on its run. */
+const PICK = { mode: "count", version: 3, chosen: 25, handles: [], read_by: "catalogue", read_limit: 25 };
 
 function jobFor(competitorId: string): Job<JobData["start_scrape"]>[] {
-  return [{ data: { competitorId } } as Job<JobData["start_scrape"]>];
+  return [{ data: { competitorId, trigger: "manual" } } as Job<JobData["start_scrape"]>];
 }
 
 function mockApifyRunStart(opts: { ok?: boolean; runId?: string } = {}) {
@@ -52,6 +62,7 @@ beforeEach(() => {
   process.env.APP_URL = "https://app.example";
   process.env.APIFY_WEBHOOK_SECRET = "test-secret";
   db.getScrapeTarget.mockResolvedValue(COMPETITOR);
+  db.getTrackedProducts.mockResolvedValue([]);
   db.recordScrapeRun.mockResolvedValue(undefined);
   db.updateScrapeRunStatus.mockResolvedValue(undefined);
   db.recordRunError.mockResolvedValue(undefined);
@@ -61,6 +72,26 @@ beforeEach(() => {
     reasons: [],
     evidence: null,
     checkedAt: "2026-10-16T00:00:00.000Z",
+  });
+});
+
+describe("a scheduled check", () => {
+  const scheduled = [{ data: { competitorId: "comp-1" } } as Job<JobData["start_scrape"]>];
+
+  it("spends nothing and shows no failure while automatic checks are off", async () => {
+    const fetchMock = mockApifyRunStart();
+    await startScrape(scheduled);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(compat.checkShopifyCompat).not.toHaveBeenCalled();
+    expect(db.recordScrapeRun).not.toHaveBeenCalled();
+    expect(db.recordRunError).not.toHaveBeenCalled();
+  });
+
+  it("runs once the owner has switched them on", async () => {
+    db.getScrapeTarget.mockResolvedValue({ ...COMPETITOR, autoCheck: true });
+    const fetchMock = mockApifyRunStart();
+    await startScrape(scheduled);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -74,11 +105,11 @@ describe("startScrape", () => {
     const body = JSON.parse(init!.body as string);
     expect(body).toEqual({
       domains: ["https://acme.example"],
-      maxProducts: FREE_TIER_MAX_PRODUCTS_PER_COMPETITOR,
+      maxProducts: 25,
       proxyConfiguration: { useApifyProxy: true, apifyProxyGroups: ["RESIDENTIAL"] },
     });
 
-    expect(db.recordScrapeRun).toHaveBeenCalledWith("run-abc", "comp-1", undefined, undefined);
+    expect(db.recordScrapeRun).toHaveBeenCalledWith("run-abc", "comp-1", undefined, undefined, PICK);
   });
 
   it("passes a Run Now signal selection through to recordScrapeRun", async () => {
@@ -86,7 +117,7 @@ describe("startScrape", () => {
 
     await startScrape([
       {
-        data: { competitorId: "comp-1", signalTypes: ["sku_price_change", "promo_discount"] },
+        data: { competitorId: "comp-1", signalTypes: ["sku_price_change", "promo_discount"], trigger: "manual" },
       } as Job<JobData["start_scrape"]>,
     ]);
 
@@ -95,6 +126,7 @@ describe("startScrape", () => {
       "comp-1",
       ["sku_price_change", "promo_discount"],
       undefined,
+      PICK,
     );
   });
 
@@ -102,10 +134,10 @@ describe("startScrape", () => {
     mockApifyRunStart({ runId: "run-ghi" });
 
     await startScrape([
-      { data: { competitorId: "comp-1" }, retryCount: 2 } as unknown as Job<JobData["start_scrape"]>,
+      { data: { competitorId: "comp-1", trigger: "manual" }, retryCount: 2 } as unknown as Job<JobData["start_scrape"]>,
     ]);
 
-    expect(db.recordScrapeRun).toHaveBeenCalledWith("run-ghi", "comp-1", undefined, 2);
+    expect(db.recordScrapeRun).toHaveBeenCalledWith("run-ghi", "comp-1", undefined, 2, PICK);
   });
 
   it("sends the webhook secret only in the headers template, never the URL", async () => {
@@ -160,6 +192,46 @@ describe("startScrape", () => {
     expect(db.recordScrapeRun.mock.calls.every(([id]) => String(id).startsWith("blocked:"))).toBe(true);
   });
 
+  describe("reads only what the owner chose", () => {
+    const inputFor = async (scope: MonitoringScope, tracked: string[] = []) => {
+      db.getScrapeTarget.mockResolvedValue({ ...COMPETITOR, scope });
+      db.getTrackedProducts.mockResolvedValue(tracked.map((product_handle) => ({ product_handle })));
+      const fetchMock = mockApifyRunStart();
+      await startScrape(jobFor("comp-1"));
+      const { domains, maxProducts, storeKeywords } = JSON.parse(fetchMock.mock.calls[0][1]!.body as string);
+      return { domains, maxProducts, ...(storeKeywords ? { storeKeywords } : {}) };
+    };
+
+    it("asks for the products picked by the current choice, not an earlier one", async () => {
+      await inputFor({ mode: "count", limit: 1 });
+      expect(db.getTrackedProducts).toHaveBeenCalledWith("comp-1", 3);
+    });
+
+    it("reads one product when one was chosen", async () => {
+      expect(await inputFor({ mode: "count", limit: 1 })).toEqual({ domains: ["https://acme.example"], maxProducts: 1 });
+    });
+
+    it("re-reads the same products by name after the first check", async () => {
+      expect(await inputFor({ mode: "count", limit: 5 }, ["tee", "mug"])).toEqual({
+        domains: ["https://acme.example"],
+        storeKeywords: ["tee", "mug"],
+        maxProducts: 27,
+      });
+    });
+
+    it("reads only the linked products when specific ones were chosen", async () => {
+      expect(await inputFor({ mode: "specific", handles: ["tee"] })).toEqual({
+        domains: ["https://acme.example"],
+        storeKeywords: ["tee"],
+        maxProducts: 26,
+      });
+    });
+
+    it("never asks for an unlimited read, even for the whole store", async () => {
+      expect(await inputFor({ mode: "whole_store" }, ["tee"])).toEqual({ domains: ["https://acme.example"], maxProducts: 500 });
+    });
+  });
+
   describe("pre-check", () => {
     it("checks the store's origin and records the verdict before starting a run", async () => {
       db.getScrapeTarget.mockResolvedValue({ ...COMPETITOR, url: "https://acme.example/collections/all" });
@@ -205,7 +277,7 @@ describe("startScrape", () => {
       await startScrape(jobFor("comp-1"));
 
       expect(fetchMock).toHaveBeenCalledTimes(1);
-      expect(db.recordScrapeRun).toHaveBeenCalledWith("run-warn", "comp-1", undefined, undefined);
+      expect(db.recordScrapeRun).toHaveBeenCalledWith("run-warn", "comp-1", undefined, undefined, PICK);
       expect(db.upsertCompetitorCompat).toHaveBeenCalledWith("comp-1", expect.objectContaining({ status: "warning" }));
     });
 
@@ -216,7 +288,7 @@ describe("startScrape", () => {
       await startScrape(jobFor("comp-1"));
 
       expect(fetchMock).toHaveBeenCalledTimes(1);
-      expect(db.recordScrapeRun).toHaveBeenCalledWith("run-after-check-failure", "comp-1", undefined, undefined);
+      expect(db.recordScrapeRun).toHaveBeenCalledWith("run-after-check-failure", "comp-1", undefined, undefined, PICK);
     });
 
     it("does not let failing to record the verdict stop a scrape", async () => {
@@ -255,7 +327,7 @@ describe("webhook address", () => {
     expect(url).not.toContain("webhooks=");
     expect(url).toContain("timeout=300");
     expect(follow.followRun).toHaveBeenCalledWith("run-local");
-    expect(db.recordScrapeRun).toHaveBeenCalledWith("run-local", "comp-1", undefined, undefined);
+    expect(db.recordScrapeRun).toHaveBeenCalledWith("run-local", "comp-1", undefined, undefined, PICK);
   });
 
   it("puts Apify's own explanation in the error when it refuses a run", async () => {

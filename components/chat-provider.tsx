@@ -20,7 +20,7 @@ import { ChatPanel } from "@/components/chat-panel";
  * half-finished question. So there is exactly one, and anything that wants it
  * calls `openChat`.
  *
- * Every conversation is anchored to an alert or a briefing — the context type
+ * Every conversation is anchored to an alert, a briefing or a Launch Blueprint — the context type
  * below has no shape for an unanchored chat, which is the point. An unanchored
  * chat has no evidence to reason from and degrades into generic advice.
  */
@@ -28,6 +28,7 @@ import { ChatPanel } from "@/components/chat-panel";
 export interface ChatTarget {
   alertId?: number;
   digestId?: string;
+  blueprintId?: string;
   /** Where on the screen it was opened from — 'impact', 'alternative', … */
   anchor: string;
   /** Named in the panel header so it is obvious what is being discussed. */

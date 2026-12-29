@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { AdvisoryNote, BrandContextNote, ScoreExplainer, SuggestedAction } from "@/components/alerts/decision-context";
 import type { DecisionProfile } from "@/lib/decision-context";
+import { EMPTY_MERCHANT_PROFILE } from "@/lib/merchant-profile";
 import type { Alert } from "@/lib/types/database";
 
 const alert = (over: Partial<Alert> = {}): Alert =>
@@ -34,6 +35,7 @@ const profile: DecisionProfile = {
   stock_constraints: null,
   target_customer: null,
   updated_at: "2026-10-01T00:00:00Z",
+  ...EMPTY_MERCHANT_PROFILE,
 };
 
 const html = (node: ReturnType<typeof createElement>) => renderToStaticMarkup(node);
@@ -42,7 +44,7 @@ describe("ScoreExplainer", () => {
   it("separates severity from business impact", () => {
     const out = html(createElement(ScoreExplainer, { alert: alert() }));
     expect(out).toContain("72%");
-    expect(out).toContain("Severity is the size of the move");
+    expect(out).toContain("Severity comes from fixed rules about the move");
   });
 
   it("says an unscored alert was not scored, instead of showing nothing or a low score", () => {

@@ -5,15 +5,17 @@ import type { JobData } from "@/lib/queue/jobs";
 
 /**
  * process_apify_run against mocked Apify, model and database — no
- * network, no Postgres. Signal Evaluation itself is covered by
- * test/pipeline/signal-evaluation.parity.test.ts; this file is about the
+ * network, no Postgres. The rules themselves are covered by
+ * test/pipeline/growth-rules.test.ts; this file is about the
  * handler's own wiring: fetch → evaluate → interpret → persist, and what
  * happens on each kind of failure.
  */
 
 const model = vi.hoisted(() => ({ json: vi.fn(), configured: { current: true } }));
-vi.mock("@/lib/gemini", () => ({
-  geminiJson: model.json,
+const usage = { input_tokens: 1000, output_tokens: 100, thought_tokens: 100, cached_tokens: 0 };
+vi.mock("@/lib/gemini", async (original) => ({
+  ...(await original<typeof import("@/lib/gemini")>()),
+  geminiJsonWithUsage: async (...args: unknown[]) => ({ data: await model.json(...args), usage, model: "gemini-3.8-flash" }),
   isGeminiConfigured: () => model.configured.current,
 }));
 
@@ -21,29 +23,34 @@ const db = vi.hoisted(() => ({
   getCompetitorForRun: vi.fn(),
   getBaseline: vi.fn(),
   getBrandProfile: vi.fn(),
+  getSellouts: vi.fn(),
+  getRivalPromos: vi.fn(),
+  getHeldCuts: vi.fn(),
   recordRunCollected: vi.fn(),
   persistProcessedRun: vi.fn(),
   recordRunError: vi.fn(),
   updateScrapeRunStatus: vi.fn(),
+  recordCheckCost: vi.fn(),
+  recordWorkerAiUse: vi.fn(),
 }));
 vi.mock("@/worker/db", () => db);
 
 const { processApifyRun } = await import("@/worker/handlers/process-apify-run");
 
-const COMPETITOR = { id: "comp-1", name: "Acme Co" };
+const COMPETITOR = { id: "comp-1", name: "Acme Co", brandId: "brand-1" };
 
 function jobFor(runId: string): Job<JobData["process_apify_run"]>[] {
   return [{ data: { runId } } as Job<JobData["process_apify_run"]>];
 }
 
-function mockApify(opts: { status?: string; datasetId?: string | null; products?: unknown[] }) {
-  const { status = "SUCCEEDED", datasetId = "ds-1", products = [] } = opts;
+function mockApify(opts: { status?: string; datasetId?: string | null; products?: unknown[]; usd?: number }) {
+  const { status = "SUCCEEDED", datasetId = "ds-1", products = [], usd } = opts;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
       if (url.includes("/actor-runs/")) {
         return new Response(
-          JSON.stringify({ data: { id: "run-x", status, defaultDatasetId: datasetId } }),
+          JSON.stringify({ data: { id: "run-x", status, defaultDatasetId: datasetId, usageTotalUsd: usd } }),
           { status: 200 },
         );
       }
@@ -74,6 +81,9 @@ beforeEach(() => {
   db.getCompetitorForRun.mockResolvedValue(COMPETITOR);
   db.getBaseline.mockResolvedValue([]);
   db.getBrandProfile.mockResolvedValue(null);
+  db.getSellouts.mockResolvedValue(new Map());
+  db.getRivalPromos.mockResolvedValue([]);
+  db.getHeldCuts.mockResolvedValue([]);
   db.recordRunCollected.mockResolvedValue(undefined);
   db.persistProcessedRun.mockResolvedValue(undefined);
   db.recordRunError.mockResolvedValue(undefined);
@@ -113,6 +123,34 @@ describe("processApifyRun", () => {
       "ds-1",
       "SUCCEEDED",
     );
+  });
+
+  it("reads the competitor's own brand, and files what the check and its AI calls cost under it", async () => {
+    mockApify({ products: [PRICE_CHANGE_PRODUCT, { ...PRICE_CHANGE_PRODUCT, url: "https://acme.example/products/gadget", title: "Gadget" }], usd: 0.012 });
+    db.getBaseline.mockResolvedValue([{ product_handle: "widget", last_price: 10 }, { product_handle: "gadget", last_price: 10 }]);
+    modelReply('{"summary":"s","impact":"i","recommended_action":"r"}');
+
+    await processApifyRun(jobFor("run-1"));
+
+    const calls = model.json.mock.calls.length;
+    expect(calls).toBeGreaterThan(0);
+    expect(db.getBrandProfile).toHaveBeenCalledWith("brand-1");
+    expect(db.recordCheckCost).toHaveBeenCalledExactlyOnceWith("run-1", 0.012);
+    expect(db.recordWorkerAiUse).toHaveBeenCalledExactlyOnceWith("brand-1", {
+      purpose: "alert_summary", model: "gemini-3.8-flash", tokens_in: 1000 * calls, tokens_out: 200 * calls, cost_usd: expect.closeTo(0.003 * calls),
+    });
+  });
+
+  it("records the cost of a run that failed, and does not fail one whose cost cannot be saved", async () => {
+    mockApify({ status: "FAILED", usd: 0.004 });
+    await expect(processApifyRun(jobFor("run-f"))).rejects.toThrow(/FAILED/);
+    expect(db.recordCheckCost).toHaveBeenCalledWith("run-f", 0.004);
+
+    mockApify({ products: [PRICE_CHANGE_PRODUCT], usd: 0.004 });
+    db.recordCheckCost.mockRejectedValueOnce(new Error("down"));
+    db.getBaseline.mockResolvedValue([{ product_handle: "widget", last_price: 20 }]);
+    await processApifyRun(jobFor("run-ok"));
+    expect(db.updateScrapeRunStatus).toHaveBeenCalledWith("run-ok", "succeeded", undefined, "ds-1", "SUCCEEDED");
   });
 
   it("uses operator-provided business details when interpreting a detected change", async () => {
@@ -201,6 +239,70 @@ describe("processApifyRun", () => {
     }, 10_000);
   });
 
+  describe("an owner who never discounts", () => {
+    const answer = (recommended_action: string) => ({ summary: "s", impact: "i", recommended_action, impact_score: 50, move_channel: "store" });
+    const run = async () => {
+      mockApify({ products: [PRICE_CHANGE_PRODUCT] });
+      db.getBaseline.mockResolvedValue([{ product_handle: "widget", last_price: 40 }]);
+      db.getBrandProfile.mockResolvedValue({ name: "Acme Co", pricing_posture: "never_discount" });
+      await processApifyRun(jobFor("run-posture"));
+      return db.persistProcessedRun.mock.calls[0][0].alerts[0];
+    };
+
+    it("asks again when told to cut a price, saying what was wrong", async () => {
+      model.json.mockResolvedValueOnce(answer("Match their price.")).mockResolvedValueOnce(answer("Add free shipping."));
+      expect(await run()).toMatchObject({ recommended_action: "Add free shipping.", ai_available: true });
+      expect(model.json.mock.calls[1][0]).toMatch(/"Match their price"[\s\S]*ruled out price cuts/);
+    });
+
+    it("saves the alert without an action when it insists", async () => {
+      model.json.mockResolvedValue(answer("Match their price."));
+      expect(await run()).toMatchObject({ summary: "s", recommended_action: "", move_channel: null, ai_available: true });
+      expect(model.json).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe("the owner's main products", () => {
+    const BRAND = {
+      name: "Acme Co",
+      active_channels: ["email_sms_klaviyo"],
+      hero_products: [{ title: "Morning Ritual", handle: null, price: 21, category: null, margin_tier: null }],
+    };
+    const run = async (reply: object) => {
+      mockApify({ products: [PRICE_CHANGE_PRODUCT] });
+      db.getBaseline.mockResolvedValue([{ product_handle: "widget", last_price: 10 }]);
+      db.getBrandProfile.mockResolvedValue(BRAND);
+      modelReply(JSON.stringify({ summary: "s", impact: "i", recommended_action: "r", ...reply }));
+      await processApifyRun(jobFor("run-match"));
+      return db.persistProcessedRun.mock.calls[0][0].alerts[0];
+    };
+
+    it("asks which one the change competes with, and where to act", async () => {
+      const alert = await run({ matched_product: "morning ritual", move_channel: "email_sms_klaviyo" });
+      expect(alert).toMatchObject({ severity: "high", matched_product: "Morning Ritual", move_channel: "email_sms_klaviyo" });
+      const [prompt, schema] = model.json.mock.calls[0];
+      expect(schema.properties.matched_product.enum).toEqual(["Morning Ritual", "none"]);
+      expect(schema.properties.move_channel.enum).toEqual(["store", "email_sms_klaviyo"]);
+      expect(prompt).toContain("matched_product");
+    });
+
+    it("lowers a change that touches none of them, and keeps what it was", async () => {
+      const alert = await run({ matched_product: "none", move_channel: "store" });
+      expect(alert).toMatchObject({ severity: "low", matched_product: null, facts: { lowered_from: "high" } });
+    });
+
+    it.each([["Evening Ritual"], [undefined], [7]])("does not lower on an answer that is not on the list: %s", async (answer) => {
+      const alert = await run({ matched_product: answer, move_channel: "tiktok_ads_shop" });
+      expect(alert).toMatchObject({ severity: "high", matched_product: null, move_channel: null });
+      expect(alert.facts).not.toHaveProperty("lowered_from");
+    });
+
+    it("does not lower anything when the model could not be reached", async () => {
+      model.configured.current = false;
+      expect(await run({})).toMatchObject({ severity: "high", ai_available: false });
+    });
+  });
+
   it("records what the run collected, even on a first run that raises no price alerts", async () => {
     mockApify({ products: [PRICE_CHANGE_PRODUCT] });
     await processApifyRun(jobFor("run-collected"));
@@ -250,6 +352,101 @@ describe("processApifyRun", () => {
     expect(db.recordRunError).toHaveBeenCalledWith("comp-1", expect.stringMatching(/empty dataset/));
   });
 
+  it("raises no alert for a signal that is switched off, but keeps its Baseline current", async () => {
+    db.getCompetitorForRun.mockResolvedValue({ ...COMPETITOR, requestedSignals: null, enabledSignals: ["inventory_status"] });
+    db.getBaseline.mockResolvedValue([{ product_handle: "widget", last_price: 10 }]);
+    mockApify({ products: [PRICE_CHANGE_PRODUCT] });
+
+    await processApifyRun(jobFor("run-off"));
+
+    const saved = db.persistProcessedRun.mock.calls[0][0];
+    expect(saved.alerts).toEqual([]);
+    expect(saved.baseline[0].last_price).toBe(20);
+  });
+
+  describe("the owner's choice of products", () => {
+    const scopeOf = (over: object = {}) => ({
+      mode: "count",
+      version: 2,
+      chosen: 5,
+      handles: [],
+      read_by: "catalogue",
+      read_limit: 5,
+      ...over,
+    });
+    const MUG = { ...PRICE_CHANGE_PRODUCT, url: "https://acme.example/products/mug", title: "Mug" };
+
+    it("stamps the products a first check picked, and records what was found against what was chosen", async () => {
+      db.getCompetitorForRun.mockResolvedValue({ ...COMPETITOR, scope: scopeOf() });
+      mockApify({ products: [PRICE_CHANGE_PRODUCT, MUG] });
+
+      await processApifyRun(jobFor("run-pick"));
+
+      const saved = db.persistProcessedRun.mock.calls[0][0];
+      expect(saved.baseline.map((row: { scope_version: number }) => row.scope_version)).toEqual([2, 2]);
+      expect(saved.observations).toHaveLength(2);
+      expect(db.recordRunCollected).toHaveBeenCalledWith(
+        "run-pick",
+        expect.objectContaining({ products: 2, scope: { mode: "count", chosen: 5, monitoring: 2, may_have_more: false, missing: 0 } }),
+      );
+    });
+
+    it("only starts the clock the first time a product is missing", async () => {
+      db.getCompetitorForRun.mockResolvedValue({ ...COMPETITOR, scope: scopeOf({ mode: "whole_store", chosen: null, read_limit: 500 }) });
+      db.getBaseline.mockResolvedValue([
+        { product_handle: "widget", last_price: 20, scope_version: 2 },
+        { product_handle: "mug", last_price: 20, scope_version: 2 },
+      ]);
+      mockApify({ products: [PRICE_CHANGE_PRODUCT] });
+
+      await processApifyRun(jobFor("run-missing"));
+
+      expect(db.persistProcessedRun.mock.calls[0][0]).toMatchObject({ alerts: [], removed: undefined, newlyMissing: ["mug"] });
+    });
+
+    it("reports a removal once it has lasted, and takes the product out of the monitored set", async () => {
+      db.getCompetitorForRun.mockResolvedValue({ ...COMPETITOR, scope: scopeOf({ mode: "whole_store", chosen: null, read_limit: 500 }) });
+      db.getBaseline.mockResolvedValue([
+        { product_handle: "widget", last_price: 20, scope_version: 2 },
+        { product_handle: "mug", last_price: 20, scope_version: 2, missing_since: new Date(Date.now() - 3 * 86_400_000) },
+      ]);
+      mockApify({ products: [PRICE_CHANGE_PRODUCT] });
+      modelReply('{"summary":"s","impact":"i","recommended_action":"r"}');
+
+      await processApifyRun(jobFor("run-removed"));
+
+      const saved = db.persistProcessedRun.mock.calls[0][0];
+      expect(saved.alerts.map((a: { signal_type: string }) => a.signal_type)).toEqual(["catalog_change"]);
+      expect(saved.removed).toEqual({ scopeVersion: 2, handles: ["mug"] });
+    });
+
+    it("leaves the monitored set alone when this run was not checking the catalogue", async () => {
+      db.getCompetitorForRun.mockResolvedValue({
+        ...COMPETITOR,
+        requestedSignals: ["sku_price_change"],
+        scope: scopeOf({ mode: "whole_store", chosen: null, read_limit: 500 }),
+      });
+      db.getBaseline.mockResolvedValue([{ product_handle: "mug", last_price: 20, scope_version: 2 }]);
+      mockApify({ products: [PRICE_CHANGE_PRODUCT] });
+
+      await processApifyRun(jobFor("run-partial"));
+
+      const saved = db.persistProcessedRun.mock.calls[0][0];
+      expect(saved.alerts).toEqual([]);
+      expect(saved.removed).toBeUndefined();
+      expect(saved.newlyMissing).toEqual([]);
+      expect(saved.baseline[0]).toMatchObject({ product_handle: "widget", scope_version: null });
+    });
+
+    it("explains a refused read in words the owner can use, and saves nothing", async () => {
+      db.getCompetitorForRun.mockResolvedValue({ ...COMPETITOR, scope: scopeOf({ read_by: "names", read_limit: 26 }) });
+      mockApify({ products: [] });
+
+      await expect(processApifyRun(jobFor("run-refused"))).rejects.toThrow(/did not return any of the products/);
+      expect(db.persistProcessedRun).not.toHaveBeenCalled();
+    });
+  });
+
   it("throws and records the error when the run did not succeed", async () => {
     mockApify({ status: "FAILED" });
 
@@ -293,7 +490,7 @@ describe("processApifyRun", () => {
     expect(db.persistProcessedRun.mock.calls[0][0].baseline).toHaveLength(1);
   });
 
-  it("writes a baseline-established alert on a competitor's first run, without touching the parity-tested diff branches", async () => {
+  it("writes a baseline-established alert on a competitor's first run", async () => {
     // Default beforeEach baseline is already [] — a genuine first run.
     mockApify({ products: [PRICE_CHANGE_PRODUCT] });
     modelReply('{"summary":"First look at this competitor.","impact":"Baseline for future comparisons.","recommended_action":"None needed yet."}');

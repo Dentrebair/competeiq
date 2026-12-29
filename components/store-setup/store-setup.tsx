@@ -5,22 +5,27 @@ import { useState, useTransition, type FormEvent } from "react";
 import { readStoreDraft, saveBrandProfile, saveBusinessContext } from "@/app/actions/onboarding";
 import { DiscoveryProgress } from "@/components/discovery/discovery-progress";
 import { useDiscovery } from "@/components/discovery/use-discovery";
+import { BrandRules } from "@/components/store-setup/brand-rules";
+import { BusinessProfileForm, StageChoice } from "@/components/store-setup/business-profile";
 import { CompetitorPicker } from "@/components/store-setup/competitor-picker";
+import { EMPTY_MERCHANT_PROFILE, isSelling, type BusinessStage } from "@/lib/merchant-profile";
 import { MAX_DESCRIPTION_CHARS } from "@/lib/store-input";
 import { MAX_BRAND_CONTEXT_CHARS } from "@/lib/brand-profile-draft";
-import type { BrandProfile, CompetitorSuggestion } from "@/lib/types/database";
+import type { BrandProfile, BrandRule, CompetitorSuggestion } from "@/lib/types/database";
 
 export function StoreSetup({
   profile,
   initialSuggestions,
+  initialRules = [],
   openSlots,
 }: {
   profile: BrandProfile | null;
   initialSuggestions?: CompetitorSuggestion[];
+  initialRules?: BrandRule[];
   /** Free-tier competitor slots still open. The picker cannot select more than this. */
   openSlots: number;
 }) {
-  const [mode, setMode] = useState<"url" | "description">(profile?.catalogue_source === "described" ? "description" : "url");
+  const [stage, setStage] = useState<BusinessStage | null>(profile?.stage ?? null);
   const [url, setUrl] = useState(profile?.url ?? "");
   const [description, setDescription] = useState("");
   const [priorities, setPriorities] = useState(profile?.priorities ?? "");
@@ -29,6 +34,9 @@ export function StoreSetup({
   const [stockConstraints, setStockConstraints] = useState(profile?.stock_constraints ?? "");
   const [targetCustomer, setTargetCustomer] = useState(profile?.target_customer ?? "");
   const [verified, setVerified] = useState(Boolean(profile?.url));
+  // A search saves what it learns against the stage already stored, so before launch the
+  // two have to agree: a description cannot replace the address of a store still down as live.
+  const [savedStage, setSavedStage] = useState<BusinessStage | null>(profile?.stage ?? null);
   const [error, setError] = useState<string | null>(null);
   const [contextStatus, setContextStatus] = useState<string | null>(null);
   const { state, start, stop, remove } = useDiscovery(initialSuggestions ?? []);
@@ -36,12 +44,11 @@ export function StoreSetup({
   const [, startSaving] = useTransition();
   const [savingContext, startSavingContext] = useTransition();
   const running = state.status === "running";
-  const shownError = error ?? state.error;
+  const selling = isSelling(stage);
+  const canDiscover = selling ? verified : savedStage ? savedStage === stage : Boolean(description.trim());
 
-  const runDiscovery = () => {
-    setError(null);
-    start({ mode: "profile" });
-  };
+  const runDiscovery = () => start({ mode: "profile" });
+  const discover = () => (!selling && description.trim() ? start({ mode: "input", input: description }) : runDiscovery());
 
   const verifyUrl = () =>
     startReading(async () => {
@@ -61,11 +68,6 @@ export function StoreSetup({
         setError(result.error);
       }
     });
-
-  const discoverCompetitors = () => {
-    setError(null);
-    start({ mode: "input", input: description });
-  };
 
   const saveContext = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -90,11 +92,64 @@ export function StoreSetup({
           </p>
         </div>
 
+        <StageChoice value={stage} onChange={setStage} />
+
+        {selling ? (
+          <section className="mb-6 rounded-2xl border border-border bg-surface p-6 shadow-sm">
+            <h2 className="text-xl font-bold tracking-tight text-ink">Your store</h2>
+            <label htmlFor="url" className="mt-4 block text-sm font-semibold text-ink">
+              Your store URL
+            </label>
+            <div className="mt-2 flex gap-2">
+              <input
+                id="url"
+                type="url"
+                value={url}
+                onChange={(e) => {
+                  setUrl(e.target.value);
+                  setVerified(false);
+                }}
+                placeholder="yourstore.com"
+                disabled={verified}
+                className="min-w-0 flex-1 rounded-lg border border-border bg-surface px-4 py-3 text-base text-ink placeholder:text-ink-faint focus:border-accent focus:outline-2 focus:outline-offset-0 focus:outline-accent disabled:bg-surface-sunken disabled:opacity-50"
+              />
+              {verified ? (
+                <div className="flex items-center justify-center rounded-lg bg-sev-low-wash px-4" role="status">
+                  <span aria-hidden className="text-2xl text-sev-low">✓</span>
+                  <span className="sr-only">Store verified</span>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={verifyUrl}
+                  disabled={reading || !url.trim()}
+                  className="whitespace-nowrap rounded-lg bg-accent px-4 py-3 text-base font-semibold text-accent-contrast transition-all hover:bg-accent-hover disabled:opacity-60"
+                >
+                  {reading ? "Verifying…" : "Verify store"}
+                </button>
+              )}
+            </div>
+            {error ? <ErrorNote>{error}</ErrorNote> : null}
+          </section>
+        ) : null}
+
+        {stage ? (
+          <BusinessProfileForm
+            stage={stage}
+            profile={profile ?? EMPTY_MERCHANT_PROFILE}
+            currency={profile?.currency ?? null}
+            storeVerified={verified}
+            onSaved={() => setSavedStage(stage)}
+          />
+        ) : null}
+
+        <BrandRules initial={initialRules} />
+
         <form
           onSubmit={saveContext}
           className="mb-6 rounded-2xl border border-border bg-surface p-6 shadow-sm"
         >
-          <h2 className="text-xl font-bold tracking-tight text-ink">Your business context</h2>
+          <h2 className="text-xl font-bold tracking-tight text-ink">Anything else we should know? (optional)</h2>
           <p className="mt-2 text-sm leading-relaxed text-ink-muted">
             Keep your store as context, not as a monitored competitor. These details help tailor
             competitor discovery, alert explanations, briefings, and deeper analysis. You can leave
@@ -186,139 +241,52 @@ export function StoreSetup({
           </div>
         </form>
 
-        {/* Main card */}
-        <div className="rounded-2xl border border-border bg-surface p-8 shadow-sm">
-          {/* Mode toggle */}
-          <div className="mb-8 flex gap-3 rounded-xl bg-surface-sunken p-1">
-            <button
-              onClick={() => {
-                setMode("url");
-                setError(null);
-              }}
-              className={`flex-1 rounded-lg px-4 py-3 text-base font-semibold transition-all ${
-                mode === "url"
-                  ? "bg-accent text-accent-contrast shadow-sm"
-                  : "text-ink-muted hover:text-ink"
-              }`}
-            >
-              I have a website
-            </button>
-            <button
-              onClick={() => {
-                setMode("description");
-                setError(null);
-              }}
-              className={`flex-1 rounded-lg px-4 py-3 text-base font-semibold transition-all ${
-                mode === "description"
-                  ? "bg-accent text-accent-contrast shadow-sm"
-                  : "text-ink-muted hover:text-ink"
-              }`}
-            >
-              No website yet
-            </button>
-          </div>
-
-          {/* URL Mode */}
-          {mode === "url" && (
-            <div className="space-y-5">
-              <div>
-                <label htmlFor="url" className="block text-sm font-semibold text-ink">
-                  Your store URL
+        {stage ? (
+          <section className="rounded-2xl border border-border bg-surface p-6 shadow-sm">
+            <h2 className="text-xl font-bold tracking-tight text-ink">Find your competitors</h2>
+            {selling ? (
+              <p className="mt-2 text-sm leading-relaxed text-ink-muted">
+                {verified
+                  ? "We search the web for stores that sell similar products to similar customers."
+                  : "Verify your store address above first."}
+              </p>
+            ) : (
+              <>
+                <label htmlFor="description" className="mt-4 block text-sm font-semibold text-ink">
+                  Describe your idea (optional)
                 </label>
                 <p className="mt-1 text-sm text-ink-faint">
-                  Enter your Shopify store domain for verification
-                </p>
-                <div className="mt-3 flex gap-2">
-                  <input
-                    id="url"
-                    type="url"
-                    value={url}
-                    onChange={(e) => {
-                      setUrl(e.target.value);
-                      setVerified(false);
-                    }}
-                    placeholder="yourstore.myshopify.com"
-                    disabled={verified}
-                    className="flex-1 rounded-lg border border-border bg-surface px-4 py-3 text-base text-ink placeholder:text-ink-faint focus:border-accent focus:outline-2 focus:outline-offset-0 focus:outline-accent disabled:bg-surface-sunken disabled:opacity-50"
-                  />
-                  {verified && (
-                    <div
-                      className="flex items-center justify-center rounded-lg bg-sev-low-wash px-4"
-                      role="status"
-                    >
-                      <span aria-hidden className="text-2xl text-sev-low">✓</span>
-                      <span className="sr-only">Store verified</span>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {!verified ? (
-                <button
-                  onClick={verifyUrl}
-                  disabled={reading || !url.trim()}
-                  className="w-full rounded-lg bg-accent px-4 py-3 text-base font-semibold text-accent-contrast transition-all hover:bg-accent-hover disabled:opacity-60"
-                >
-                  {reading ? "Verifying…" : "Verify store"}
-                </button>
-              ) : (
-                <button
-                  onClick={runDiscovery}
-                  disabled={running}
-                  className="w-full rounded-lg bg-accent px-4 py-3 text-base font-semibold text-accent-contrast transition-all hover:bg-accent-hover disabled:opacity-60"
-                >
-                  {running ? "Finding competitors…" : "Find competitors"}
-                </button>
-              )}
-
-              {shownError && (
-                <div role="alert" className="rounded-lg border border-sev-critical bg-sev-critical-wash px-4 py-3">
-                  <p className="text-sm font-medium text-sev-critical">{shownError}</p>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Description Mode */}
-          {mode === "description" && (
-            <div className="space-y-5">
-              <div>
-                <label htmlFor="description" className="block text-sm font-semibold text-ink">
-                  Describe your business
-                </label>
-                <p className="mt-1 text-sm text-ink-faint">
-                  What you sell, your target customers, and how you&apos;d position yourself
+                  More detail finds closer matches: what you&apos;ll sell, to whom, and what sets it apart
                 </p>
                 <textarea
                   id="description"
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  rows={5}
+                  rows={4}
                   maxLength={MAX_DESCRIPTION_CHARS}
                   placeholder="E.g., Premium outdoor gear for hikers and campers, 25-55 years old, eco-conscious buyers willing to pay for quality."
                   className="mt-3 w-full rounded-lg border border-border bg-surface px-4 py-3 text-base text-ink placeholder:text-ink-faint focus:border-accent focus:outline-2 focus:outline-offset-0 focus:outline-accent"
                 />
-                <p className="mt-2 text-xs text-ink-faint">
-                  {description.length}/{MAX_DESCRIPTION_CHARS} characters
-                </p>
-              </div>
+                {!canDiscover ? (
+                  <p className="mt-2 text-sm text-ink-muted">
+                    {savedStage ? "Save your answers above to start." : "Save your answers above, or describe your idea, to start."}
+                  </p>
+                ) : null}
+              </>
+            )}
 
-              <button
-                onClick={discoverCompetitors}
-                disabled={running || !description.trim()}
-                className="w-full rounded-lg bg-accent px-4 py-3 text-base font-semibold text-accent-contrast transition-all hover:bg-accent-hover disabled:opacity-60"
-              >
-                {running ? "Finding competitors…" : "Find competitors"}
-              </button>
+            <button
+              type="button"
+              onClick={discover}
+              disabled={running || !canDiscover}
+              className="mt-4 w-full rounded-lg bg-accent px-4 py-3 text-base font-semibold text-accent-contrast transition-all hover:bg-accent-hover disabled:opacity-60"
+            >
+              {running ? "Finding competitors…" : "Find competitors"}
+            </button>
 
-              {shownError && (
-                <div role="alert" className="rounded-lg border border-sev-critical bg-sev-critical-wash px-4 py-3">
-                  <p className="text-sm font-medium text-sev-critical">{shownError}</p>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
+            {state.error ? <ErrorNote>{state.error}</ErrorNote> : null}
+          </section>
+        ) : null}
 
         {running ? <DiscoveryProgress state={state} onStop={stop} className="mt-8" /> : null}
 
@@ -334,5 +302,13 @@ export function StoreSetup({
         />
       </div>
     </main>
+  );
+}
+
+function ErrorNote({ children }: { children: string }) {
+  return (
+    <div role="alert" className="mt-4 rounded-lg border border-sev-critical bg-sev-critical-wash px-4 py-3">
+      <p className="text-sm font-medium text-sev-critical">{children}</p>
+    </div>
   );
 }

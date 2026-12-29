@@ -1,4 +1,5 @@
 import { readStoreDraft, readStoreDraftFromDescription, saveBrandProfile } from "@/app/actions/onboarding";
+import { aiSpendingStop } from "@/lib/ai-usage";
 import { requireUserOrRespond } from "@/lib/dal";
 import { MAX_SEARCH_ROUNDS } from "@/lib/discovery-config";
 import type { DiscoveryFrame, DiscoveryRequest } from "@/lib/discovery-frames";
@@ -76,6 +77,10 @@ export async function POST(request: Request) {
   if (typeof parsed === "string") return Response.json({ error: parsed }, { status: 400 });
   const req = parsed;
 
+  const supabase = await createClient();
+  const stop = await aiSpendingStop(supabase);
+  if (stop) return Response.json({ error: stop.error }, { status: stop.status });
+
   // Stops the work when the reader goes away, so closing the page stops the spend.
   const upstream = new AbortController();
   let cancelled = false;
@@ -91,7 +96,6 @@ export async function POST(request: Request) {
       };
 
       try {
-        const supabase = await createClient();
         const rounds = req.mode === "alternatives" ? 1 : MAX_SEARCH_ROUNDS;
         const progress = createProgress({ profile: req.mode === "input", rounds });
 
@@ -140,9 +144,13 @@ export async function POST(request: Request) {
           supabase.from("competitor_suggestions").select("domain"),
         ]);
 
-        const profile = profileRow as BrandProfile | null;
+        const stored = profileRow as BrandProfile | null;
+        // Before launch there is no store to take categories from, so what the owner
+        // plans to sell is what a match is scored on.
+        const profile =
+          stored?.target_niche && !stored.categories.length ? { ...stored, categories: [stored.target_niche] } : stored;
         if (req.mode !== "alternatives" && !profile) {
-          send({ type: "error", message: "Read your store first. Suggestions are based on what you sell." });
+          send({ type: "error", message: "Tell us about your business in Store setup first. Suggestions are based on what you sell." });
           return;
         }
 

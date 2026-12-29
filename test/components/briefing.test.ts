@@ -35,7 +35,7 @@ describe("DailyBriefing", () => {
   it("shows the same decision chain as Alerts: severity vs impact, action, advisory and feedback", () => {
     const out = render();
     expect(out).toContain("72%");
-    expect(out).toContain("Severity is the size of the move");
+    expect(out).toContain("Severity comes from fixed rules about the move");
     expect(out).toContain("Suggested response");
     expect(out).toContain("Review the price of your 250g bag.");
     expect(out).toContain("Nothing here changes your store");

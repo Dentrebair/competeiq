@@ -1,5 +1,12 @@
+import type { LaunchPlan } from "@/lib/blueprint/plan";
+import type { BlueprintReport } from "@/lib/blueprint/report";
+import type { DraftContent, DraftFeedback } from "@/lib/agent/draft";
+import type { AlertFacts } from "@/lib/alert-events";
 import type { MatchPart } from "@/lib/competitor-match";
 import type { RunSummary } from "@/lib/pipeline/run-summary";
+import type { RunScope } from "@/lib/pipeline/run-scope";
+import type { ScopeColumns } from "@/lib/monitoring-scope";
+import type { MerchantProfile, SalesChannel } from "@/lib/merchant-profile";
 import type { CompatEvidence, CompatResult, CompatStatus } from "@/lib/store-compat";
 
 /**
@@ -148,7 +155,11 @@ export type Competitor = {
   url: string;
   active: boolean;
   created_at: string;
-}
+  /** Goes up each time a choice of products is saved. Set by a trigger, never written by the app (supabase/30). */
+  scope_version: number;
+  /** Whether checks run without anyone pressing Run now. Off until the owner switches it on (supabase/32). */
+  auto_check: boolean;
+} & ScopeColumns
 
 export type ScrapeRunStatus = "running" | "processing" | "succeeded" | "failed";
 
@@ -179,6 +190,8 @@ export type ScrapeRun = {
   retry_count: number;
   /** What the run pulled from the store (supabase/27). Null until it succeeds, and on earlier runs. */
   collected: RunSummary | null;
+  /** The choice of products this run was started with (supabase/30). Null on earlier and refused runs. */
+  scope: RunScope | null;
 }
 
 /**
@@ -260,6 +273,16 @@ export type Alert = {
   is_read: boolean;
   read_at: string | null;
   dedupe_key: string | null;
+
+  // Added by 33-growth-alerts.sql, all owned by the worker. Null on older alerts.
+
+  /** What the signal turned out to be (lib/alert-events.ts). */
+  event: string | null;
+  facts: AlertFacts | null;
+  /** The owner's main product this competes with, exactly as they named it. */
+  matched_product: string | null;
+  /** Where the suggested move happens: "store" or a sales channel. */
+  move_channel: string | null;
 }
 
 export type Digest = {
@@ -341,7 +364,7 @@ export type CatalogueSource = "confirmed" | "page_data" | "inferred" | "describe
  * tier — no storefront publishes machine-readable positioning. Do not render
  * them with the same certainty as the catalogue figures.
  */
-export type FeedbackVerdict = "useful" | "not_useful" | "acted_on";
+export type FeedbackVerdict = "useful" | "not_useful" | "acted_on" | "drove_results";
 export type FeedbackReason = "wrong_priority" | "not_enough_evidence" | "missing_constraint" | "not_relevant" | "other";
 
 /**
@@ -349,6 +372,69 @@ export type FeedbackReason = "wrong_priority" | "not_enough_evidence" | "missing
  * `choice = 'chosen'` is not proof the option worked, and `outcome` is only ever
  * the operator's own later answer.
  */
+/** One of the owner's own rules for what the app may suggest. Null channel: everywhere. */
+export type BrandRule = {
+  id: string;
+  brand_id: string;
+  channel: SalesChannel | null;
+  rule_text: string;
+  created_at: string;
+}
+
+/** One attempt at a channel draft, whatever became of it. Written once, never changed. */
+export type AgentRun = {
+  trace_id: string;
+  brand_id: string;
+  trigger_type: "alert" | "blueprint";
+  alert_id: number | null;
+  blueprint_id: string | null;
+  purpose: "channel_draft" | "launch_plan" | "product_groups" | null;
+  channel: SalesChannel | null;
+  model: string;
+  outcome: "draft" | "fallback" | "error" | "cancelled";
+  tools_called: string[];
+  repair_attempts: number;
+  guardrail_fails: string[];
+  tokens_in: number;
+  tokens_out: number;
+  cost_usd: number;
+  latency_ms: number;
+  created_at: string;
+}
+
+/** A draft that passed the checks. Writing another keeps this one; the newest is shown. */
+export type ChannelDraft = {
+  id: string;
+  trace_id: string;
+  brand_id: string;
+  /** What it was written for: an alert or a Blueprint, never both. */
+  alert_id: number | null;
+  blueprint_id: string | null;
+  event: string | null;
+  channel: SalesChannel;
+  draft: DraftContent;
+  feedback: DraftFeedback | null;
+  feedback_at: string | null;
+  created_at: string;
+}
+
+/** A Launch Blueprint (supabase/35). The worker writes the comparison, the app adds the plan. */
+export type Blueprint = {
+  id: string;
+  brand_id: string;
+  status: "generating" | "ready" | "failed";
+  report: BlueprintReport | null;
+  error: string | null;
+  requested_at: string;
+  generated_at: string | null;
+  plan: LaunchPlan | null;
+  plan_at: string | null;
+  plan_feedback: DraftFeedback | null;
+  plan_feedback_at: string | null;
+}
+
+export type AgentCacheEntry = { brand_id: string; key: string; value: string; expires_at: string }
+
 export type OptionFeedback = {
   alert_id: number;
   approach: string;
@@ -358,6 +444,31 @@ export type OptionFeedback = {
   chosen_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+/** One customer of the app, and what it may use (supabase/36). A login sees only its own. */
+export type BrandRow = {
+  id: string;
+  name: string;
+  active: boolean;
+  max_competitors: number;
+  max_checks_per_day: number;
+  max_ai_usd_per_day: number;
+  created_at: string;
+}
+
+/** What a brand's checks and AI use cost. Added to, never changed. */
+export type UsageEntry = {
+  id: number;
+  brand_id: string;
+  kind: "check_started" | "check_cost" | "ai";
+  purpose: string | null;
+  model: string | null;
+  tokens_in: number;
+  tokens_out: number;
+  cost_usd: number;
+  run_id: string | null;
+  created_at: string;
 }
 
 /** The operator's verdict on one alert's recommendation. App-owned; the worker never reads it. */
@@ -394,7 +505,7 @@ export type BrandProfile = {
   last_read_at: string | null;
   created_at: string;
   updated_at: string;
-}
+} & MerchantProfile;
 
 /** What a verification fetch actually found on a suggested competitor's site. */
 export type SuggestionEvidence = {
@@ -483,6 +594,7 @@ export type Conversation = {
   id: string;
   alert_id: number | null;
   digest_id: string | null;
+  blueprint_id: string | null;
   /** Where on the screen it was opened from — 'impact', 'recommendation', … */
   anchor: string | null;
   title: string | null;
@@ -532,8 +644,8 @@ export interface Database {
       competitors: {
         Row: Competitor;
         Insert: Pick<Competitor, "name" | "domain" | "url"> &
-          Partial<Pick<Competitor, "id" | "active">>;
-        Update: Partial<Pick<Competitor, "name" | "domain" | "url" | "active">>;
+          Partial<Pick<Competitor, "id" | "active"> & ScopeColumns>;
+        Update: Partial<Pick<Competitor, "name" | "domain" | "url" | "active" | "auto_check"> & ScopeColumns>;
         Relationships: [];
       };
       alerts: {
@@ -621,6 +733,7 @@ export interface Database {
               | "audience" | "positioning" | "priorities" | "notes"
               | "margin_limits" | "stock_constraints" | "target_customer"
               | "last_read_at"
+              | keyof MerchantProfile
             >
           >;
         Update: Partial<
@@ -631,6 +744,7 @@ export interface Database {
             | "audience" | "positioning" | "priorities" | "notes"
             | "margin_limits" | "stock_constraints" | "target_customer"
             | "last_read_at"
+            | keyof MerchantProfile
           >
         >;
         Relationships: [];
@@ -671,6 +785,59 @@ export interface Database {
         Relationships: [];
       };
 
+      /** Limits are changed in the SQL editor, never by the app. */
+      brands: {
+        Row: BrandRow;
+        Insert: Record<string, never>;
+        Update: Record<string, never>;
+        Relationships: [];
+      };
+
+      usage_log: {
+        Row: UsageEntry;
+        Insert: { kind: "ai" } & Pick<UsageEntry, "purpose" | "model" | "tokens_in" | "tokens_out" | "cost_usd">;
+        Update: Record<string, never>;
+        Relationships: [];
+      };
+
+      brand_rules: {
+        Row: BrandRule;
+        Insert: Pick<BrandRule, "rule_text"> & Partial<Pick<BrandRule, "channel">>;
+        Update: Record<string, never>;
+        Relationships: [];
+      };
+
+      agent_runs: {
+        Row: AgentRun;
+        Insert: Omit<AgentRun, "trace_id" | "brand_id" | "created_at" | "alert_id" | "blueprint_id"> &
+          Partial<Pick<AgentRun, "alert_id" | "blueprint_id">>;
+        Update: Record<string, never>;
+        Relationships: [];
+      };
+
+      channel_drafts: {
+        Row: ChannelDraft;
+        Insert: Pick<ChannelDraft, "trace_id" | "event" | "channel" | "draft"> &
+          Partial<Pick<ChannelDraft, "alert_id" | "blueprint_id">>;
+        Update: Partial<Pick<ChannelDraft, "feedback" | "feedback_at">>;
+        Relationships: [];
+      };
+
+      blueprints: {
+        Row: Blueprint;
+        /** The app only opens the row; the worker fills in the comparison. */
+        Insert: { status?: "generating" };
+        Update: Partial<Pick<Blueprint, "plan" | "plan_at" | "plan_feedback" | "plan_feedback_at">>;
+        Relationships: [];
+      };
+
+      agent_cache: {
+        Row: AgentCacheEntry;
+        Insert: Pick<AgentCacheEntry, "key" | "value" | "expires_at">;
+        Update: Partial<Pick<AgentCacheEntry, "key" | "value" | "expires_at">>;
+        Relationships: [];
+      };
+
       option_feedback: {
         Row: OptionFeedback;
         Insert: Pick<OptionFeedback, "alert_id" | "approach" | "choice"> &
@@ -699,11 +866,11 @@ export interface Database {
       conversations: {
         Row: Conversation;
         /**
-         * A CHECK requires alert_id or digest_id. Both are optional here because
+         * A CHECK requires one of alert_id, digest_id and blueprint_id. All are optional here because
          * TypeScript cannot express "at least one of these" without a union that
          * makes every call site awkward — the database is the enforcement.
          */
-        Insert: Partial<Pick<Conversation, "alert_id" | "digest_id" | "anchor" | "title">>;
+        Insert: Partial<Pick<Conversation, "alert_id" | "digest_id" | "blueprint_id" | "anchor" | "title">>;
         /** The anchor is set once and never moved; only the title is editable. */
         Update: Partial<Pick<Conversation, "title">>;
         Relationships: [];
@@ -727,6 +894,18 @@ export interface Database {
     };
     Functions: {
       reap_stale_digests: {
+        Args: { max_age?: string };
+        Returns: number;
+      };
+      ai_spent_today: {
+        Args: Record<string, never>;
+        Returns: number;
+      };
+      claim_check: {
+        Args: Record<string, never>;
+        Returns: boolean;
+      };
+      reap_stale_blueprints: {
         Args: { max_age?: string };
         Returns: number;
       };

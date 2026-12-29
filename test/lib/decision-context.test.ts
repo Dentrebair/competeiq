@@ -7,6 +7,7 @@ import {
   profileChangedSince,
   type DecisionProfile,
 } from "@/lib/decision-context";
+import { EMPTY_MERCHANT_PROFILE } from "@/lib/merchant-profile";
 
 const profile = (over: Partial<DecisionProfile> = {}): DecisionProfile => ({
   name: "Acme",
@@ -24,6 +25,7 @@ const profile = (over: Partial<DecisionProfile> = {}): DecisionProfile => ({
   stock_constraints: null,
   target_customer: null,
   updated_at: "2026-10-01T00:00:00Z",
+  ...EMPTY_MERCHANT_PROFILE,
   ...over,
 });
 
@@ -31,6 +33,25 @@ const bySource = (items: ReturnType<typeof contextItems>) =>
   Object.fromEntries(items.map((item) => [item.label, item.source]));
 
 describe("contextItems", () => {
+  it("lists the Store setup answers in words, as stated", () => {
+    const items = contextItems(
+      profile({
+        stage: "growth",
+        pricing_posture: "never_discount",
+        priority_90d: "protect_margin",
+        active_channels: ["seo"],
+        hero_products: [{ title: "Dark Roast", handle: null, price: 20, category: null, margin_tier: "high" }],
+      }),
+    );
+    expect(items.slice(0, 5)).toEqual([
+      { label: "Stage", value: "Selling, $1M a year or more", source: "stated" },
+      { label: "Main goal, next 90 days", value: "Protect our margin", source: "stated" },
+      { label: "Discounts", value: "We never discount", source: "stated" },
+      { label: "Main products", value: "Dark Roast (USD 20.00, high margin)", source: "stated" },
+      { label: "Sales channels", value: "Search engines (SEO)", source: "stated" },
+    ]);
+  });
+
   it("is empty without a profile", () => {
     expect(contextItems(null)).toEqual([]);
   });

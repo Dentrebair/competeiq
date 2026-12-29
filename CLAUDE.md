@@ -1,7 +1,7 @@
 ## Project: REAL-LEAD
 
 ### What it is
-Single-client competitor intelligence platform for ecommerce and D2C brands. Monitors competitor websites 24/7 and delivers AI-interpreted alerts when something commercially meaningful changes — price drops, catalog launches, promotions, ad creatives, website changes, newsletter campaigns.
+Competitor intelligence platform for ecommerce and D2C brands. A few invited brands share one app, each with its own login and data (ADR-0011). Monitors competitor websites 24/7 and delivers AI-interpreted alerts when something commercially meaningful changes — price drops, catalog launches, promotions, ad creatives, website changes, newsletter campaigns.
 
 ### Stack
 - Next.js 16.3.1 (App Router, Turbopack) + React 19.2 + Tailwind CSS v4
@@ -13,11 +13,13 @@ Single-client competitor intelligence platform for ecommerce and D2C brands. Mon
 - Gemini (Google) for every model call, through one small client, `lib/gemini.ts`
   (plain `fetch` against the Interactions API). Two tiers: *standard*
   (`gemini-3.8-flash`: discovery, reading a change into a summary) and *reasoning*
-  (`gemini-4-argon`: alert analysis, chat, the briefing). Automated calls run in the
+  (`gemini-4-carbon`: alert analysis, chat, the briefing). Automated calls run in the
   worker; operator-facing ones (chat, analysis, discovery) in the app. The prompts
   are in `docs/n8n-claude-calls.md` (written when the model was Claude; the text is
   unchanged and the parity test pins it). The product used to call Claude, so older
-  rows and docs say so.
+  rows and docs say so. `gemini-4-argon` was the reasoning model until Google retired it
+  on 15 December 2026. Keep the reasoning tier at *low* thinking: at high, `gemini-4-carbon`
+  thought for three minutes on one alert, cost about $0.38 and never answered.
 - Resend (email delivery) — out of scope for the pipeline migration; not currently used by anything in this repo.
 
 **Node 22.12+ is required** (pg-boss 12). Use `nvm use 22` before any npm/next command.
@@ -67,7 +69,8 @@ ID; the worker refetches the run and dataset from Apify itself and never trusts
 the webhook body.
 
 ### Worker jobs (`lib/queue/jobs.ts`, handlers in `worker/handlers/`)
-- `start_scrape` — runs the Shopify scraper Actor for one competitor. Fired by
+- `start_scrape` — runs the Shopify scraper Actor for one competitor, reading only
+  the products the owner chose (`planRead` in `lib/pipeline/run-scope.ts`, ADR-0007). Fired by
   that competitor's pg-boss schedule, or by Run Now (`runCompetitorNow()`).
   Before starting the Actor it runs a cheap pre-check of the store
   (`lib/store-compat.ts`) and records the verdict in `competitor_compat`.
@@ -78,16 +81,34 @@ the webhook body.
   proxies are a different network from ours.
 - *(app, not the worker)* `/api/analysis` — "Generate options" / "Go deeper". Streams
   the reasoning model's own step titles ("Evaluating the Options") as it works
-  through a 30–40 second analysis, then saves it. A route rather than a server action
-  for the same reason chat is: an action returns once, and a button saying "working…"
-  for 40 seconds reads as broken. Shared client side by `useAnalysis` and
+  through the analysis, then saves it. A route rather than a server action
+  for the same reason chat is: an action returns once, and a button that only says
+  "working…" reads as broken. Shared client side by `useAnalysis` and
   `AnalysisProgress`.
-- `process_apify_run` — diffs the run against the Baseline, has the standard model
+- *(app, not the worker)* `/api/channel-draft` — a ready-to-use draft for one alert on one of
+  the owner's channels, written only when that channel is opened (ADR-0009). The loop is
+  `lib/agent/harness.ts`: at most two lookups, one draft, one fix, with limits in
+  `lib/agent/limits.ts`. `lib/agent/guardrails.ts` rejects a draft in code. Every attempt is a row
+  in `agent_runs`, which is what the daily spending limit is counted from.
+  `npm run eval:drafts` runs 3 example moves against the live model and costs money, and
+  `npm run eval:drafts -- plans` does the same for launch plans.
+- `build_blueprint` — the comparison half of the Launch Blueprint (ADR-0010), for owners who
+  are not selling yet or are under $1M a year. Compares the products each followed
+  competitor's last successful check already saved, so it **never starts a scrape**. Reads
+  their public pages itself, one at a time (free), and makes one small model call that only
+  sorts category names. All figures are worked out in `lib/blueprint/`.
+- *(app, not the worker)* `/api/launch-plan` — the 30-day plan for one Blueprint, written only
+  when asked for on `/blueprint`. Runs on the channel agent's loop, checks and daily limit. The
+  model picks a price range by id and never types a price.
+- `process_apify_run` — keeps the monitored products (`applyScope`), applies the
+  rules in `lib/pipeline/growth-rules.ts` (ADR-0008) against the Baseline, has the standard model
   write each change's summary (structured JSON, low thinking), writes alerts +
   Baseline in one transaction. With no key configured the alerts are still saved,
   unclassified, rather than retried or lost.
-- `generate_digest` — the reasoning model at high thinking with a JSON schema. Can
-  run for minutes.
+- `daily_briefing` — 06:00 UTC, set up by the worker. Starts `generate_digest` only while a
+  competitor has `auto_check` on and something needing attention arrived since the last
+  briefing. With every switch off, which is the default, it does nothing.
+- `generate_digest` — the reasoning model with a JSON schema. About ten seconds.
 - `sweep_stale_runs` — the backstop for a lost completion webhook. Fixed,
   always-on schedule (once per minute, set up by the worker itself at
   startup — not per-competitor, never enqueued by the app). Finds any
@@ -124,7 +145,7 @@ worker. Four operator situations, all going through `lib/queue/intake.ts`
 
 | # | Operator does | App does |
 |---|---|---|
-| 1 | Adds a competitor | `syncCompetitorSchedule()` sets a pg-boss schedule |
+| 1 | Adds a competitor, having chosen what to monitor | `syncCompetitorSchedule()` sets a pg-boss schedule, and `start_scrape` is enqueued for the first check |
 | 2 | Changes monitoring frequency | `syncCompetitorSchedule()` updates it |
 | 3 | Clicks Run Now on a competitor | `runCompetitorNow()` enqueues `start_scrape` |
 | 4 | Logs in with a stale digest (>6h) | `requestDigest()` enqueues `generate_digest` |
@@ -136,8 +157,9 @@ anymore, so nothing needs reconciling at that level.
 Cadence is **per signal**. `signal_configs` holds a row for each of the eight
 signals per competitor (`frequency_hours`, `enabled`), and `syncCompetitorSchedule()`
 computes one pg-boss schedule per competitor at the fastest enabled, live
-signal's cadence (`lib/scheduling.ts`) — replacing the separate Apify
-Schedules n8n used to create per competitor. The competitor is still the unit of
+signal's cadence, never more than once a day (`lib/scheduling.ts`) — replacing the
+separate Apify Schedules n8n used to create per competitor. No schedule exists until
+the owner switches on automatic checks for that competitor (`auto_check`, off by default). The competitor is still the unit of
 "which site"; the signal is still the unit of "how often".
 
 ### Database (Supabase)
@@ -164,16 +186,24 @@ Run in order; every file is additive and idempotent.
 | `25-competitor-compat-evidence.sql` | `competitor_compat.evidence` — what the pre-check measured about the feed, so a card can show how many of the signals *this store* supports are tracked (`lib/signal-coverage.ts`) |
 | `24-alert-analyses-conflict-key-grant.sql` | Grants UPDATE on `alert_analyses.alert_id`. supabase-js's upsert lists the conflict key in `DO UPDATE SET`, so without it every analysis was generated and then failed to save ("permission denied for table alert_analyses") |
 | `28-recommendation-feedback.sql` | `recommendation_feedback` (app-owned verdict + optional reason per alert) and three optional `brand_profile` answers (`margin_limits`, `stock_constraints`, `target_customer`) the worker reads as stated context. Feedback never edits a prompt; repeated reasons only raise optional questions (`lib/feedback.ts`). |
+| `30-monitoring-scope.sql` | The owner's choice of products (`competitors.scope_*`), the scope each run used (`scrape_runs.scope`), last discount and publish date on the Baseline, `brands` (one row; every new table carries a `brand_id`), and `product_observations` (every product each run read, sizes included; worker-only). Apply after 29 and before deploying the app and worker. |
+| `31-merchant-profile.sql` | The owner's own answers on `brand_profile`: `stage` (`early_prelaunch`, `early_live`, `growth`), `target_niche`, `pricing_posture`, `priority_90d`, `active_channels`, `hero_products` (up to 10), plus `brand_id`. Rules live in `lib/merchant-profile.ts` with CHECKs as the backstop, and `merchantProfileLines()` puts them in every model call. Apply after 30 and before deploying the app. |
+| `32-automatic-checks.sql` | `competitors.auto_check`, off by default. While it is off the app saves no schedule and the worker refuses a scheduled `start_scrape`, so only the first check and Run now spend anything. On means once a day at most (`FASTEST_CHECK_HOURS`). Apply after 31 and before deploying the app and worker. |
+| `33-growth-alerts.sql` | What an alert turned out to be (`alerts.event`, `facts`, `matched_product`, `move_channel`), Baseline columns the rules need (`last_regular_price`, `last_sold_out_pct`, `missing_since`), the worker's right to start a briefing, and the `drove_results` verdict. Apply after 32 and before deploying the app and worker. |
+| `34-channel-drafts.sql` | `brand_rules` (the owner's own rules, given to every model call), `agent_runs` (one row per attempt at a draft, never changed), `channel_drafts` (the ones that passed, and what the owner did with them) and `agent_cache` (saved lookups). App-written; the worker only reads `brand_rules`. Apply after 33 and before deploying the app and worker. |
+| `35-launch-blueprints.sql` | `blueprints` (the worker fills in the comparison, the app adds the plan, one in flight at a time), `product_observations.product_type`, and `blueprint_id` on `agent_runs`, `channel_drafts` and `conversations`, so an attempt, a draft or a chat can be about a Blueprint. Apply after 34 and before deploying the app and worker. |
+| `36-pilot-brands.sql` | One brand per login (`brand_members`, `current_brand_id()`), `brand_id` on the older tables, a restrictive "own brand only" rule on every table a login can reach, limits per brand on `brands`, `usage_log` (what checks and AI cost), and `add_pilot_brand()` / `pilot_report()` for the SQL editor. Apply after 35 and right before deploying the app and worker. After re-running any older file, run every later one too, in order: an old file by itself takes back permissions later ones gave. |
 
 > **The original Supabase project was deleted** (found 2026-09-14). A new project
-> is built by running 00 → 25 in order (the migrations are additive and idempotent).
+> is built by running every numbered file in `supabase/` in order (the migrations are additive and idempotent).
 
 > The Supabase SQL Editor shows **only the last statement's result**. Files with
 > several verification queries appear to run only the last one — they don't, but
 > you won't see the earlier output. `04` folds every check into one query.
 
 Tables: `competitors`, `alerts`, `competitor_products` (the pipeline's) plus
-`digests`, `pipeline_state`, `baseline_history`, `scrape_runs` (added by the migration).
+`digests`, `pipeline_state`, `baseline_history`, `scrape_runs` (added by the migration), and
+`brands`, `brand_members`, `usage_log` (the pilot).
 
 `scrape_runs` is the only worker-owned table the browser can read (11 grants
 `authenticated` SELECT + Realtime) — purely so the UI can show "Run Now"
@@ -187,8 +217,18 @@ Things that surprise people:
   survives its competitor being deleted.
 - `alerts.severity` and `signal_type` are **free text**, not enums. Use
   `normalizeSeverity()` from `lib/types/database.ts` before styling on severity.
+- Severity is set by fixed rules, never by the model, with one exception: when the model says a
+  change competes with none of the owner's main products it is lowered to low, and
+  `facts.lowered_from` keeps the original. `alertSurface()` (`lib/alert-events.ts`) decides
+  whether an alert needs attention or belongs in the weekly digest.
+- An owner who never discounts, or prefers bundles, is never shown a price cut as advice:
+  `priceCutIn()` checks alerts, briefings, options and drafts in code. An alert whose advice was
+  withheld has an empty `recommended_action`. Chat streams, so there it is only an instruction.
 - `alerts.ai_available = false` means the model call failed — the alert is
   *unclassified*, not low priority. Never render it as graded.
+- A competitor monitors only the products its owner chose (ADR-0007). `catalog_change`
+  can be reported only for the whole store, so use `scopeGap()` before showing it as tracked. Never have
+  the scraper read a product by its own link: it reports every one as sold out.
 - `competitor_products` is the pricing diff store (per-product `last_price`).
   RLS on, zero policies for the app's roles: the app cannot read it, by design
   (`pipeline_worker` can — that's the Baseline it diffs against).
@@ -223,6 +263,11 @@ by convention:
 | Column | Owner | App may write? |
 |---|---|---|
 | `competitors.name/domain/url/active` | app | yes |
+| `competitors.scope_mode/scope_limit/scope_handles` | app | yes |
+| `competitors.auto_check` | app | yes |
+| `competitors.scope_version` | database trigger | no |
+| `brand_id` on every table | the login, or the worker | no |
+| `brands.*` (limits, `active`) | SQL editor | no |
 | `signal_configs.frequency_hours/enabled` | app | yes |
 | `signal_configs.last_run_at/last_error` | worker | no |
 | `alerts.is_read/read_at` | app | yes |
@@ -256,9 +301,12 @@ was a mistake" or "gone for good" — alerts survive it (they keep their own
   browser. `snapshots` has RLS on with zero policies; the app must never read it.
 - The app writes through the operator's own session so RLS stays a live backstop.
   It does **not** hold the service role key.
-- Supabase self-signup must stay disabled; the single operator is created by hand.
+- Supabase self-signup must stay disabled; logins are created by hand and linked with `add_pilot_brand()` (`docs/pilot-guide.md`). A login with no active brand lands on `/no-brand`.
 - Supabase Realtime drives live updates. No polling from the frontend.
-- Single-client deployment. No multi-tenancy.
+- **Several brands share the database, kept apart by row-level security (ADR-0011).** A new table a login can reach needs a `brand_id` (or a parent that has one) and an "own brand only" restrictive policy: `test/queue/brand-isolation.integration.test.ts` fails without them. App queries need no brand filter, and must never take a brand id from a request.
+- **The worker and the job queue go around those rules.** Every worker query names its brand, taken from the competitor, digest or Blueprint in hand. Before the app queues or unschedules anything by id, it reads that id through the owner's session.
+- Every AI call an owner sets off goes through `lib/ai-usage.ts` (or the channel agent), so it is counted against the brand's daily limit. Worker calls are recorded through `worker/spend.ts`.
+- `lib/store-reader.ts` `get()` is the only way to fetch an address a person typed. It refuses private networks, redirects included.
 
 ### Next 16 conventions (differ from 14/15 — check before writing code)
 Read `node_modules/next/dist/docs/` for anything uncertain; `AGENTS.md` is
@@ -285,7 +333,7 @@ See `.env.local.example`. Only these:
 NEXT_PUBLIC_SUPABASE_URL
 NEXT_PUBLIC_SUPABASE_ANON_KEY
 GEMINI_API_KEY           # web AND worker both need their own copy — see .env.local.example
-GEMINI_MODEL             # optional — standard-tier model id
+GEMINI_MODEL             # optional — standard-tier model id (add its price to lib/model-cost.ts)
 GEMINI_REASONING_MODEL   # optional — reasoning-tier model id
 APIFY_API_TOKEN          # worker service only
 APP_URL                  # worker service only — the WEB app's public URL, not the worker's
@@ -374,12 +422,13 @@ mechanics are unchanged).
   Rotate via `alter role ... with password '<new>'` for each pipeline role and
   regenerate the Apify token from the Apify Console, then update both
   `.env.local` and the Railway env vars for both services.
-- Flip `pipeline_state.mode = 'live'` once satisfied with manual-trigger testing
-  (`update public.pipeline_state set mode = 'live';` — no `id` column, it's a
-  singleton row) so competitors' own schedules start firing without a manual
-  Run Now each time.
+- `pipeline_state.mode` must be `'live'` for anything to run, Run Now included. It no
+  longer starts scheduled checks by itself: those also need `competitors.auto_check`.
+- Flip `pipeline_state.mode = 'live'` (`update public.pipeline_state set mode = 'live';`,
+  no `id` column, it's a singleton row) once satisfied with testing.
 
 ### Handoff docs
+- `docs/pilot-guide.md` — adding, watching, changing and ending a pilot brand
 - `docs/n8n-claude-calls.md` — the Claude prompts and schemas, ported verbatim
   into `lib/pipeline/interpretation-prompt.ts` and `lib/pipeline/digest-prompt.ts`
 - `docs/WF-03-handoff.md`, `docs/wiring-app-to-n8n.md` — written for the n8n

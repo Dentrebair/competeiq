@@ -35,6 +35,6 @@ describe("QuickCheck", () => {
       createElement(QuickCheck, { openSlots: 0, savedStoreLabel: null, initialSuggestions: [] }),
     );
     expect(out).toContain("Find competitors worth watching");
-    expect(out).toContain("free-tier competitor slots are all in use");
+    expect(out).toContain("competitor slots are all in use");
   });
 });

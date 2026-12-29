@@ -111,7 +111,7 @@ function stateFor(point: HistoryPoint): CellState {
  */
 export interface SignalCoverage {
   state: "collected" | "silent" | "off" | "coming_soon";
-  /** Human cadence, e.g. "Every 3h". Null when nothing is configured. */
+  /** Human cadence, e.g. "Daily" or "When you run a check". Null when nothing is configured. */
   cadence: string | null;
 }
 

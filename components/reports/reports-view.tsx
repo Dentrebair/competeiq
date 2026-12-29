@@ -6,29 +6,18 @@ import { requestDigest } from "@/app/actions/digest";
 import { Panel, PanelHeading } from "@/components/page-header";
 import { TimeAgo } from "@/components/time-ago";
 import { useChat } from "@/components/chat-provider";
-import { DIGEST_STALE_AFTER_HOURS, digestTimestamp } from "@/lib/digest";
+import { digestTimestamp } from "@/lib/digest";
 import { createClient } from "@/lib/supabase/client";
 import type { Digest } from "@/lib/types/database";
 import { tidyText } from "@/lib/tidy-text";
 
 /**
- * Reports, built on `digests`.
+ * Briefs, built on `digests`: a generated document with a headline, a priority action
+ * and the alerts it was built from. Written when the owner presses Generate, and each
+ * morning by the worker while a competitor has automatic checks on (daily-briefing.ts).
  *
- * The mockup showed a scheduling card, PDF/email delivery and weekly/monthly/
- * custom period pickers. None of that exists: there is no reports table, no
- * scheduler and no mail path from the app. What *does* exist is the briefing —
- * a generated document with a headline, a priority action and the alerts it was
- * built from, which is the same artefact under a different name.
- *
- * So this screen is the briefing archive. Everything on it is real:
- *
- *   - Generating calls the same workflow the dashboard does.
- *   - Each past briefing opens with the evidence it cited.
- *   - "Save as PDF" is the browser's own print dialogue, which genuinely
- *     produces a PDF rather than promising a file nothing can create.
- *
- * The scheduling and email pieces are deliberately absent rather than drawn and
- * inert. A schedule control that changes nothing is worse than none.
+ * "Save as PDF" is the browser's own print dialogue. Email delivery does not exist, so
+ * it is left out rather than drawn and inert.
  */
 
 function isRenderableDigest(row: unknown): row is Digest {
@@ -249,66 +238,18 @@ export function ReportsView({ initialDigests }: { initialDigests: Digest[] }) {
         <PanelHeading
           eyebrow="Create report"
           title="Generate a competitive brief"
-          description={`AI reads the alerts in the period and writes one decision brief. Briefings older than ${DIGEST_STALE_AFTER_HOURS} hours regenerate automatically when you open the dashboard.`}
+          description="AI reads every unread alert and writes one decision brief. While a competitor has automatic checks on, one is also written each morning at 06:00 UTC, but only if something important changed."
         />
 
-        {/*
-          Three cards, one of them live.
-          
-          The workflow that writes these takes every UNREAD alert — it has no
-          period parameter at all. So "weekly" and "custom" are not variants of
-          the button beside them; they are a change to WF-03. Drawing all three
-          as equal choices would be three controls where one works, so the two
-          that do not are marked and disabled rather than dressed up.
-        */}
-        <div className="mt-5 grid gap-3 md:grid-cols-3">
-          {[
-            {
-              title: "Current brief",
-              detail: "Every unread alert, written up as one decision brief.",
-              live: true,
-            },
-            {
-              title: "Weekly brief",
-              detail: "A fixed seven-day window. Needs a date range on the briefing workflow.",
-              live: false,
-            },
-            {
-              title: "Custom range",
-              detail: "Any period up to 90 days. Same workflow change as weekly.",
-              live: false,
-            },
-          ].map((card) => (
-            <div
-              key={card.title}
-              className={`flex flex-col rounded-xl border p-4 ${
-                card.live
-                  ? "border-accent-line bg-accent-wash/50"
-                  : "hatched border-border"
-              }`}
-            >
-              <p className="text-base font-semibold text-ink">{card.title}</p>
-              <p className="mt-1 flex-1 text-base leading-relaxed text-ink-muted">
-                {card.detail}
-              </p>
-              {card.live ? (
-                <button
-                  type="button"
-                  onClick={generate}
-                  disabled={pending || generating}
-                  className="mt-3 rounded-lg bg-solid px-4 py-2 text-base font-medium text-solid-ink
-                             transition-colors hover:bg-solid-hover disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {generating ? "Writing…" : pending ? "Requesting…" : "Generate"}
-                </button>
-              ) : (
-                <span className="mt-3 inline-flex w-fit rounded bg-surface-sunken px-2 py-1 text-xs font-semibold uppercase tracking-wider text-ink-faint">
-                  Coming soon
-                </span>
-              )}
-            </div>
-          ))}
-        </div>
+        <button
+          type="button"
+          onClick={generate}
+          disabled={pending || generating}
+          className="mt-5 rounded-lg bg-solid px-4 py-2 text-base font-medium text-solid-ink
+                     transition-colors hover:bg-solid-hover disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {generating ? "Writing…" : pending ? "Requesting…" : "Generate"}
+        </button>
 
         {notice ? (
           <p role="status" className="mt-4 rounded-lg bg-sev-high-wash px-3 py-2 text-base text-sev-high">
@@ -331,8 +272,7 @@ export function ReportsView({ initialDigests }: { initialDigests: Digest[] }) {
 
         {digests.length === 0 ? (
           <p className="border-t border-border px-5 py-10 text-base text-ink-muted">
-            No briefs yet. Generate one above, or open the dashboard. A briefing is produced
-            automatically when the last one is stale.
+            No briefs yet. Generate one above.
           </p>
         ) : (
           <table className="w-full">

@@ -17,12 +17,26 @@ export const REQUIRED_PRIVILEGES: {
   migration: string;
 }[] = [
   { table: "public.brand_profile", privilege: "SELECT", migration: "09-worker-reads-brand-profile.sql" },
-  { table: "public.scrape_runs", privilege: "UPDATE", migration: "11-run-progress-and-delete.sql / 19" },
+  { table: "public.scrape_runs", column: "status", privilege: "UPDATE", migration: "11-run-progress-and-delete.sql" },
   { table: "public.competitor_compat", privilege: "INSERT", migration: "22-competitor-match-and-compat.sql" },
   { table: "public.competitor_compat", privilege: "UPDATE", migration: "22-competitor-match-and-compat.sql" },
   { table: "public.scrape_runs", column: "collected", privilege: "UPDATE", migration: "27-scrape-run-collected.sql" },
   { table: "public.competitor_compat", column: "evidence", privilege: "INSERT", migration: "25-competitor-compat-evidence.sql" },
   { table: "public.alerts", column: "impact_score", privilege: "INSERT", migration: "26-alert-impact-score.sql" },
+  { table: "public.competitors", column: "scope_mode", privilege: "SELECT", migration: "30-monitoring-scope.sql" },
+  { table: "public.scrape_runs", column: "scope", privilege: "INSERT", migration: "30-monitoring-scope.sql" },
+  { table: "public.competitor_products", column: "scope_version", privilege: "UPDATE", migration: "30-monitoring-scope.sql" },
+  { table: "public.competitors", column: "auto_check", privilege: "SELECT", migration: "32-automatic-checks.sql" },
+  { table: "public.alerts", column: "event", privilege: "INSERT", migration: "33-growth-alerts.sql" },
+  { table: "public.competitor_products", column: "missing_since", privilege: "UPDATE", migration: "33-growth-alerts.sql" },
+  { table: "public.digests", column: "status", privilege: "INSERT", migration: "33-growth-alerts.sql" },
+  { table: "public.brand_rules", privilege: "SELECT", migration: "34-channel-drafts.sql" },
+  { table: "public.product_observations", column: "product_type", privilege: "INSERT", migration: "35-launch-blueprints.sql" },
+  { table: "public.blueprints", column: "report", privilege: "UPDATE", migration: "35-launch-blueprints.sql" },
+  { table: "public.agent_runs", column: "cost_usd", privilege: "INSERT", migration: "35-launch-blueprints.sql" },
+  { table: "public.alerts", column: "brand_id", privilege: "INSERT", migration: "36-pilot-brands.sql" },
+  { table: "public.brands", column: "active", privilege: "SELECT", migration: "36-pilot-brands.sql" },
+  { table: "public.usage_log", column: "cost_usd", privilege: "INSERT", migration: "36-pilot-brands.sql" },
 ];
 
 type Query = (text: string, values: unknown[]) => Promise<{ rows: { ok: boolean }[] }>;

@@ -77,8 +77,7 @@ export function QuickCheck({
 
         {openSlots === 0 ? (
           <p className="mt-2 text-sm text-ink-muted">
-            Your free-tier competitor slots are all in use. You can still check who matches, but adding one needs a free
-            slot.
+            Your competitor slots are all in use. You can still check who matches, but adding one needs a free slot.
           </p>
         ) : null}
 

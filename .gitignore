@@ -48,3 +48,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# live runs of evals/ (npm run eval:drafts)
+/evals/results/

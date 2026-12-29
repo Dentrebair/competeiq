@@ -47,6 +47,18 @@ export default async function IntelligencePage() {
         )
     : { data: [] };
 
+  // Drafts already written open without spending anything again.
+  const { data: draftRows } = alerts.length
+    ? await supabase
+        .from("channel_drafts")
+        .select("*")
+        .in(
+          "alert_id",
+          alerts.map((alert) => alert.id),
+        )
+        .order("created_at", { ascending: false })
+    : { data: [] };
+
   const { data: feedbackRows } = await supabase.from("recommendation_feedback").select("*").limit(FEEDBACK_LIMIT);
 
   const { data: optionRows } = await supabase.from("option_feedback").select("*").limit(FEEDBACK_LIMIT);
@@ -81,6 +93,7 @@ export default async function IntelligencePage() {
           now={serverNow}
           initialFeedback={(feedbackRows ?? []) as RecommendationFeedback[]}
           initialOptionFeedback={(optionRows ?? []) as OptionFeedback[]}
+          initialDrafts={draftRows ?? []}
           profile={(profileResult.data as DecisionProfile | null) ?? null}
           initialAnalyses={(analysisRows ?? []) as AlertAnalysis[]}
           competitors={((competitorsResult.data ?? []) as Competitor[]).map((c) => c.name)}

@@ -73,7 +73,7 @@ export function PanelHeading({
         <h2 className="mt-1.5 text-2xl font-bold tracking-tight text-ink">{title}</h2>
         {description ? <p className="mt-1.5 text-base text-ink-muted">{description}</p> : null}
       </div>
-      {aside ? <div className="flex shrink-0 items-center gap-2">{aside}</div> : null}
+      {aside ? <div className="flex max-w-full shrink-0 items-center gap-2">{aside}</div> : null}
     </div>
   );
 }

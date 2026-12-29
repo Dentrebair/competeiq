@@ -74,6 +74,7 @@ export function ChatPanel({ target, onClose }: { target: ChatTarget; onClose: ()
             conversationId: conversationId.current,
             alertId: target.alertId,
             digestId: target.digestId,
+            blueprintId: target.blueprintId,
             anchor: target.anchor,
           }),
         });

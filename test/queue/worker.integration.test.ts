@@ -48,6 +48,8 @@ describe.skipIf(!WORKER_URL || !INTAKE_URL || !ADMIN_URL)("worker queue", () => 
       "select name, policy from pgboss.queue where name not like '\\_\\_%' order by name",
     );
     expect(rows).toEqual([
+      { name: "build_blueprint", policy: "exclusive" },
+      { name: "daily_briefing", policy: "exclusive" },
       { name: "generate_digest", policy: "exclusive" },
       { name: "process_apify_run", policy: "exclusive" },
       { name: "start_scrape", policy: "short" },
@@ -59,6 +61,8 @@ describe.skipIf(!WORKER_URL || !INTAKE_URL || !ADMIN_URL)("worker queue", () => 
     expect(await enqueue("start_scrape", { competitorId: "c-1" }, { singletonKey: "c-1" })).toBeTruthy();
     // A second scrape for the same competitor collapses into the waiting one.
     expect(await enqueue("start_scrape", { competitorId: "c-1" }, { singletonKey: "c-1" })).toBeNull();
+    // Run now is not swallowed by a scheduled check still waiting, which may be refused.
+    expect(await enqueue("start_scrape", { competitorId: "c-1", trigger: "manual" }, { singletonKey: "manual:c-1" })).toBeTruthy();
 
     await setSchedule("start_scrape", "c-1", "0 */3 * * *", { competitorId: "c-1" }, { singletonKey: "c-1" });
     await clearSchedule("start_scrape", "c-1");

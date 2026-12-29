@@ -5,31 +5,35 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   alertRow,
   baselineRows,
-  evaluateSignals,
   interpretationRequest,
   parseInterpretation,
   productHandle,
-  severityFor,
   type ApifyProduct,
   type BaselineEntry,
 } from "@/lib/pipeline/signal-evaluation";
 
+import { evaluateGrowth } from "@/lib/pipeline/growth-rules";
+
 import { runWf02Reference } from "../reference/wf02-reference";
 
 /**
- * Parity: the port must produce exactly what WF-02's own code produces.
+ * Parity with WF-02's own code, for what is still meant to match it: the plain price
+ * rule, the request sent to the model without a business profile, how a reply is read,
+ * the Alert row and the price Baseline.
+ *
+ * Promotions, stock and the catalogue follow ADR-0008 instead, and are covered by
+ * growth-rules.test.ts. The products here are therefore at full price and unchanged.
  *
  * Products are a real Death Wish Coffee dataset (Apify run 7K7t0Nh2X0lqm7i9D,
- * 2026-08-23). Each scenario varies only the Baseline, or a copy of the dataset,
- * to drive one branch of the diff. Each also asserts the branch actually fired,
- * so a scenario can never pass by producing nothing on both sides.
+ * 2026-08-23). Each scenario varies only the Baseline, and asserts what fired, so it can
+ * never pass by producing nothing on both sides.
  */
 
 type Product = ApifyProduct & { url: string; title: string; priceMin: number };
 
-const PRODUCTS = JSON.parse(
-  readFileSync(new URL("../fixtures/apify/deathwish-2026-08-23.json", import.meta.url), "utf8"),
-) as Product[];
+const PRODUCTS = (
+  JSON.parse(readFileSync(new URL("../fixtures/apify/deathwish-2026-08-23.json", import.meta.url), "utf8")) as Product[]
+).map((product) => ({ ...product, compareAtPrice: null }));
 
 const COMPETITOR = {
   id: "9d6c4723-e9d9-4e1b-98e7-f313237f25be",
@@ -51,6 +55,8 @@ const REPLIES = [
 const replyCycle = (index: number) => REPLIES[index % REPLIES.length];
 const allFail = () => null;
 
+const without = (row: object, keys: string[]) => Object.fromEntries(Object.entries(row).filter(([key]) => !keys.includes(key)));
+
 const exactBaseline = (products: Product[] = PRODUCTS): BaselineEntry[] =>
   products.map((product) => ({ product_handle: productHandle(product), last_price: product.priceMin }));
 
@@ -70,20 +76,10 @@ interface Scenario {
   products: Product[];
   baseline: BaselineEntry[];
   reply: (index: number) => string | null;
-  fired: (changes: ReturnType<typeof evaluateSignals>) => void;
+  fired: (changes: ReturnType<typeof evaluateGrowth>) => void;
 }
 
 const SCENARIOS: Scenario[] = [
-  {
-    name: "first run: Baseline captured, only promos reported",
-    products: PRODUCTS,
-    baseline: [],
-    reply: replyCycle,
-    fired: (changes) => {
-      expect(changes).toHaveLength(10);
-      expect(new Set(changes.map((change) => change.signal_type))).toEqual(new Set(["promo_discount"]));
-    },
-  },
   {
     name: "price moves around the thresholds",
     products: PRODUCTS,
@@ -117,53 +113,8 @@ const SCENARIOS: Scenario[] = [
     },
   },
   {
-    name: "products added and removed, with a duplicate listing",
-    products: [...PRODUCTS, { ...PRODUCTS[0], url: `${PRODUCTS[0].url}?variant=123` }],
-    baseline: [
-      ...exactBaseline().slice(3),
-      { product_handle: "discontinued-blend", last_price: 19.99 },
-      { product_handle: "retired-mug", last_price: null },
-    ],
-    reply: replyCycle,
-    fired: (changes) => {
-      const catalog = changes.find((change) => change.signal_type === "catalog_change");
-      expect(catalog).toMatchObject({ added_count: 4, removed_count: 2 });
-    },
-  },
-  {
-    // More than five added, so the five-title limit in the Claude detail is exercised.
-    name: "products added only",
-    products: PRODUCTS,
-    baseline: exactBaseline().slice(7),
-    reply: replyCycle,
-    fired: (changes) => {
-      expect(changes.find((change) => change.signal_type === "catalog_change")).toMatchObject({
-        added_count: 7,
-        removed_count: 0,
-      });
-    },
-  },
-  {
-    // Fewer promos than the cap, so the floor itself decides what is reported.
-    name: "promo floor and bands",
-    products: PRODUCTS.map((product, index) => {
-      const promo = [
-        { priceMin: 15, compareAtPrice: 20 }, // exactly 25% off: reported, low
-        { priceMin: 15.1, compareAtPrice: 20 }, // 24.5% off: below the floor
-        { priceMin: 13, compareAtPrice: 20 }, // 35% off: medium
-        { priceMin: 10, compareAtPrice: 20 }, // 50% off: high
-      ][index];
-      return promo ? { ...product, ...promo } : { ...product, compareAtPrice: null };
-    }),
-    baseline: [],
-    reply: replyCycle,
-    fired: (changes) => {
-      expect(changes.map((change) => change.delta_pct)).toEqual([-50, -35, -25]);
-    },
-  },
-  {
     name: "no change at all",
-    products: PRODUCTS.map((product) => ({ ...product, compareAtPrice: null })),
+    products: PRODUCTS,
     baseline: exactBaseline(),
     reply: replyCycle,
     fired: (changes) => expect(changes).toEqual([]),
@@ -173,7 +124,7 @@ const SCENARIOS: Scenario[] = [
     products: PRODUCTS,
     baseline: withPrices(new Map([[handleOf(priced[0]), priced[0].priceMin * 1.25]])),
     reply: allFail,
-    fired: (changes) => expect(changes.length).toBeGreaterThan(1),
+    fired: (changes) => expect(changes.map((change) => change.signal_type)).toEqual(["sku_price_change"]),
   },
 ];
 
@@ -196,10 +147,17 @@ describe("Signal Evaluation matches WF-02", () => {
       reply: scenario.reply,
     });
 
-    const changes = evaluateSignals(scenario.products, scenario.baseline, COMPETITOR);
+    const changes = evaluateGrowth({
+      products: scenario.products,
+      baseline: scenario.baseline,
+      competitor: COMPETITOR,
+      scope: null,
+      catalog: null,
+    });
     scenario.fired(changes);
 
-    expect(changes).toEqual(reference.changes);
+    // What WF-02 had no notion of is compared elsewhere.
+    expect(changes.map((change) => without(change, ["event", "severity", "facts"]))).toEqual(reference.changes);
     // The prompt text is what is pinned. The reference also records the Claude model
     // and token limit n8n used; those are not part of the product any more.
     expect(changes.map((change) => interpretationRequest(change))).toEqual(
@@ -208,12 +166,13 @@ describe("Signal Evaluation matches WF-02", () => {
     expect(
       changes.map((change, index) => {
         const reply = scenario.reply(index);
-        return alertRow(change, reply === null ? null : parseInterpretation(reply), RUN_ID);
+        const row = alertRow(change, reply === null ? null : parseInterpretation(reply), RUN_ID);
+        return without(row, ["event", "facts", "matched_product", "move_channel"]);
       }),
     ).toEqual(reference.alerts);
 
     // last_in_stock has no WF-02 equivalent — added after the port, and not
-    // part of the parity surface (see evaluateSignals's doc comment). Stripped
+    // part of the parity surface (supabase/12). Stripped
     // before the parity comparison, then checked directly against the
     // fixture's own available/fullyOutOfStock fields.
     const baseline = baselineRows(scenario.products, COMPETITOR.id, NOW);
@@ -245,25 +204,5 @@ describe("Signal Evaluation matches WF-02", () => {
     expect(baseline.map((row) => [row.product_handle, row.last_in_stock])).toEqual([
       ...expectedStock.entries(),
     ]);
-  });
-});
-
-describe("severity bands", () => {
-  it.each([
-    ["sku_price_change", 4.9, "low"],
-    ["sku_price_change", -5, "medium"],
-    ["sku_price_change", 14.9, "medium"],
-    ["sku_price_change", -15, "high"],
-    ["promo_discount", -34, "low"],
-    ["promo_discount", -35, "medium"],
-    ["promo_discount", -49, "medium"],
-    ["promo_discount", -50, "high"],
-  ] as const)("%s at %d%% is %s", (signal_type, delta_pct, expected) => {
-    expect(severityFor({ signal_type, delta_pct })).toBe(expected);
-  });
-
-  it("rates a catalog change medium only when products were removed", () => {
-    expect(severityFor({ signal_type: "catalog_change", delta_pct: null, removed_count: 1 })).toBe("medium");
-    expect(severityFor({ signal_type: "catalog_change", delta_pct: null, removed_count: 0 })).toBe("low");
   });
 });

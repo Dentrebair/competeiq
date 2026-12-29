@@ -1,6 +1,7 @@
 import { AppSidebar } from "@/components/app-sidebar";
 import { ChatProvider } from "@/components/chat-provider";
 import { requireUser } from "@/lib/dal";
+import { isEarlyStage } from "@/lib/merchant-profile";
 import { createClient } from "@/lib/supabase/server";
 
 /**
@@ -22,15 +23,15 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   // Drives the badge on Alerts. Cheap enough to run per navigation — it is a
   // count with no row payload, and a stale badge on a triage queue is worse
   // than the query.
-  const { count } = await supabase
-    .from("alerts")
-    .select("id", { count: "exact", head: true })
-    .eq("is_read", false);
+  const [{ count }, { data: profile }] = await Promise.all([
+    supabase.from("alerts").select("id", { count: "exact", head: true }).eq("is_read", false),
+    supabase.from("brand_profile").select("stage").limit(1).maybeSingle(),
+  ]);
 
   return (
     <ChatProvider>
       <div className="flex min-h-screen">
-        <AppSidebar email={user.email ?? ""} unreadCount={count ?? 0} />
+        <AppSidebar email={user.email ?? ""} unreadCount={count ?? 0} showBlueprint={isEarlyStage(profile?.stage)} />
         <div className="min-w-0 flex-1">{children}</div>
       </div>
     </ChatProvider>

@@ -11,14 +11,15 @@
  * throttled by limits meant for unattended production use.
  */
 
-/** Total competitors that can be monitored at once. */
+/** What the Pricing page says about the free tier. The limit that applies is each brand's own (supabase/36). */
 export const FREE_TIER_MAX_COMPETITORS = 2;
 
-/** Products scraped per competitor per run (worker/handlers/start-scrape.ts). */
-export const FREE_TIER_MAX_PRODUCTS_PER_COMPETITOR = 5;
-
-/** The slowest a competitor's automated schedule is allowed to run — weekly. */
-export const FREE_TIER_CADENCE_HOURS = 168;
+/**
+ * The fastest automatic checks can run: once a day. Always enforced, unlike the rest,
+ * because schedules saved while paused start by themselves when the pipeline goes live.
+ * Automatic checks are off for every competitor until switched on (supabase/32).
+ */
+export const FASTEST_CHECK_HOURS = 24;
 
 /** Minimum time between "Run Now" clicks for the same competitor. */
 export const FREE_TIER_RUN_NOW_COOLDOWN_HOURS = 24;

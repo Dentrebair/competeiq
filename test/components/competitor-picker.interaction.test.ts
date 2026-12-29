@@ -10,6 +10,7 @@ vi.mock("@/app/actions/onboarding", () => ({
   addSuggestedCompetitors: actions.add,
   dismissSuggestion: actions.dismiss,
 }));
+vi.mock("@/app/actions/competitors", () => ({ updateMonitoringScope: vi.fn() }));
 vi.mock("next/link", () => ({
   default: ({ href, children }: { href: string; children: ReactNode }) => createElement("a", { href }, children),
 }));
@@ -57,6 +58,14 @@ function mount(props: Partial<ComponentProps<typeof CompetitorPicker>> = {}) {
 
 const competitorBox = (name: string) => screen.getByRole("checkbox", { name: new RegExp(`Brand ${name}`) });
 const signalBox = (name: RegExp) => screen.getByRole("checkbox", { name });
+const productsIn = (name: string) =>
+  within(screen.getByRole("group", { name: `Brand ${name}` })).getByRole("combobox", { name: "Products to monitor" });
+/** Select a competitor and say how many of its products to monitor. */
+const choose = (name: string, products = "10") => {
+  fireEvent.click(competitorBox(name));
+  fireEvent.change(productsIn(name), { target: { value: products } });
+};
+const TEN = { choice: "10", custom: "", links: "" };
 const addButton = () => screen.getByRole("button", { name: /^(Add|Adding)/ });
 
 beforeEach(() => {
@@ -85,7 +94,7 @@ describe("picking competitors", () => {
 
     expect((competitorBox("a") as HTMLInputElement).disabled).toBe(true);
     expect((competitorBox("b") as HTMLInputElement).disabled).toBe(true);
-    expect(screen.getByText(/reached the free-tier limit/)).not.toBeNull();
+    expect(screen.getByText(/reached your limit/)).not.toBeNull();
   });
 
   it("shows nothing to configure until something is selected", () => {
@@ -120,7 +129,7 @@ describe("choosing signals", () => {
 
   it("will not add a competitor with every signal switched off", () => {
     mount();
-    fireEvent.click(competitorBox("a"));
+    choose("a");
     for (const label of [/Price change/, /Catalog change/, /Promotion/, /Inventory status/]) fireEvent.click(signalBox(label));
 
     expect(screen.getByText("Choose at least one signal for Brand a.")).not.toBeNull();
@@ -131,42 +140,101 @@ describe("choosing signals", () => {
   });
 });
 
+describe("choosing how many products", () => {
+  it("offers catalog changes only with the whole store, and does not count them otherwise", () => {
+    mount();
+    choose("a", "whole_store");
+    expect((signalBox(/Catalog change/) as HTMLInputElement).disabled).toBe(false);
+
+    fireEvent.change(productsIn("a"), { target: { value: "10" } });
+    expect((signalBox(/Catalog change/) as HTMLInputElement).disabled).toBe(true);
+    expect(screen.getByText("New and removed products are only reported for the whole store")).not.toBeNull();
+
+    for (const label of [/Price change/, /Promotion/, /Inventory status/]) fireEvent.click(signalBox(label));
+    expect((addButton() as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("chooses nothing in advance, and will not add until the owner has", () => {
+    mount();
+    fireEvent.click(competitorBox("a"));
+
+    expect((productsIn("a") as HTMLSelectElement).value).toBe("");
+    expect((addButton() as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(/We'll only know how many products this store has after the first check/)).not.toBeNull();
+
+    fireEvent.change(productsIn("a"), { target: { value: "1" } });
+    expect((addButton() as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("does not quote a product count before a check has read the store", () => {
+    mount();
+    expect(screen.queryByText(/100 products/)).toBeNull();
+  });
+
+  it("wants a number for a custom choice, within the limit", () => {
+    mount();
+    choose("a", "custom");
+    expect((addButton() as HTMLButtonElement).disabled).toBe(true);
+    const box = screen.getByRole("spinbutton", { name: "Number of products" });
+
+    fireEvent.change(box, { target: { value: "501" } });
+    expect(screen.getByRole("alert").textContent).toBe("Enter a whole number from 1 to 500.");
+
+    fireEvent.change(box, { target: { value: "37" } });
+    expect((addButton() as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("takes product links from that store only", () => {
+    mount();
+    choose("a", "specific");
+    const box = screen.getByRole("textbox", { name: "Product links" });
+
+    fireEvent.change(box, { target: { value: "https://elsewhere.example/products/tee" } });
+    expect(screen.getByRole("alert").textContent).toMatch(/not a product link on a\.example/);
+
+    fireEvent.change(box, { target: { value: "https://a.example/products/tee" } });
+    expect((addButton() as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
 describe("adding", () => {
   it("sends exactly what was ticked, and reports the competitor added", async () => {
     actions.add.mockResolvedValue({ ok: true, results: [{ id: "a", ok: true }] });
     mount();
-    fireEvent.click(competitorBox("a"));
+    choose("a", "whole_store");
     fireEvent.click(signalBox(/Catalog change/));
     fireEvent.click(addButton());
 
     await waitFor(() => expect(onResolved).toHaveBeenCalledWith(["a"], "added"));
-    expect(actions.add).toHaveBeenCalledWith([{ id: "a", signals: ["sku_price_change", "promo_discount", "inventory_status"] }]);
+    expect(actions.add).toHaveBeenCalledWith([
+      { id: "a", signals: ["sku_price_change", "promo_discount", "inventory_status"], products: { ...TEN, choice: "whole_store" } },
+    ]);
     expect(screen.getByText("Added Brand a.")).not.toBeNull();
   });
 
   it("adds several at once, each with its own signals", async () => {
     actions.add.mockResolvedValue({ ok: true, results: [{ id: "a", ok: true }, { id: "b", ok: true }] });
     mount();
-    fireEvent.click(competitorBox("a"));
-    fireEvent.click(competitorBox("b"));
+    choose("a");
+    choose("b");
     const groupB = screen.getByRole("group", { name: "Brand b" });
     fireEvent.click(within(groupB).getByRole("checkbox", { name: /Promotion/ }));
     fireEvent.click(addButton());
 
     await waitFor(() => expect(onResolved).toHaveBeenCalledWith(["a", "b"], "added"));
     expect(actions.add).toHaveBeenCalledWith([
-      { id: "a", signals: ["sku_price_change", "catalog_change", "promo_discount", "inventory_status"] },
-      { id: "b", signals: ["sku_price_change", "catalog_change", "inventory_status"] },
+      { id: "a", signals: ["sku_price_change", "catalog_change", "promo_discount", "inventory_status"], products: TEN },
+      { id: "b", signals: ["sku_price_change", "catalog_change", "inventory_status"], products: TEN },
     ]);
   });
 
   it("shows the refusal when the whole add is refused (the free tier), and adds nothing", async () => {
-    actions.add.mockResolvedValue({ ok: false, error: "You can add 1 more competitor on the free tier.", results: [] });
+    actions.add.mockResolvedValue({ ok: false, error: "You can add 1 more competitor.", results: [] });
     mount();
-    fireEvent.click(competitorBox("a"));
+    choose("a");
     fireEvent.click(addButton());
 
-    expect((await screen.findByRole("alert")).textContent).toContain("You can add 1 more competitor on the free tier.");
+    expect((await screen.findByRole("alert")).textContent).toContain("You can add 1 more competitor.");
     expect(onResolved).not.toHaveBeenCalled();
   });
 
@@ -176,8 +244,8 @@ describe("adding", () => {
       results: [{ id: "a", ok: true }, { id: "b", ok: false, error: "That store has since put up a password page." }],
     });
     mount();
-    fireEvent.click(competitorBox("a"));
-    fireEvent.click(competitorBox("b"));
+    choose("a");
+    choose("b");
     fireEvent.click(addButton());
 
     await waitFor(() => expect(onResolved).toHaveBeenCalledWith(["a"], "added"));

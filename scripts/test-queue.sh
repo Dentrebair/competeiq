@@ -2,7 +2,7 @@
 #
 # Queue integration tests against a throwaway local Postgres (see
 # scripts/lib/pg-sandbox.sh), after every supabase/ migration, exactly as they run in
-# the SQL editor. Needs Node 22. Usage: npm run test:queue
+# the SQL editor. Needs Node 22. Usage: npm run test:queue [-- one/test/file]
 set -euo pipefail
 
 source "$(dirname "$0")/lib/pg-sandbox.sh"
@@ -15,4 +15,4 @@ done
 
 cd "$ROOT"
 # One file at a time: these tests share one database and clear its tables.
-npx vitest run test/queue --no-file-parallelism
+npx vitest run "${@:-test/queue}" --no-file-parallelism

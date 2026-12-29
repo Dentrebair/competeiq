@@ -2,6 +2,7 @@ import { requireEnv } from "@/lib/env";
 import { log, logError } from "./log";
 import { updateScrapeRunStatus } from "./db";
 import { enqueueFromWorker } from "./queue-client";
+import { saveRunCost } from "./spend";
 
 const APIFY_API_URL = "https://api.apify.com/v2";
 
@@ -30,7 +31,8 @@ export async function followRun(runId: string): Promise<void> {
       }).catch(() => null);
       if (!res?.ok) continue;
 
-      const status = ((await res.json()) as { data?: { status?: string } }).data?.status;
+      const run = ((await res.json()) as { data?: { status?: string; usageTotalUsd?: number } }).data;
+      const status = run?.status;
 
       if (status === "SUCCEEDED") {
         await enqueueFromWorker("process_apify_run", { runId });
@@ -38,6 +40,7 @@ export async function followRun(runId: string): Promise<void> {
         return;
       }
       if (status === "FAILED" || status === "ABORTED" || status === "TIMED-OUT") {
+        await saveRunCost(runId, run?.usageTotalUsd);
         await updateScrapeRunStatus(runId, "failed", `Apify run ${status.toLowerCase()}.`, undefined, status);
         log("follow_run_failed", { runId, status });
         return;

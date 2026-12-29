@@ -23,10 +23,10 @@ export interface DigestOutput {
 }
 
 /**
- * Includes thinking tokens (see lib/gemini.ts): high thinking over a day of alerts
- * can spend a large part of this before writing the answer, so it is generous.
+ * Includes thinking tokens (see lib/gemini.ts). A briefing on four alerts used about 500,
+ * so this leaves plenty for a busy day and caps one at about $0.24.
  */
-export const DIGEST_MAX_TOKENS = 32000;
+export const DIGEST_MAX_TOKENS = 12000;
 
 export const DIGEST_SYSTEM_PROMPT = `You write a single morning intelligence briefing for one ecommerce/D2C brand. You
 receive every unread competitor alert from the last 24 hours and you return one

@@ -1,5 +1,6 @@
 "use server";
 
+import { aiSpendingStop } from "@/lib/ai-usage";
 import { requireUser } from "@/lib/dal";
 import { isDigestStale } from "@/lib/digest";
 import { enqueue, isQueueConfigured } from "@/lib/queue/intake";
@@ -117,6 +118,9 @@ export async function requestDigest(force = false): Promise<DigestRequestResult>
   if (!isQueueConfigured()) {
     return { outcome: "unavailable", digest: ready, error: QUEUE_NOT_CONFIGURED };
   }
+
+  const stop = await aiSpendingStop(supabase);
+  if (stop) return { outcome: "unavailable", digest: ready, error: stop.error };
 
   // Take the lock before enqueuing, never after. The window between "job
   // queued" and "row inserted" is exactly where duplicate Opus 5 runs live.

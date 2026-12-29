@@ -1,10 +1,9 @@
 import { PageHeader, Panel, PanelHeading } from "@/components/page-header";
 import { requireUser } from "@/lib/dal";
+import { MAX_PRODUCTS_PER_CHECK } from "@/lib/monitoring-scope";
 import { SIGNAL_TYPES, SIGNAL_TYPE_LABELS, isSignalLive } from "@/lib/signals";
 import {
-  FREE_TIER_CADENCE_HOURS,
   FREE_TIER_MAX_COMPETITORS,
-  FREE_TIER_MAX_PRODUCTS_PER_COMPETITOR,
   FREE_TIER_RUN_NOW_COOLDOWN_HOURS,
 } from "@/lib/tier";
 
@@ -26,7 +25,7 @@ const ROWS: { feature: string; free: string; paid: string }[] = [
   },
   {
     feature: "Products tracked per competitor",
-    free: `Up to ${FREE_TIER_MAX_PRODUCTS_PER_COMPETITOR}`,
+    free: `You choose, up to ${MAX_PRODUCTS_PER_CHECK}`,
     paid: "Full catalog",
   },
   {
@@ -36,7 +35,7 @@ const ROWS: { feature: string; free: string; paid: string }[] = [
   },
   {
     feature: "Automated check frequency",
-    free: `Weekly (every ${FREE_TIER_CADENCE_HOURS}h)`,
+    free: "Off until you switch it on, then once a day at most",
     paid: "As often as each signal is configured for",
   },
   {

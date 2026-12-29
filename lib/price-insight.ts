@@ -66,6 +66,8 @@ export function priceSeries(alerts: Alert[], alert: Alert): number[] | null {
     .filter(
       (a) =>
         a.signal_type === "sku_price_change" &&
+        // Reports an earlier cut again, so it is not a new price.
+        a.event !== "price_cut_held" &&
         a.competitor_id === alert.competitor_id &&
         a.product_handle === alert.product_handle &&
         typeof a.previous_price === "number" &&

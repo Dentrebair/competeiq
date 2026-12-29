@@ -1,3 +1,6 @@
+import type { ScopeResult } from "@/lib/monitoring-scope";
+
+import { productDiscount } from "./product-discount";
 import type { ApifyProduct } from "./signal-evaluation";
 
 /**
@@ -15,11 +18,13 @@ export interface RunSummary {
   price_min: number | null;
   price_max: number | null;
   currency: string | null;
-  /** Products whose compare-at price is above their price, i.e. marked down. */
+  /** Products with at least one size marked down from its own compare-at price. */
   on_sale: number;
   /** Products with a known stock status, and how many of those are in stock. */
   stock_known: number;
   in_stock: number;
+  /** What was found against what the owner chose. Absent on runs recorded before supabase/30. */
+  scope?: ScopeResult;
 }
 
 const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
@@ -41,9 +46,7 @@ export function summarizeRun(products: ApifyProduct[]): RunSummary {
     price_min: prices.length ? Math.min(...prices) : null,
     price_max: prices.length ? Math.max(...prices) : null,
     currency: currencies[0] ?? null,
-    on_sale: products.filter(
-      (p) => isNumber(p.compareAtPrice) && isNumber(p.priceMin) && p.priceMin > 0 && p.compareAtPrice > p.priceMin,
-    ).length,
+    on_sale: products.filter((p) => productDiscount(p) !== null).length,
     stock_known: stock.length,
     in_stock: stock.filter(Boolean).length,
   };

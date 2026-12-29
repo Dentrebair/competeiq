@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 
 import { BeforeAfter } from "@/components/ui/chips";
+import { factLines, isAlertEvent } from "@/lib/alert-events";
+import { alertMovement } from "@/lib/alert-title";
 import { formatDelta, formatPrice } from "@/lib/format";
 import { tidyText } from "@/lib/tidy-text";
 import type { Alert } from "@/lib/types/database";
@@ -132,12 +134,41 @@ export function EvidenceBody({
 }) {
   const hasFigures =
     typeof alert.previous_price === "number" && typeof alert.current_price === "number";
+  const movement = hasFigures ? null : alertMovement(alert);
+  const products = alert.facts?.product_count ? (alert.facts.products ?? []) : [];
+  const more = (alert.facts?.product_count ?? 0) - products.length;
 
   return (
     <div className={`flex flex-col gap-2.5 ${className}`}>
       {hasFigures ? <EvidenceLine alert={alert} size={size} /> : null}
+      {movement ? <p className="text-base font-medium text-ink">{movement}</p> : null}
+      {products.length ? (
+        <ul className="flex flex-col gap-1 text-sm text-ink-muted">
+          {products.map((product, index) => {
+            const before = formatPrice(product.before ?? null, alert.currency);
+            const after = formatPrice(product.after ?? null, alert.currency);
+            return (
+              <li key={index} className="flex flex-wrap items-baseline justify-between gap-x-3">
+                <span className="min-w-0">{product.title}</span>
+                {after ? (
+                  <span className="tabular text-ink">
+                    {before ? <s className="mr-1.5 text-ink-faint">{before}</s> : null}
+                    {after}
+                  </span>
+                ) : null}
+              </li>
+            );
+          })}
+          {more > 0 ? <li className="text-ink-faint">and {more} more</li> : null}
+        </ul>
+      ) : null}
       <SentenceList text={alert.summary} tone="text-ink-muted" />
-      {!hasFigures ? (
+      {factLines(alert).map((line) => (
+        <p key={line} className="text-sm font-medium text-ink">
+          {line}
+        </p>
+      ))}
+      {!hasFigures && !isAlertEvent(alert.event) ? (
         <p className="text-sm text-ink-faint">
           No before and after value is recorded for this signal type, so the description above is
           the full evidence.
@@ -185,6 +216,24 @@ export function EvidenceLine({ alert, size = "base" }: { alert: Alert; size?: "b
   );
 }
 
+/** Which of the owner's main products this touches, or that it touches none and was lowered for it. */
+export function StoreMatch({ alert }: { alert: Alert }) {
+  if (alert.matched_product) {
+    return (
+      <p className="mb-2 text-base text-ink">
+        Likely competes with your <span className="font-semibold">{alert.matched_product}</span>
+      </p>
+    );
+  }
+  const from = alert.facts?.lowered_from;
+  if (!from) return null;
+  return (
+    <p className="mb-2 text-sm text-ink-muted">
+      The AI found none of your main products competing with this, so it was lowered from {from} to low.
+    </p>
+  );
+}
+
 /**
  * Why it matters.
  *
@@ -198,6 +247,7 @@ export function WhyItMatters({ alert, className = "" }: { alert: Alert; classNam
   if (alert.impact) {
     return (
       <InsightBlock label="Why it matters" className={className}>
+        <StoreMatch alert={alert} />
         <SentenceList text={alert.impact} />
       </InsightBlock>
     );

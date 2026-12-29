@@ -1,3 +1,4 @@
+import { factLines } from "@/lib/alert-events";
 import { signalTypeLabel } from "@/lib/signals";
 import type { Alert, AlertAlternative } from "@/lib/types/database";
 
@@ -116,6 +117,8 @@ export function alertContext(alert: Alert): string {
   }
 
   if (alert.product_title) lines.push(`Product: ${alert.product_title}`);
+  if (alert.matched_product) lines.push(`Competes with the operator's own product: ${alert.matched_product}`);
+  lines.push(...factLines(alert));
   if (typeof alert.previous_price === "number" && typeof alert.current_price === "number") {
     const unit = alert.currency ? `${alert.currency} ` : "";
     lines.push(
@@ -176,12 +179,18 @@ export function parseAnalysis(text: string): AnalysisContent | null {
   return { deeper_impact, alternatives: checked.slice(0, MAX_ALTERNATIVES) };
 }
 
-/** How the route calls the model. The budget includes thinking (see lib/gemini.ts). */
+/**
+ * How the route calls the model. The budget includes thinking (see lib/gemini.ts).
+ *
+ * Low thinking, on purpose. At high, gemini-4-carbon thought for over three minutes on one
+ * alert, used all 18,600 tokens it was allowed and wrote nothing (2026-12-28, about $0.38).
+ * The budget caps what one click can cost, at about $0.16.
+ */
 export const ANALYSIS_CALL = {
   tier: "reasoning",
-  thinking: "high",
-  maxOutputTokens: 24000,
-  timeoutMs: 240_000,
+  thinking: "low",
+  maxOutputTokens: 8000,
+  timeoutMs: 120_000,
 } as const;
 
 /**

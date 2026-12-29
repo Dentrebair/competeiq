@@ -17,7 +17,6 @@ import {
   type Bucket,
   type TimelineRange,
 } from "@/lib/timeline";
-import { FREE_TIER_MAX_PRODUCTS_PER_COMPETITOR } from "@/lib/tier";
 import type { Alert } from "@/lib/types/database";
 
 /**
@@ -81,13 +80,13 @@ export function ActivityChart({
   competitor,
   alerts,
   now,
-  freeTier = false,
+  autoCheck = true,
 }: {
   competitor: string;
   alerts: Alert[];
   now: number;
-  /** True when the free-tier limits are being enforced, which thins the history by design. */
-  freeTier?: boolean;
+  /** Whether checks run by themselves. Without them the history has gaps that mean nothing. */
+  autoCheck?: boolean;
 }) {
   const [range, setRange] = useState<TimelineRange>("90d");
   const [openKey, setOpenKey] = useState<string | null>(null);
@@ -236,9 +235,7 @@ export function ActivityChart({
           <p className="mt-3 text-sm text-ink-faint">
             {firstEver ? `Recorded since ${formatDayKey(firstEver.slice(0, 10))}. ` : ""}
             Only changes REAL-LEAD recorded for the signals it monitors. A day with no bar means no recorded alert, which is not proof nothing changed.
-            {freeTier
-              ? `On the free tier, checks run weekly and cover up to ${FREE_TIER_MAX_PRODUCTS_PER_COMPETITOR} products per competitor, so this history is thin by design. `
-              : ""}
+            {autoCheck ? "" : " Automatic checks are off, so this fills in only when you press Run now."}
             {range === "all" && data.length === MAX_WEEKS ? ` Showing the latest ${MAX_WEEKS} weeks.` : ""}
           </p>
         </>

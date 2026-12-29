@@ -1,5 +1,6 @@
 import { MAX_FREQUENCY_HOURS, MIN_FREQUENCY_HOURS, isMonitored } from "@/lib/signals";
 import type { SignalType } from "@/lib/signals";
+import { FASTEST_CHECK_HOURS } from "@/lib/tier";
 
 /**
  * Turning `signal_configs.frequency_hours` into the pg-boss schedule for
@@ -71,21 +72,37 @@ export function frequencyToCron(hours: number): string {
 }
 
 /**
- * What a competitor's schedule should look like right now, or null to clear it.
- *
- * `minFrequencyHours`, when given, clamps the cadence to no faster than that —
- * the free-tier guardrail (lib/tier.ts) enforcing "at most weekly" without
- * having to rewrite what the operator actually picked in `signal_configs`.
- * Absent, this behaves exactly as before.
+ * How often a competitor is checked without anyone asking, in hours, or null for
+ * never. Never is the default: the owner switches automatic checks on per competitor,
+ * and even then they run at most once a day whatever `signal_configs` says.
  */
-export function scheduleFor(
-  active: boolean,
+export function automaticCadence(
+  competitor: { active: boolean; auto_check: boolean },
   configs: SignalConfigForScheduling[],
-  minFrequencyHours?: number,
-): { cron: string } | null {
-  if (!active) return null;
+): number | null {
+  if (!competitor.active || !competitor.auto_check) return null;
   const fastest = fastestEnabledFrequency(configs);
-  if (fastest === null) return null;
-  const hours = minFrequencyHours ? Math.max(fastest, minFrequencyHours) : fastest;
-  return { cron: frequencyToCron(hours) };
+  return fastest === null ? null : Math.max(fastest, FASTEST_CHECK_HOURS);
+}
+
+/** What a competitor's schedule should look like right now, or null to clear it. */
+export function scheduleFor(
+  competitor: { active: boolean; auto_check: boolean },
+  configs: SignalConfigForScheduling[],
+): { cron: string } | null {
+  const hours = automaticCadence(competitor, configs);
+  return hours === null ? null : { cron: frequencyToCron(hours) };
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * When a cadence of whole days next fires: midnight UTC, on the days of the month its
+ * cron steps through. Not "the last check plus N hours", which is not when it runs.
+ */
+export function nextCheckAt(hours: number, now: number): number {
+  const step = Math.max(1, Math.round(hours / 24));
+  let next = (Math.floor(now / DAY_MS) + 1) * DAY_MS;
+  while ((new Date(next).getUTCDate() - 1) % step !== 0) next += DAY_MS;
+  return next;
 }

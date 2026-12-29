@@ -12,14 +12,22 @@ const mocks = vi.hoisted(() => ({
   stream: vi.fn(),
   alert: { current: null as Record<string, unknown> | null },
   saved: [] as Record<string, unknown>[],
+  usage: [] as Record<string, unknown>[],
   saveError: { current: null as { message: string } | null },
   authorized: { current: true },
+  /** What the brand has spent on AI today, or null when it cannot be read. */
+  spent: { current: 0 as number | null },
+  posture: { current: null as string | null },
 }));
 
 vi.mock("@/lib/dal", () => ({
   requireUserOrRespond: async () => (mocks.authorized.current ? null : Response.json({ error: "no" }, { status: 401 })),
+  getBrand: async () => ({ id: "brand-1", name: "Mine", maxCompetitors: 2, maxAiUsdPerDay: 3 }),
 }));
-vi.mock("@/lib/brand-profile", () => ({ brandContextBlock: async () => "<brand>Mine</brand>\n" }));
+vi.mock("@/lib/brand-profile", () => ({
+  brandContextBlock: async () => "<brand>Mine</brand>\n",
+  readBrandProfile: async () => ({ pricing_posture: mocks.posture.current }),
+}));
 vi.mock("@/lib/gemini", async (original) => ({
   ...(await original<typeof import("@/lib/gemini")>()),
   isGeminiConfigured: () => mocks.configured.current,
@@ -27,10 +35,15 @@ vi.mock("@/lib/gemini", async (original) => ({
 }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
+    rpc: async () => ({ data: mocks.spent.current, error: mocks.spent.current === null ? { message: "denied" } : null }),
     from: (table: string) => {
       const builder: Record<string, unknown> = {
         select: () => builder,
         eq: () => builder,
+        insert: async (row: Record<string, unknown>) => {
+          mocks.usage.push(row);
+          return { error: null };
+        },
         maybeSingle: () => Promise.resolve({ data: table === "alerts" ? mocks.alert.current : null, error: null }),
         upsert: (row: Record<string, unknown>) => {
           mocks.saved.push(row);
@@ -78,7 +91,7 @@ const ANALYSIS = {
 const done = (truncated = false): StreamEvent => ({
   type: "done",
   truncated,
-  model: "gemini-4-argon",
+  model: "gemini-4-carbon",
   usage: { input_tokens: 900, output_tokens: 300, thought_tokens: 1300, cached_tokens: 0 },
 });
 
@@ -109,9 +122,12 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.configured.current = true;
   mocks.authorized.current = true;
+  mocks.spent.current = 0;
   mocks.alert.current = ALERT;
   mocks.saved.length = 0;
+  mocks.usage.length = 0;
   mocks.saveError.current = null;
+  mocks.posture.current = null;
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -121,6 +137,14 @@ describe("analysis route: before the model", () => {
     const response = await ask();
     expect(response.status).toBe(503);
     expect(JSON.stringify(await response.json())).toContain("GEMINI_API_KEY");
+    expect(mocks.stream).not.toHaveBeenCalled();
+  });
+
+  it.each([[3, 429, "used up"], [null, 500, "Could not check"]])("spends nothing when today's spending is %s", async (spent, status, message) => {
+    mocks.spent.current = spent;
+    const response = await ask();
+    expect(response.status).toBe(status);
+    expect((await response.json()).error).toContain(message);
     expect(mocks.stream).not.toHaveBeenCalled();
   });
 
@@ -167,6 +191,12 @@ describe("analysis route: streaming", () => {
     expect(sent[3]).toMatchObject({ type: "done", analysis: { alert_id: 7, deeper_impact: ANALYSIS.deeper_impact } });
   });
 
+  it("counts what it cost towards the brand's day", async () => {
+    modelYields([...json(ANALYSIS), done()]);
+    await frames(await ask());
+    expect(mocks.usage).toEqual([expect.objectContaining({ kind: "ai", purpose: "analysis", model: "gemini-4-carbon", tokens_in: 900, tokens_out: 1600 })]);
+  });
+
   it("saves one analysis per alert with the model and what it cost", async () => {
     modelYields([...json(ANALYSIS), done()]);
 
@@ -177,7 +207,7 @@ describe("analysis route: streaming", () => {
         alert_id: 7,
         alternatives: ANALYSIS.alternatives,
         deeper_impact: ANALYSIS.deeper_impact,
-        model: "gemini-4-argon",
+        model: "gemini-4-carbon",
         usage: { input_tokens: 900, output_tokens: 300, thought_tokens: 1300, cached_tokens: 0 },
       },
     ]);
@@ -207,7 +237,7 @@ describe("analysis route: streaming", () => {
     expect(turns).toHaveLength(1);
     expect(turns[0].content).toContain("Deathwish Coffee");
     expect(turns[0].content).toContain("<brand>Mine</brand>");
-    expect(options).toMatchObject({ tier: "reasoning", thinking: "high" });
+    expect(options).toMatchObject({ tier: "reasoning", thinking: "low" });
     expect(options.schema).toMatchObject({ required: ["deeper_impact", "alternatives"] });
     expect(options.system).toContain("advise a single ecommerce/D2C brand");
   });
@@ -263,5 +293,30 @@ describe("analysis route: streaming", () => {
 
     await vi.waitFor(() => expect(signal?.aborted).toBe(true));
     expect(mocks.saved).toHaveLength(0);
+  });
+});
+
+describe("analysis route: an owner who never discounts", () => {
+  const match = { approach: "Match on price", action: "Drop to $15", tradeoff: "Margin" };
+
+  it("leaves out an option that cuts the price, and keeps the other", async () => {
+    mocks.posture.current = "never_discount";
+    modelYields([...json({ ...ANALYSIS, alternatives: [match, ANALYSIS.alternatives[1]] }), done()]);
+    await frames(await ask());
+    expect(mocks.saved[0].alternatives).toEqual([ANALYSIS.alternatives[1]]);
+  });
+
+  it("saves nothing, and says why, when every option was a price cut", async () => {
+    mocks.posture.current = "never_discount";
+    modelYields([...json({ ...ANALYSIS, alternatives: [match] }), done()]);
+    expect((await frames(await ask())).at(-1)).toMatchObject({ type: "error", message: expect.stringContaining("ruled out") });
+    expect(mocks.saved).toHaveLength(0);
+  });
+
+  it("keeps both for an owner who will match a price", async () => {
+    mocks.posture.current = "competitive_match";
+    modelYields([...json({ ...ANALYSIS, alternatives: [match, ANALYSIS.alternatives[1]] }), done()]);
+    await frames(await ask());
+    expect(mocks.saved[0].alternatives).toHaveLength(2);
   });
 });

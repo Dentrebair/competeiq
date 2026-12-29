@@ -10,6 +10,7 @@ import { DecisionOptions } from "@/components/decision-options";
 import { Panel, PanelHeading } from "@/components/page-header";
 import { SeverityChip, SignalTag } from "@/components/ui/chips";
 import { EvidenceBody, InsightBlock, WhyItMatters } from "@/components/ui/insight-blocks";
+import { eventBadge } from "@/lib/alert-events";
 import { alertTitle, severityReason } from "@/lib/alert-title";
 import type { DecisionProfile } from "@/lib/decision-context";
 import type { Alert, AlertAnalysis, OptionFeedback, RecommendationFeedback } from "@/lib/types/database";
@@ -89,6 +90,7 @@ function Row({
           reason={severityReason(alert)}
         />
         <SignalTag type={alert.signal_type} badge className="text-sm" />
+        {eventBadge(alert.event) ? <span className="text-sm text-ink-muted">{eventBadge(alert.event)}</span> : null}
       </div>
 
       <h3 className="mt-2.5 text-lg font-semibold leading-snug text-ink">{alertTitle(alert)}</h3>
@@ -167,7 +169,10 @@ export function DailyBriefing({
   profile,
   initialFeedback,
   initialOptionFeedback,
+  smallerChanges = 0,
 }: {
+  /** Unread alerts left out because they only belong in the weekly digest. */
+  smallerChanges?: number;
   rows: BriefingRow[];
   profile: DecisionProfile | null;
   initialFeedback: RecommendationFeedback[];
@@ -206,6 +211,9 @@ export function DailyBriefing({
       {rows.length === 0 ? (
         <p className="border-t border-border px-5 py-8 text-base text-ink-muted">
           Nothing needs a decision right now. New changes appear here as they are detected.
+          {smallerChanges > 0
+            ? ` ${smallerChanges} smaller ${smallerChanges === 1 ? "change is" : "changes are"} in Alerts and in the weekly digest under Reports.`
+            : ""}
         </p>
       ) : (
         <div className="border-t border-border">

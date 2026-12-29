@@ -7,6 +7,7 @@ import {
   addCompetitor,
   deleteCompetitor,
   setCompetitorActive,
+  setAutomaticChecks,
   updateSignalConfig,
   runCompetitorNow,
   type CompetitorActionState,
@@ -20,16 +21,17 @@ import { ProgressRing } from "@/components/ui/progress-ring";
 import { SignalIcon, SignalTag } from "@/components/ui/chips";
 import { createClient } from "@/lib/supabase/client";
 import { SIGNAL_TYPES, SIGNAL_TYPE_LABELS, isMonitored, isSignalLive, type SignalType } from "@/lib/signals";
-import { fastestEnabledFrequency } from "@/lib/scheduling";
+import { automaticCadence, nextCheckAt } from "@/lib/scheduling";
 import { formatPrice } from "@/lib/format";
 import { describeRunSummary } from "@/lib/pipeline/run-summary";
 import { signalCoverage } from "@/lib/signal-coverage";
 import { ActivityChart } from "@/components/competitors/activity-chart";
+import { ProductScopeEditor, ProductScopeFields, ProductScopeStatus } from "@/components/competitors/product-scope";
+import { EMPTY_SCOPE_INPUT, scopeGap, type ScopeInput } from "@/lib/monitoring-scope";
 import type { CompatEvidence } from "@/lib/store-compat";
 import { isBlockedRun } from "@/lib/scrape-runs";
 import {
-  FREE_TIER_CADENCE_HOURS,
-  FREE_TIER_MAX_COMPETITORS,
+  FASTEST_CHECK_HOURS,
   FREE_TIER_RUN_NOW_COOLDOWN_HOURS,
 } from "@/lib/tier";
 import type { Alert, Competitor, ScrapeRun, SignalConfig } from "@/lib/types/database";
@@ -58,13 +60,19 @@ const GROUPS: { label: string; signals: SignalType[] }[] = [
   { label: "Audience", signals: ["review_sentiment", "newsletter"] },
 ];
 
-const CADENCE_CHOICES = [1, 3, 6, 8, 12, 24, 48, 168] as const;
+/** Nothing faster than a day: that is the limit on automatic checks (lib/tier.ts). */
+const CADENCE_CHOICES = [FASTEST_CHECK_HOURS, 48, 168] as const;
 
 function cadenceLabel(hours: number): string {
   if (hours === 24) return "Daily";
   if (hours === 168) return "Weekly";
   if (hours % 24 === 0) return `Every ${hours / 24} days`;
   return `Every ${hours}h`;
+}
+
+/** Monitored, and something the current choice of products can actually report. */
+function isReported(config: SignalConfig, competitor: Competitor): boolean {
+  return isMonitored(config) && !scopeGap(config.signal_type, competitor.scope_mode);
 }
 
 export interface CompetitorRow extends Competitor {
@@ -240,20 +248,6 @@ function runStageColor(status: ScrapeRun["status"]): { bar: string; text: string
     case "failed":
       return { bar: "bg-sev-critical", text: "text-sev-critical" };
   }
-}
-
-/**
- * The competitor's own cadence, exactly as the real schedule computes it
- * (lib/scheduling.ts, reused directly — not reimplemented) — the fastest
- * enabled live signal, clamped to the free-tier weekly floor once the
- * pipeline is live. Null means no schedule exists at all (nothing enabled).
- */
-function effectiveCadenceHours(configs: SignalConfig[], pipelineLive: boolean): number | null {
-  const fastest = fastestEnabledFrequency(
-    configs.map((c) => ({ signal_type: c.signal_type, frequency_hours: c.frequency_hours, enabled: c.enabled })),
-  );
-  if (fastest === null) return null;
-  return pipelineLive ? Math.max(fastest, FREE_TIER_CADENCE_HOURS) : fastest;
 }
 
 /**
@@ -507,14 +501,17 @@ function SignalRow({
   signal,
   config,
   onChanged,
-  pipelineLive,
+  autoCheck,
+  note,
 }: {
   competitorId: string;
   signal: SignalType;
+  /** Why this signal reports nothing even when it is switched on. */
+  note?: string;
   config: SignalConfig | undefined;
   onChanged: (state: CompetitorActionState) => void;
-  /** Once live, cadence is locked to weekly regardless of what is stored — see lib/tier.ts. */
-  pipelineLive: boolean;
+  /** How often only means something while automatic checks are on. */
+  autoCheck: boolean;
 }) {
   const [pending, startTransition] = useTransition();
   const [optimistic, setOptimistic] = useState<{
@@ -557,7 +554,7 @@ function SignalRow({
   }
 
   const enabled = optimistic?.enabled ?? config.enabled;
-  const hours = pipelineLive ? FREE_TIER_CADENCE_HOURS : (optimistic?.hours ?? config.frequency_hours);
+  const hours = Math.max(optimistic?.hours ?? config.frequency_hours, FASTEST_CHECK_HOURS);
 
   const patch = (next: { enabled?: boolean; frequency_hours?: number }) => {
     setOptimistic({
@@ -587,24 +584,23 @@ function SignalRow({
             {SIGNAL_TYPE_LABELS[signal]}
           </p>
           <div className="mt-1 flex flex-wrap items-center gap-2">
-            <select
-              value={hours}
-              disabled={!enabled || pipelineLive}
-              onChange={(event) =>
-                patch({ frequency_hours: Number(event.target.value) })
-              }
-              title={pipelineLive ? "Locked to weekly on the free tier" : undefined}
-              className="rounded border border-border bg-surface px-1.5 py-0.5 text-sm text-ink-muted
-                       disabled:opacity-50 focus:border-accent focus:outline-none"
-            >
-              {CADENCE_CHOICES.map((choice) => (
-                <option key={choice} value={choice}>
-                  {cadenceLabel(choice)}
-                </option>
-              ))}
-            </select>
-            {pipelineLive ? (
-              <span className="text-sm text-ink-faint">free tier limit</span>
+            {autoCheck ? (
+              <select
+                aria-label={`How often to check ${SIGNAL_TYPE_LABELS[signal]}`}
+                value={hours}
+                disabled={!enabled}
+                onChange={(event) =>
+                  patch({ frequency_hours: Number(event.target.value) })
+                }
+                className="rounded border border-border bg-surface px-1.5 py-0.5 text-sm text-ink-muted
+                         disabled:opacity-50 focus:border-accent focus:outline-none"
+              >
+                {CADENCE_CHOICES.map((choice) => (
+                  <option key={choice} value={choice}>
+                    {cadenceLabel(choice)}
+                  </option>
+                ))}
+              </select>
             ) : null}
             {config.last_error ? (
               <button
@@ -630,11 +626,56 @@ function SignalRow({
           label={SIGNAL_TYPE_LABELS[signal]}
         />
       </div>
+      {note ? <p className="mt-2 text-sm text-ink-muted">{note}</p> : null}
       {errorOpen && config.last_error ? (
         <p className="mt-2 rounded-lg bg-sev-critical-wash px-3 py-2 text-sm text-sev-critical">
           {config.last_error}
         </p>
       ) : null}
+    </div>
+  );
+}
+
+/** Off for every competitor until the owner decides the checks are worth paying for. */
+function AutomaticChecks({
+  competitor,
+  configs,
+  onChanged,
+}: {
+  competitor: CompetitorRow;
+  configs: SignalConfig[];
+  onChanged: (state: CompetitorActionState) => void;
+}) {
+  const [pending, startTransition] = useTransition();
+  const [optimistic, setOptimistic] = useState<boolean | null>(null);
+  const on = optimistic ?? competitor.auto_check;
+  const hours = automaticCadence({ active: true, auto_check: on }, configs);
+
+  return (
+    <div className={`mt-4 flex items-center justify-between gap-4 rounded-xl border border-border p-5 ${pending ? "opacity-70" : ""}`}>
+      <div className="min-w-0">
+        <p className="text-base font-medium text-ink">Automatic checks</p>
+        <p className="mt-1 max-w-xl text-sm text-ink-muted">
+          {!on
+            ? "Off. This store is checked only when you press Run now."
+            : hours === null
+              ? "On, but every signal below is switched off, so nothing is checked."
+              : `On: ${cadenceLabel(hours).toLowerCase()}, at midnight UTC. Each check uses your Apify credit. If something important changed, AI also writes a briefing at 06:00 UTC.`}
+        </p>
+      </div>
+      <Toggle
+        checked={on}
+        disabled={pending}
+        label={`Automatic checks for ${competitor.name}`}
+        onChange={(next) => {
+          setOptimistic(next);
+          startTransition(async () => {
+            const result = await setAutomaticChecks(competitor.id, next);
+            onChanged(result);
+            if (!result.ok) setOptimistic(null);
+          });
+        }}
+      />
     </div>
   );
 }
@@ -650,10 +691,16 @@ function AddCompetitor({
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
   const [state, setState] = useState<CompetitorActionState | null>(null);
+  const [scope, setScope] = useState<ScopeInput>(EMPTY_SCOPE_INPUT);
   const alt = useDiscovery();
 
   const reset = () => {
     setState(null);
+  };
+  const close = () => {
+    reset();
+    setScope(EMPTY_SCOPE_INPUT);
+    setOpen(false);
   };
 
   if (!open) {
@@ -672,9 +719,13 @@ function AddCompetitor({
   }
 
   return (
-    <div className="flex w-full flex-col gap-3">
+    <div className="flex w-full min-w-0 flex-col gap-3">
       <form
-        action={(formData) =>
+        // onSubmit, not a form action: React resets the form after an action, which would
+        // blank the product choice and everything typed whenever an add is refused.
+        onSubmit={(event) => {
+          event.preventDefault();
+          const formData = new FormData(event.currentTarget);
           startTransition(async () => {
             reset();
             const name = String(formData.get("name") ?? "").trim();
@@ -686,7 +737,7 @@ function AddCompetitor({
             setState(result);
             onDone(result);
             if (result.ok) {
-              setOpen(false);
+              close();
               return;
             }
             // "Real site, wrong platform" gets a second chance: look for a
@@ -695,8 +746,8 @@ function AddCompetitor({
             if (result.notShopify) {
               alt.start({ mode: "alternatives", name, url });
             }
-          })
-        }
+          });
+        }}
         className="flex flex-wrap items-center gap-2.5"
       >
         <input
@@ -711,19 +762,19 @@ function AddCompetitor({
           placeholder="https://store.com"
           className="w-60 rounded-xl border border-border bg-surface px-4 py-2.5 text-base focus:border-accent focus:outline-2 focus:outline-offset-0 focus:outline-accent"
         />
+        <div className="w-full">
+          <ProductScopeFields value={scope} onChange={setScope} />
+        </div>
         <button
           type="submit"
           disabled={pending}
           className="rounded-xl bg-solid px-5 py-2.5 text-base font-semibold text-solid-ink transition-all hover:bg-solid-hover hover:shadow-md disabled:opacity-50"
         >
-          {pending ? "Verifying store…" : "Add"}
+          {pending ? "Verifying store…" : "Add and start first check"}
         </button>
         <button
           type="button"
-          onClick={() => {
-            reset();
-            setOpen(false);
-          }}
+          onClick={close}
           className="rounded-xl border border-border px-4 py-2.5 text-base font-medium text-ink-muted transition-all hover:border-border-strong hover:text-ink"
         >
           Cancel
@@ -796,7 +847,7 @@ function CompetitorCard({
   pipelineLive: boolean;
 }) {
   const configs = useLiveSignalConfigs(competitor.id, competitor.configs);
-  const coverage = signalCoverage(configs, competitor.evidence);
+  const coverage = signalCoverage(configs, competitor.evidence, competitor.scope_mode);
   const failing = configs.some((c) => isMonitored(c) && c.last_error);
   const run = useLiveScrapeRun(competitor.id, competitor.latestRun);
   const scrapeActive = isRunActive(run);
@@ -808,14 +859,10 @@ function CompetitorCard({
   const starting = queuedAt !== null && !scrapeActive && (run?.run_id ?? null) === queuedFrom.runId;
   const runPending = runningId === competitor.id || scrapeActive || starting;
 
-  // Next scheduled run countdown — purely derived, ticks live. Null in any
-  // case where no schedule will actually fire: paused, or nothing enabled.
-  const cadenceHours = effectiveCadenceHours(configs, pipelineLive);
+  // Next scheduled run countdown — purely derived, ticks live. Null in any case where
+  // no schedule will actually fire: paused, automatic checks off, or nothing enabled.
+  const cadenceHours = pipelineLive ? automaticCadence(competitor, configs) : null;
   const lastRunAt = run ? new Date(run.started_at).getTime() : null;
-  const nextRunAt =
-    competitor.active && cadenceHours !== null && lastRunAt !== null
-      ? lastRunAt + cadenceHours * 3_600_000
-      : null;
   // Mirrors the server's own check in runCompetitorNow(): once live, at most
   // one Run Now per cooldown window, measured from the last row in
   // scrape_runs however it started. Surfaced here so the button says so
@@ -826,8 +873,8 @@ function CompetitorCard({
     cooldownApplies && lastRunAt !== null
       ? lastRunAt + FREE_TIER_RUN_NOW_COOLDOWN_HOURS * 3_600_000
       : null;
-  const now = useNow((nextRunAt !== null || cooldownApplies) && !scrapeActive);
-  const remainingMs = nextRunAt !== null && now !== null ? nextRunAt - now : null;
+  const now = useNow((cadenceHours !== null || cooldownApplies) && !scrapeActive);
+  const remainingMs = cadenceHours !== null && now !== null ? nextCheckAt(cadenceHours, now) - now : null;
   const cooldownRemainingMs = cooldownEndsAt !== null && now !== null ? cooldownEndsAt - now : null;
   // Before the clock is known, assume the cooldown still applies rather than briefly
   // offering a Run now that the server would refuse.
@@ -951,16 +998,11 @@ function CompetitorCard({
         <div className="ml-auto text-right text-sm text-ink-faint">
           {!scrapeActive && remainingMs !== null ? (
             <p>
-              {remainingMs <= 0 ? (
-                "Next check due any moment"
-              ) : (
-                <>
-                  Next check in{" "}
-                  <span className="tabular font-medium text-ink-muted">{formatCountdown(remainingMs)}</span>
-                </>
-              )}
+              Next check in{" "}
+              <span className="tabular font-medium text-ink-muted">{formatCountdown(remainingMs)}</span>
             </p>
           ) : null}
+          {competitor.active && !competitor.auto_check ? <p>Automatic checks off</p> : null}
           {coolingDown && cooldownRemainingMs !== null ? (
             <p className="mt-0.5">
               Run now again in{" "}
@@ -970,6 +1012,10 @@ function CompetitorCard({
         </div>
       </div>
 
+      <p className="mt-1.5 text-sm font-medium text-ink">
+        <ProductScopeStatus competitor={competitor} run={run} />
+      </p>
+
       {run?.collected && !starting ? (
         <p className="mt-1.5 text-sm text-ink-muted" title="What the last run collected from this store">
           Collected: {describeRunSummary(run.collected, (amount, currency) => formatPrice(amount, currency) ?? String(amount))}
@@ -978,7 +1024,7 @@ function CompetitorCard({
 
       <div className="mt-3.5 flex flex-wrap gap-1.5">
         {configs
-          .filter(isMonitored)
+          .filter((c) => isReported(c, competitor))
           .map((c) => (
             <Link
               key={c.signal_type}
@@ -1048,8 +1094,8 @@ function RunNowModal({
   onConfirm: (signalTypes: SignalType[]) => void;
 }) {
   const selectable = useMemo(
-    () => competitor.configs.filter(isMonitored),
-    [competitor.configs],
+    () => competitor.configs.filter((c) => isReported(c, competitor)),
+    [competitor],
   );
   const [selected, setSelected] = useState<Set<SignalType>>(
     () => new Set(selectable.map((c) => c.signal_type)),
@@ -1214,10 +1260,13 @@ function DeleteConfirmModal({
 
 export function Monitoring({
   competitors,
+  maxCompetitors,
   pipelineLive,
   now,
 }: {
   competitors: CompetitorRow[];
+  /** What this brand may follow at once (supabase/36). */
+  maxCompetitors: number;
   pipelineLive: boolean;
   /** Request time from the server, the reference point for the graph range. */
   now: number;
@@ -1258,7 +1307,7 @@ export function Monitoring({
   const totals = useMemo(() => {
     const configs = competitors.flatMap((c) => c.configs);
     return {
-      active: configs.filter(isMonitored).length,
+      active: competitors.flatMap((c) => c.configs.filter((config) => isReported(config, c))).length,
       failing: configs.filter((c) => isMonitored(c) && c.last_error).length,
       monitored: competitors.filter((c) => c.active).length,
     };
@@ -1276,6 +1325,20 @@ export function Monitoring({
     });
   };
 
+  // Show "Starting the check…" on a card until its first run row arrives.
+  const markQueued = (competitorId: string) => {
+    const at = Date.now();
+    setQueued((prev) => ({ ...prev, [competitorId]: at }));
+    setTimeout(
+      () =>
+        setQueued((prev) => {
+          if (prev[competitorId] !== at) return prev;
+          return Object.fromEntries(Object.entries(prev).filter(([id]) => id !== competitorId));
+        }),
+      120_000,
+    );
+  };
+
   const runNow = (competitorId: string, signalTypes: SignalType[]) => {
     setRunningId(competitorId);
     startRunConfirmTransition(async () => {
@@ -1284,16 +1347,7 @@ export function Monitoring({
       setRunningId(null);
       if (result.ok) {
         setRunNowModalId(null);
-        const at = Date.now();
-        setQueued((prev) => ({ ...prev, [competitorId]: at }));
-        setTimeout(
-          () =>
-            setQueued((prev) => {
-              if (prev[competitorId] !== at) return prev;
-              return Object.fromEntries(Object.entries(prev).filter(([id]) => id !== competitorId));
-            }),
-          120_000,
-        );
+        markQueued(competitorId);
       }
     });
   };
@@ -1308,9 +1362,9 @@ export function Monitoring({
         <PanelHeading
           eyebrow="Monitoring portfolio"
           title={`${totals.monitored} active ${totals.monitored === 1 ? "competitor" : "competitors"}`}
-          description="Pick a competitor below to manage its signals."
+          description="Pick a competitor below to manage its products and signals."
           aside={
-            <div className="flex items-center gap-8">
+            <div className="flex min-w-0 flex-wrap items-center gap-8">
               {[
                 ["Active signals", totals.active],
                 ["Failing", totals.failing],
@@ -1323,8 +1377,11 @@ export function Monitoring({
                 </div>
               ))}
               <AddCompetitor
-                onDone={handle}
-                openSlots={Math.max(0, FREE_TIER_MAX_COMPETITORS - competitors.length)}
+                onDone={(result) => {
+                  handle(result);
+                  if (result.startedId) markQueued(result.startedId);
+                }}
+                openSlots={Math.max(0, maxCompetitors - competitors.length)}
               />
             </div>
           }
@@ -1346,7 +1403,7 @@ export function Monitoring({
             eyebrow="Monitoring signals"
             title={selected.name}
             description={(() => {
-              const coverage = signalCoverage(selectedConfigs, selected.evidence);
+              const coverage = signalCoverage(selectedConfigs, selected.evidence, selected.scope_mode);
               return coverage.possible === 0
                 ? "This store can't be tracked for any signal."
                 : `${coverage.tracked}/${coverage.possible} signals tracked for this store (${coverage.percent}%).`;
@@ -1394,7 +1451,7 @@ export function Monitoring({
           {!managing ? (
             <div className="mt-5 flex flex-wrap gap-2">
               {selectedConfigs
-                .filter(isMonitored)
+                .filter((c) => isReported(c, selected))
                 .map((c) => (
                   <Link
                     key={c.signal_type}
@@ -1406,9 +1463,11 @@ export function Monitoring({
                       type={c.signal_type}
                       className="text-base font-medium"
                     />
-                    <span className="text-sm text-ink-faint">
-                      {cadenceLabel(c.frequency_hours)}
-                    </span>
+                    {selected.auto_check ? (
+                      <span className="text-sm text-ink-faint">
+                        {cadenceLabel(Math.max(c.frequency_hours, FASTEST_CHECK_HOURS))}
+                      </span>
+                    ) : null}
                   </Link>
                 ))}
               {SIGNAL_TYPES.filter((t) => !isSignalLive(t)).map((t) => (
@@ -1423,7 +1482,23 @@ export function Monitoring({
             </div>
           ) : null}
 
-          {!managing ? <ActivityChart key={selected.id} competitor={selected.name} alerts={selected.history} now={now} freeTier={pipelineLive} /> : null}
+          {!managing ? <ActivityChart key={selected.id} competitor={selected.name} alerts={selected.history} now={now} autoCheck={selected.auto_check} /> : null}
+
+          {managing ? (
+            <div className="mt-5">
+              <ProductScopeEditor
+                key={`${selected.id}-${selected.scope_version}`}
+                competitor={selected}
+                onSaved={handle}
+              />
+              <AutomaticChecks
+                key={`auto-${selected.id}`}
+                competitor={selected}
+                configs={selectedConfigs}
+                onChanged={handle}
+              />
+            </div>
+          ) : null}
 
           <div
             className={`mt-5 grid gap-4 lg:grid-cols-3 ${managing ? "" : "hidden"}`}
@@ -1444,7 +1519,8 @@ export function Monitoring({
                         (c) => c.signal_type === signal,
                       )}
                       onChanged={handle}
-                      pipelineLive={pipelineLive}
+                      autoCheck={selected.auto_check}
+                      note={scopeGap(signal, selected.scope_mode) ? `${scopeGap(signal, selected.scope_mode)}.` : undefined}
                     />
                   ))}
                 </div>
