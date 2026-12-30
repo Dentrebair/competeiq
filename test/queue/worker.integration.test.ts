@@ -54,6 +54,7 @@ describe.skipIf(!WORKER_URL || !INTAKE_URL || !ADMIN_URL)("worker queue", () => 
       { name: "generate_digest", policy: "exclusive" },
       { name: "process_apify_run", policy: "exclusive" },
       { name: "record_action", policy: "standard" },
+      { name: "record_run_cost", policy: "exclusive" },
       { name: "send_follow_ups", policy: "exclusive" },
       { name: "send_message", policy: "exclusive" },
       { name: "start_scrape", policy: "short" },

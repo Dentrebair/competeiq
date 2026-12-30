@@ -103,7 +103,7 @@ async function resolveStaleRun(runId: string, competitorId: string): Promise<voi
   }
 
   if (hasEnded(apifyStatus)) {
-    await saveRunCost(runId, checked.costUsd);
+    await saveRunCost(runId);
     await updateScrapeRunStatus(
       runId,
       "failed",
@@ -129,7 +129,7 @@ async function resolveStaleRun(runId: string, competitorId: string): Promise<voi
   log("sweep_stale_run_resolved", { runId, competitorId, category: "apify_hung" });
 }
 
-type ApifyCheckResult = { ok: true; status: string; costUsd?: number } | { ok: false; error: string };
+type ApifyCheckResult = { ok: true; status: string } | { ok: false; error: string };
 
 /**
  * Tries up to MAX_APIFY_CHECK_ATTEMPTS times, a few seconds apart, before
@@ -141,7 +141,7 @@ async function fetchApifyRunStatusWithRetries(runId: string): Promise<ApifyCheck
   for (let attempt = 1; attempt <= MAX_APIFY_CHECK_ATTEMPTS; attempt++) {
     try {
       const run = await getRun(runId);
-      return { ok: true, status: run.status, costUsd: run.usageTotalUsd };
+      return { ok: true, status: run.status };
     } catch (error) {
       lastError = error instanceof Error ? error.message : String(error);
       if (attempt < MAX_APIFY_CHECK_ATTEMPTS) {

@@ -61,6 +61,8 @@ describe("the owner's position on discounts", () => {
   it("lets an owner who prefers bundles take money off a bundle, but not lower a price", () => {
     expect(priceCutIn("Offer a two-bag bundle at 10% off.", "bundle_preferred")).toBeNull();
     expect(priceCutIn("Take 10% off the House Blend.", "bundle_preferred")).toBe("10% off");
+    // From a real analysis: money off by another name.
+    expect(priceCutIn("Email existing customers a $6 credit toward their next order.", "bundle_preferred")).toBe("$6 credit");
     expect(priceCutIn("Match their price on the bundle.", "bundle_preferred")).not.toBeNull();
   });
 

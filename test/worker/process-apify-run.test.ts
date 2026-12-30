@@ -31,7 +31,6 @@ const db = vi.hoisted(() => ({
   persistProcessedRun: vi.fn(),
   recordRunError: vi.fn(),
   updateScrapeRunStatus: vi.fn(),
-  recordCheckCost: vi.fn(),
   recordWorkerAiUse: vi.fn(),
 }));
 vi.mock("@/worker/db", () => db);
@@ -54,14 +53,14 @@ function jobFor(runId: string): Job<JobData["process_apify_run"]>[] {
   return [{ data: { runId } } as Job<JobData["process_apify_run"]>];
 }
 
-function mockApify(opts: { status?: string; datasetId?: string | null; products?: unknown[]; usd?: number }) {
-  const { status = "SUCCEEDED", datasetId = "ds-1", products = [], usd } = opts;
+function mockApify(opts: { status?: string; datasetId?: string | null; products?: unknown[] }) {
+  const { status = "SUCCEEDED", datasetId = "ds-1", products = [] } = opts;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
       if (url.includes("/actor-runs/")) {
         return new Response(
-          JSON.stringify({ data: { id: "run-x", status, defaultDatasetId: datasetId, usageTotalUsd: usd } }),
+          JSON.stringify({ data: { id: "run-x", status, defaultDatasetId: datasetId } }),
           { status: 200 },
         );
       }
@@ -141,7 +140,7 @@ describe("processApifyRun", () => {
   });
 
   it("reads the competitor's own brand, and files what the check and its AI calls cost under it", async () => {
-    mockApify({ products: [PRICE_CHANGE_PRODUCT, { ...PRICE_CHANGE_PRODUCT, url: "https://acme.example/products/gadget", title: "Gadget" }], usd: 0.012 });
+    mockApify({ products: [PRICE_CHANGE_PRODUCT, { ...PRICE_CHANGE_PRODUCT, url: "https://acme.example/products/gadget", title: "Gadget" }] });
     db.getBaseline.mockResolvedValue([{ product_handle: "widget", last_price: 10 }, { product_handle: "gadget", last_price: 10 }]);
     modelReply('{"summary":"s","impact":"i","recommended_action":"r"}');
 
@@ -150,19 +149,19 @@ describe("processApifyRun", () => {
     const calls = model.json.mock.calls.length;
     expect(calls).toBeGreaterThan(0);
     expect(db.getBrandProfile).toHaveBeenCalledWith("brand-1");
-    expect(db.recordCheckCost).toHaveBeenCalledExactlyOnceWith("run-1", 0.012);
+    expect(queue.enqueueFromWorker).toHaveBeenCalledWith("record_run_cost", { runId: "run-1" }, expect.anything());
     expect(db.recordWorkerAiUse).toHaveBeenCalledExactlyOnceWith("brand-1", {
       purpose: "alert_summary", model: "gemini-3.8-flash", tokens_in: 1000 * calls, tokens_out: 200 * calls, cost_usd: expect.closeTo(0.003 * calls),
     });
   });
 
   it("records the cost of a run that failed, and does not fail one whose cost cannot be saved", async () => {
-    mockApify({ status: "FAILED", usd: 0.004 });
+    mockApify({ status: "FAILED" });
     await expect(processApifyRun(jobFor("run-f"))).rejects.toThrow(/FAILED/);
-    expect(db.recordCheckCost).toHaveBeenCalledWith("run-f", 0.004);
+    expect(queue.enqueueFromWorker).toHaveBeenCalledWith("record_run_cost", { runId: "run-f" }, expect.anything());
 
-    mockApify({ products: [PRICE_CHANGE_PRODUCT], usd: 0.004 });
-    db.recordCheckCost.mockRejectedValueOnce(new Error("down"));
+    mockApify({ products: [PRICE_CHANGE_PRODUCT] });
+    queue.enqueueFromWorker.mockRejectedValueOnce(new Error("down"));
     db.getBaseline.mockResolvedValue([{ product_handle: "widget", last_price: 20 }]);
     await processApifyRun(jobFor("run-ok"));
     expect(db.updateScrapeRunStatus).toHaveBeenCalledWith("run-ok", "succeeded", undefined, "ds-1", "SUCCEEDED");
@@ -570,7 +569,7 @@ describe("processApifyRun", () => {
       modelReply('{"summary":"Sold out.","impact":"i","recommended_action":"r"}');
       const saved = await sellOut();
       expect(saved.alerts[0]).toMatchObject({ event: "sold_out", facts: { page_check: "opened", ads: { status: "found", dead_end: "sold_out" } } });
-      expect(queue.enqueueFromWorker).toHaveBeenCalledExactlyOnceWith("send_message", { kind: "alerts", brandId: "brand-1", alertIds: ["41"] }, { singletonKey: "run-s" });
+      expect(queue.enqueueFromWorker).toHaveBeenCalledWith("send_message", { kind: "alerts", brandId: "brand-1", alertIds: ["41"] }, { singletonKey: "run-s" });
     });
 
     it("says nothing when the page is gone, and keeps the stock it knew", async () => {
@@ -579,7 +578,7 @@ describe("processApifyRun", () => {
       expect(saved.alerts).toEqual([]);
       expect(saved.baseline[0]).toMatchObject({ last_in_stock: true, last_sold_out_pct: 0 });
       expect(ads.lookAtAds).not.toHaveBeenCalled();
-      expect(queue.enqueueFromWorker).not.toHaveBeenCalled();
+      expect(queue.enqueueFromWorker).not.toHaveBeenCalledWith("send_message", expect.anything(), expect.anything());
     });
 
     it("does not let the model say they are advertising when nobody knows", async () => {

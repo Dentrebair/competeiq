@@ -83,7 +83,7 @@ async function processRun(job: Job<JobData["process_apify_run"]>): Promise<void>
     const run = await getRun(runId);
     apifyStatus = run.status;
     // Whatever became of the run, it was paid for.
-    await saveRunCost(runId, run.usageTotalUsd);
+    await saveRunCost(runId);
     if (run.status !== "SUCCEEDED") {
       throw new Error(`Apify run ${runId} is ${run.status}, not SUCCEEDED`);
     }

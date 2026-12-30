@@ -21,6 +21,8 @@ const DISCOUNT_OFFERS = [
   new RegExp(`${PERCENT}\\s*(?:off|discount|less|cheaper|savings?|markdown|reduction)`, "i"),
   new RegExp(`\\b(?:save|saves|saving|take|enjoy|get)\\s+(?:an?\\s+)?(?:extra\\s+|up to\\s+)?(?:${MONEY}|\\[[^\\]]*\\]\\s?%|${PERCENT})`, "i"),
   new RegExp(`${MONEY}[\\d,.]*\\s*(?:off|discount)\\b`, "i"),
+  // "A $6 credit toward their next order" is money off by another name.
+  new RegExp(`${MONEY}[\\d,.]*\\s*(?:\\w+\\s+)?(?:credits?|coupons?|vouchers?|rebates?)\\b`, "i"),
   /\b(?:discount|promo|promotional|coupon)\s+codes?\b/i,
   /\bhalf[- ](?:price|off)\b/i,
   /\b(?:our|your|an?|new)\s+(?:sale|reduced|discounted|lower|lowered|slashed)\s+pric(?:e|es|ing)\b/i,

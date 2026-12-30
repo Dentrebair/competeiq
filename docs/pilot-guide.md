@@ -17,7 +17,7 @@ The plan is 3 to 5 stores in each of three groups, in supplements, skincare, pet
 
 ## Check the ad lookup once by hand
 
-It was built from the scraper's public description and has not been run for real yet. The first time an alert says something about ads, open that competitor in [Meta's Ad Library](https://www.facebook.com/ads/library/) and compare the number of ads and the start date. If they differ, switch lookups off until it is fixed. Alerts carry on without them:
+One real run on 30 December 2026 read 30 of Death Wish Coffee's ads correctly, for 17 cents, but no real alert has used it yet. The first time an alert says something about ads, open that competitor in [Meta's Ad Library](https://www.facebook.com/ads/library/) and compare the number of ads and the start date. If they differ, switch lookups off until it is fixed. Alerts carry on without them:
 
 ```sql
 update public.brands set max_ad_checks_per_month = 0;

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const db = vi.hoisted(() => ({ updateScrapeRunStatus: vi.fn(), recordCheckCost: vi.fn(), recordWorkerAiUse: vi.fn() }));
+const db = vi.hoisted(() => ({ updateScrapeRunStatus: vi.fn(), recordWorkerAiUse: vi.fn() }));
 const queue = vi.hoisted(() => ({ enqueueFromWorker: vi.fn() }));
 vi.mock("@/worker/db", () => db);
 vi.mock("@/worker/queue-client", () => queue);
@@ -45,8 +45,7 @@ describe("followRun", () => {
     await done;
     expect(db.updateScrapeRunStatus).toHaveBeenCalledWith("run-2", "failed", "Apify run failed.", undefined, "FAILED");
     // Nothing else will look at this run again, so this is where its cost is saved.
-    expect(db.recordCheckCost).toHaveBeenCalledExactlyOnceWith("run-2", 0.002);
-    expect(queue.enqueueFromWorker).not.toHaveBeenCalled();
+    expect(queue.enqueueFromWorker).toHaveBeenCalledExactlyOnceWith("record_run_cost", { runId: "run-2" }, expect.anything());
   });
 
   it("survives a failed check and keeps going", async () => {

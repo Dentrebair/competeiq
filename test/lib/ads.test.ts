@@ -21,6 +21,11 @@ const snake = (over: object = {}) => ({
 });
 
 describe("reading ads", () => {
+  it("quotes enough of an opening to mean something", () => {
+    const [ad] = readAds([camel({ body: { text: "Rich chocolate. Rum-forward flavor. A bold holiday brew." } })]);
+    expect(ad.hook).toBe("Rich chocolate. Rum-forward flavor.");
+  });
+
   it("reads both scrapers the same way", () => {
     const [a, b] = readAds([camel(), snake()]);
     for (const ad of [a, b]) {

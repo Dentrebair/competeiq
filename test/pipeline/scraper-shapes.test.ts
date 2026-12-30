@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { normalizeProducts } from "@/lib/pipeline/scraper-shapes";
 import type { ApifyProduct } from "@/lib/pipeline/signal-evaluation";
 
-/** From autofacts/shopify's published sample. Not yet checked against a run of ours. */
+/** The shape of a real run (Death Wish Coffee, 2026-12-30). */
 const counted = (over: object = {}) =>
   ({
     title: "Dark Roast", handle: "dark-roast", priceMin: 105, inventoryCount: 40, inventoryAccuracy: "exact",
@@ -38,6 +38,16 @@ describe("the scraper that also counts stock", () => {
     "gives no stock count when %s",
     (_why, over) => expect(one(counted(over)).unitsLeft).toBeNull(),
   );
+
+  it.each([
+    ["the only size", { inventoryCount: 100, variants: [{ price: { current: 10500 }, quantityAvailable: 100 }] }],
+    ["one of several", { inventoryCount: 148, variants: [{ price: { current: 10500 }, quantityAvailable: 100 }, { price: { current: 10500 }, quantityAvailable: 48 }] }],
+  ])("gives no stock count when %s shows 100, the most a store will say", (_why, over) => expect(one(counted(over)).unitsLeft).toBeNull());
+
+  it("counts a product with more than 100 across its sizes", () => {
+    const variants = [18, 33, 47, 57, 49, 37].map((quantityAvailable) => ({ price: { current: 10500 }, quantityAvailable }));
+    expect(one(counted({ inventoryCount: 241, variants })).unitsLeft).toBe(241);
+  });
 
   it("leaves the other scraper's products exactly as they are", () => {
     const product = { title: "Mug", handle: "mug", variants: [{ variantId: 1, price: 12, available: true }] } as unknown as ApifyProduct;

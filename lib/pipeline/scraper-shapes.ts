@@ -6,8 +6,8 @@ import type { ApifyProduct, ApifyVariant } from "./signal-evaluation";
  *
  * `autofacts/shopify` is used only for brands with stock counts switched on (supabase/37). Its
  * product fields have the names we already read. Its sizes do not: a price there is an object
- * in minor units ("10500" for $105.00). Field names are from its published sample (December
- * 2026) and have not been checked against a run of ours.
+ * in minor units ("10500" for $105.00). Checked against a run of ours (Death Wish Coffee,
+ * 5 products, 2026-12-30).
  */
 
 type StockVariant = {
@@ -15,6 +15,7 @@ type StockVariant = {
   title?: unknown;
   sku?: unknown;
   price?: { current?: unknown; previous?: unknown; stockStatus?: unknown } | null;
+  quantityAvailable?: unknown;
 };
 type StockProduct = Omit<ApifyProduct, "variants"> & { variants?: StockVariant[]; inventoryCount?: unknown; inventoryAccuracy?: unknown };
 
@@ -36,18 +37,29 @@ function minorUnits(product: StockProduct): number | null {
   return [1, 10, 100, 1000].find((scale) => Math.abs(lowest / scale - major) < 0.005 * Math.max(1, major)) ?? null;
 }
 
+/**
+ * A store shows at most this many of one size. Of 43 sizes on Death Wish Coffee's own pages, 13
+ * said exactly 100 and none said more, so 100 means "100 or more" and is not a count.
+ */
+const COUNT_CEILING = 100;
+
+/** How many are left in all sizes, or null when any size hides its number or is at the ceiling. */
+function unitsLeft({ inventoryCount, inventoryAccuracy, variants = [] }: StockProduct): number | null {
+  const count = number(inventoryCount);
+  if (inventoryAccuracy !== "exact" || count === null || !Number.isInteger(count) || count < 0) return null;
+  return variants.some((variant) => number(variant.quantityAvailable) === COUNT_CEILING) || (variants.length <= 1 && count === COUNT_CEILING) ? null : count;
+}
+
 function fromStockShape(product: StockProduct): ApifyProduct {
-  const { variants = [], inventoryCount, inventoryAccuracy, ...rest } = product;
+  const { variants = [], ...rest } = product;
   const scale = minorUnits(product);
   const price = (value: unknown) => {
     const amount = number(value);
     return amount && scale ? amount / scale : null;
   };
-  const count = number(inventoryCount);
   return {
-    ...rest,
-    // "Partial" means some sizes were hidden, so the total would be too low.
-    unitsLeft: inventoryAccuracy === "exact" && count !== null && Number.isInteger(count) && count >= 0 ? count : null,
+    ...(rest as Omit<ApifyProduct, "variants">),
+    unitsLeft: unitsLeft(product),
     variants: variants.map(
       (variant): ApifyVariant => ({
         variantId: text(variant.id) ?? number(variant.id),

@@ -44,7 +44,7 @@ describe("a paid look at Meta's Ad Library", () => {
     expect(requests.map((r) => r.url).join()).not.toContain("secret-token");
     expect((init!.headers as Record<string, string>).Authorization).toBe("Bearer secret-token");
     expect(started()).toEqual({ startUrls: [{ url: "https://www.facebook.com/rival" }], resultsLimit: 30, activeStatus: "active" });
-    expect(spend.savePaidLookup).toHaveBeenCalledExactlyOnceWith("b1", "meta_ads", "run-1", 0.17);
+    expect(spend.savePaidLookup).toHaveBeenCalledExactlyOnceWith("b1", "meta_ads", "run-1");
     expect(db.saveAdCheck).toHaveBeenCalledExactlyOnceWith("k1", expect.objectContaining({ status: "done", run_id: "run-1" }));
   });
 

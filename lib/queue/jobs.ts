@@ -66,7 +66,12 @@ export interface JobData {
   send_follow_ups: Record<string, never>;
   /** Read a competitor's unhappy reviews for the row that was opened. Off unless a brand's limit is raised. */
   build_review_brief: { briefId: string };
+  /** Write down what a finished Apify run cost, a few minutes later, once Apify has added it up. */
+  record_run_cost: { runId: string; lookup?: { brandId: string; purpose: PaidLookup } };
 }
+
+/** Apify runs that are not a check of a store. */
+export type PaidLookup = "meta_ads" | "reviews";
 
 export type JobName = keyof JobData;
 
@@ -132,6 +137,10 @@ export const JOBS = {
     // Not tried again by itself: it is paid for, and the owner can ask again.
     queue: { policy: "exclusive", retryLimit: 0, expireInSeconds: 600 },
     work: { batchSize: 1, pollingIntervalSeconds: 5 },
+  },
+  record_run_cost: {
+    queue: { policy: "exclusive", retryLimit: 5, retryDelay: 60, retryBackoff: true, expireInSeconds: 60 },
+    work: { batchSize: 1, pollingIntervalSeconds: 60 },
   },
 } satisfies Record<JobName, JobDefinition>;
 

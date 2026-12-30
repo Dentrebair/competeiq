@@ -69,7 +69,7 @@ async function check(competitor: AdTarget): Promise<SavedAdCheck & { run_id: str
       { startUrls: [{ url: page ?? librarySearch(competitor.domain) }], resultsLimit: AD_CHECK.maxAds, activeStatus: "active" },
       { label: "a Meta ads check", timeoutSeconds: AD_CHECK.timeoutSeconds, maxUsd: AD_CHECK.maxUsd, onStart: async (id) => { runId = id; } },
     );
-    await savePaidLookup(competitor.brandId, "meta_ads", run.id, run.usageTotalUsd);
+    await savePaidLookup(competitor.brandId, "meta_ads", run.id);
 
     const ads = readAds(items);
     const unreadable = items.length > 0 && ads.length === 0;

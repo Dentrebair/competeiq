@@ -33,7 +33,7 @@ const ACTOR_ID = "dsYHmuqeHvtR7NYxx";
 /**
  * The PRD's scraper, which can also read how many units a store has left. Used only for a
  * brand with stock counts switched on (`brands.show_stock_counts`, off by default), since it
- * has not been tried on a real run of ours. Its products are turned into the usual shape in
+ * has been tried only once for real (5 products, 2026-12-30). Its products are turned into the usual shape in
  * lib/pipeline/scraper-shapes.ts.
  */
 const STOCK_COUNTS_ACTOR = "autofacts~shopify";

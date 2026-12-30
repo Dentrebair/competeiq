@@ -50,7 +50,7 @@ async function write(job: BriefJob) {
     { storeUrl: job.url, providerMode: "auto_best", maxReviews: REVIEW_BRIEF.maxReviews, sortBy: "newest", minRating: 1, maxRating: 3, includeProductContext: true },
     { label: "a reviews check", timeoutSeconds: REVIEW_BRIEF.timeoutSeconds, maxUsd: REVIEW_BRIEF.maxUsd, onStart: (id) => saveBriefRun(job.id, id) },
   );
-  await savePaidLookup(job.brand_id, "reviews", run.id, run.usageTotalUsd);
+  await savePaidLookup(job.brand_id, "reviews", run.id);
   if (run.status !== "SUCCEEDED") throw new Explained("Their reviews couldn't be read this time. Try again later.");
 
   const reviews = readReviews(items);

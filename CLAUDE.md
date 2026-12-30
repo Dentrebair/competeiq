@@ -120,6 +120,8 @@ the webhook body.
   with it, sends Monday's summary, and starts review briefs that are due. Never starts a check.
 - `build_review_brief` — reads a competitor's 1 to 3 star reviews and has the model group them.
   Off for every brand until `brands.max_review_briefs_per_month` is raised.
+- `record_run_cost` — what a finished Apify run cost, read five minutes after it ends. Apify says
+  $0 at the moment a run finishes, so never save the cost from there.
 - `sweep_stale_runs` — the backstop for a lost completion webhook. Fixed,
   always-on schedule (once per minute, set up by the worker itself at
   startup — not per-competitor, never enqueued by the app). Finds any
@@ -433,9 +435,14 @@ against the real model outside unit tests yet. See
 `docs/WF-03-handoff.md` (written for the n8n era but the underlying Realtime
 mechanics are unchanged).
 
-**Built from public documentation, never run for real (December 2026):** the Ad Library
-lookup, `autofacts/shopify` for stock counts, the review reader, and sending through Resend and
-Slack. Check the first real result of each by hand before trusting it.
+**Run once for real on Death Wish Coffee (2026-12-30), outside the live worker:** the Ad Library
+lookup (30 ads, all readable, $0.17), `autofacts/shopify` (right prices and stock, $0.01) and
+deeper analysis (12 seconds, $0.01). A store shows at most 100 of a size, so 100 is never used as a
+count.
+
+**Built from public documentation, never proven:** the review reader (that store uses Klaviyo
+Reviews, which the scraper cannot read; it can read Judge.me, Loox, Yotpo, Okendo and Stamped.io),
+and sending through Resend and Slack. Check the first real result of each by hand before trusting it.
 
 ### Decisions made
 - **Releasing the digest lock on a failed enqueue is unconditional.**

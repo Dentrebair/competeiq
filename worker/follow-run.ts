@@ -34,7 +34,7 @@ export async function followRun(runId: string): Promise<void> {
         return;
       }
       if (hasEnded(status)) {
-        await saveRunCost(runId, run.usageTotalUsd);
+        await saveRunCost(runId);
         await updateScrapeRunStatus(runId, "failed", `Apify run ${status.toLowerCase()}.`, undefined, status);
         log("follow_run_failed", { runId, status });
         return;

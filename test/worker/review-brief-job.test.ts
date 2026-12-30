@@ -49,7 +49,7 @@ describe("a review brief", () => {
     expect(input).toMatchObject({ storeUrl: "https://rival.example", maxReviews: 50, minRating: 1, maxRating: 3 });
     expect(limits.maxUsd).toBeLessThanOrEqual(0.06);
     expect(mocks.saveBriefRun).toHaveBeenCalledWith("brief-1", "run-1");
-    expect(mocks.savePaidLookup).toHaveBeenCalledWith("b1", "reviews", "run-1", 0.05);
+    expect(mocks.savePaidLookup).toHaveBeenCalledWith("b1", "reviews", "run-1");
     expect(mocks.saveAiUse).toHaveBeenCalledTimes(1);
   });
 

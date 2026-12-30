@@ -2,9 +2,9 @@
  * Reading Meta's Ad Library: which page to look up, and what one scraped ad says.
  *
  * Both scrapers the PRD names wrap the same library, one with camelCase fields and one with
- * snake_case, so either can be used without touching anything else. Field names are from
- * their published samples (December 2026) and have not been seen on a paid run of ours yet:
- * an ad that cannot be read is skipped, and a check that read none says it does not know.
+ * snake_case, so either can be used without touching anything else. The camelCase one was
+ * checked on a paid run of ours (30 ads, 2026-12-30), the other only against its published
+ * sample. An ad that cannot be read is skipped, and a check that read none says it does not know.
  */
 
 export type Ad = {
@@ -44,7 +44,8 @@ function day(...values: unknown[]): string | null {
 
 function hookOf(text: string): string | null {
   if (!text || PLACEHOLDER.test(text)) return null;
-  const sentence = text.match(/^.{12,}?[.!?](?=\s|$)/)?.[0] ?? text;
+  // Long enough to say something: a real ad opened with "Rich chocolate."
+  const sentence = text.match(/^.{24,}?[.!?](?=\s|$)/)?.[0] ?? text;
   if (sentence.length <= HOOK_CHARS) return sentence;
   const cut = sentence.slice(0, HOOK_CHARS);
   return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), 40)).trim()}…`;

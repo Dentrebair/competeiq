@@ -18,6 +18,7 @@ export interface ApifyRun {
   /** READY, RUNNING, TIMING-OUT or ABORTING while it goes on; one of ENDED once it is over. */
   status: string;
   defaultDatasetId: string | null;
+  /** Added up after the run ends, so it can be 0 or missing for a while (worker/spend.ts). */
   usageTotalUsd?: number;
 }
 
