@@ -22,9 +22,10 @@ export type DraftContent = {
   confidence: DraftConfidence;
 };
 
-export type DraftFeedback = "implemented" | "not_relevant" | "drove_results";
+export type DraftFeedback = "implemented" | "no_time" | "not_relevant" | "drove_results";
 export const DRAFT_FEEDBACK_LABEL: Record<DraftFeedback, string> = {
   implemented: "I used it",
+  no_time: "No time yet",
   not_relevant: "Not relevant",
   drove_results: "It got results",
 };

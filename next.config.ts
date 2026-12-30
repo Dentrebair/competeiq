@@ -2,7 +2,20 @@ import path from "node:path";
 
 import type { NextConfig } from "next";
 
+import { SECURITY_HEADERS } from "./lib/security-headers";
+
 const nextConfig: NextConfig = {
+  /** No need to announce what the site is built with. */
+  poweredByHeader: false,
+  /**
+   * Turns off /_next/image, which is on by default and open to anyone. The app shows no images
+   * through it, and it has had several serious security holes.
+   */
+  images: { unoptimized: true },
+  /** The old address of the limits page. */
+  redirects: async () => [{ source: "/pricing", destination: "/limits", permanent: true }],
+  headers: async () => [{ source: "/:path*", headers: SECURITY_HEADERS }],
+
   /**
    * Pin the Turbopack workspace root to this project.
    *

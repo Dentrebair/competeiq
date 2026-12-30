@@ -1,4 +1,5 @@
 import { readLatestDigest } from "@/app/actions/digest";
+import { LiveRefresh } from "@/components/live-refresh";
 import { PageHeader } from "@/components/page-header";
 import { DailyBriefing, type BriefingRow } from "@/components/overview/briefing";
 import {
@@ -8,14 +9,13 @@ import {
 } from "@/components/overview/signal-history";
 import { QuickCheck } from "@/components/overview/quick-check";
 import { WhoMoved } from "@/components/overview/who-moved";
-import { LiveDot } from "@/components/ui/chips";
 import { alertSurface } from "@/lib/alert-events";
 import { getBrand, requireUser } from "@/lib/dal";
 import { DECISION_PROFILE_COLUMNS, type DecisionProfile } from "@/lib/decision-context";
 import { FEEDBACK_LIMIT } from "@/lib/feedback";
 import { SIGNAL_TYPES, isSignalLive, type SignalType } from "@/lib/signals";
 import { createClient } from "@/lib/supabase/server";
-import { FASTEST_CHECK_HOURS } from "@/lib/tier";
+import { AUTOMATIC_CHECK_HOURS } from "@/lib/quotas";
 import {
   normalizeSeverity,
   SEVERITY_ORDER,
@@ -27,6 +27,8 @@ import {
   type RecommendationFeedback,
   type SignalConfig,
 } from "@/lib/types/database";
+import { Notice } from "@/components/ui/notice";
+import { userError } from "@/lib/user-messages";
 
 /** How far back the heatmap can look. One operator, so this stays small. */
 const HISTORY_DAYS = 120;
@@ -70,7 +72,7 @@ export default async function OverviewPage() {
       supabase.from("competitors").select("*").eq("active", true).order("name"),
       supabase.from("signal_configs").select("*"),
       readLatestDigest(),
-      // Every competitor, active or not: the free-tier limit counts them all.
+      // Every competitor, active or not: the limit counts them all.
       supabase.from("competitors").select("id", { count: "exact", head: true }),
       supabase.from("brand_profile").select("name, url").limit(1).maybeSingle(),
       supabase
@@ -82,18 +84,9 @@ export default async function OverviewPage() {
 
   if (alertsResult.error) {
     return (
-      <main className="px-8 pb-12">
+      <main className="px-4 sm:px-8 pb-12">
         <PageHeader title="Overview" subtitle="What changed, what matters, and what to consider next" />
-        <p
-          role="alert"
-          className="rounded-xl border border-border bg-sev-critical-wash p-4 text-base text-sev-critical"
-        >
-          Could not read alerts: {alertsResult.error.message}
-          <span className="mt-1 block text-ink-muted">
-            Run the migrations in supabase/, then confirm the alerts SELECT policy exists and RLS
-            is enabled.
-          </span>
-        </p>
+        <Notice>{userError("read_alerts_failed", alertsResult.error.message, "Your alerts couldn't be loaded. Reload the page to try again.")}</Notice>
       </main>
     );
   }
@@ -209,7 +202,7 @@ export default async function OverviewPage() {
   const fastestHours = new Map<SignalType, number>();
   for (const config of configs) {
     if (!config.enabled) continue;
-    const hours = automatic.has(config.competitor_id) ? Math.max(config.frequency_hours, FASTEST_CHECK_HOURS) : Infinity;
+    const hours = automatic.has(config.competitor_id) ? Math.max(config.frequency_hours, AUTOMATIC_CHECK_HOURS) : Infinity;
     // Competitors can disagree on cadence. Show the fastest, since that governs
     // how quickly anything reaches this grid at all.
     const current = fastestHours.get(config.signal_type);
@@ -241,7 +234,7 @@ export default async function OverviewPage() {
     }),
   ) as Record<SignalType, SignalCoverage>;
 
-  // Room left on the free tier. The quick check is shown regardless: with no room
+  // Room left under the limit. The quick check is shown regardless: with no room
   // it still shows who matches, and says adding needs a free slot, rather than
   // vanishing and leaving no way to see the feature at all.
   const openSlots = Math.max(0, (brand?.maxCompetitors ?? 0) - (totalResult.count ?? 0));
@@ -269,10 +262,10 @@ export default async function OverviewPage() {
       <PageHeader
         title="Overview"
         subtitle="What changed, what matters, and what to consider next"
-        status={<LiveDot state="live" />}
+        status={<LiveRefresh />}
       />
 
-      <div className="flex flex-col gap-4 px-8">
+      <div className="flex flex-col gap-4 px-4 sm:px-8">
         {/* First thing a new operator needs; an afterthought once there is something to watch. */}
         {competitors.length === 0 ? quickCheck : null}
 

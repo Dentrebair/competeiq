@@ -20,6 +20,8 @@ export interface ObservationRow {
   compare_at_price: number | null;
   discount_pct: number | null;
   in_stock: boolean | null;
+  /** How many the store showed in all, for the few that do (supabase/37). */
+  units_left: number | null;
   variants: {
     id: string | null;
     title: string | null;
@@ -54,6 +56,7 @@ export function observationRows(products: ApifyProduct[], competitorId: string, 
       compare_at_price: discount?.compareAt ?? null,
       discount_pct: discount ? Math.round(discount.pct * 10) / 10 : null,
       in_stock: inStockStatus(product),
+      units_left: product.unitsLeft ?? null,
       variants: (product.variants ?? []).map((variant) => ({
         // Shopify ids are larger than some JSON readers keep exactly, so stored as text.
         id: variant.variantId == null ? null : String(variant.variantId),

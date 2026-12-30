@@ -169,7 +169,7 @@ describe("POST /api/discovery", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     mocks.run.mockRejectedValue(new Error("Gemini request failed (HTTP 500)"));
     const out = await frames(await post({ mode: "profile" }));
-    expect(out.at(-1)).toEqual({ type: "error", message: "Gemini request failed (HTTP 500)" });
+    expect(out.at(-1)).toEqual({ type: "error", message: "The search couldn't be finished. Try again." });
   });
 
   it("aborts the search when the reader cancels", async () => {

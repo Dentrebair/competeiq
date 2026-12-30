@@ -37,6 +37,16 @@ export const REQUIRED_PRIVILEGES: {
   { table: "public.alerts", column: "brand_id", privilege: "INSERT", migration: "36-pilot-brands.sql" },
   { table: "public.brands", column: "active", privilege: "SELECT", migration: "36-pilot-brands.sql" },
   { table: "public.usage_log", column: "cost_usd", privilege: "INSERT", migration: "36-pilot-brands.sql" },
+  { table: "public.competitors", column: "facebook_page_url", privilege: "SELECT", migration: "37-ads-delivery-reviews.sql" },
+  { table: "public.brands", column: "show_stock_counts", privilege: "SELECT", migration: "37-ads-delivery-reviews.sql" },
+  { table: "public.brands", column: "max_review_briefs_per_month", privilege: "SELECT", migration: "37-ads-delivery-reviews.sql" },
+  { table: "public.product_observations", column: "units_left", privilege: "INSERT", migration: "37-ads-delivery-reviews.sql" },
+  { table: "public.ad_checks", column: "ads", privilege: "UPDATE", migration: "37-ads-delivery-reviews.sql" },
+  { table: "public.brand_delivery", column: "slack_webhook", privilege: "SELECT", migration: "37-ads-delivery-reviews.sql" },
+  { table: "public.deliveries", privilege: "INSERT", migration: "37-ads-delivery-reviews.sql" },
+  { table: "public.alert_follow_ups", column: "asked_at", privilege: "UPDATE", migration: "37-ads-delivery-reviews.sql" },
+  { table: "public.recommendation_feedback", column: "verdict", privilege: "INSERT", migration: "37-ads-delivery-reviews.sql" },
+  { table: "public.review_briefs", column: "brief", privilege: "UPDATE", migration: "37-ads-delivery-reviews.sql" },
 ];
 
 type Query = (text: string, values: unknown[]) => Promise<{ rows: { ok: boolean }[] }>;

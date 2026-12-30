@@ -4,8 +4,9 @@ import { useMemo, useState } from "react";
 
 import { progressColor } from "@/lib/progress-color";
 import { toPoints } from "@/lib/points";
-import { RecommendationFeedbackControl, useOptionFeedback, type OptionState } from "@/components/alerts/recommendation-feedback";
-import { AdvisoryNote, BrandContextNote, ScoreExplainer, SuggestedAction } from "@/components/alerts/decision-context";
+import { useOptionFeedback, type OptionState } from "@/components/alerts/recommendation-feedback";
+import { BrandContextNote, ScoreExplainer } from "@/components/alerts/decision-context";
+import { SuggestedResponse } from "@/components/alerts/suggested-response";
 import { AnalysisProgress } from "@/components/analysis/analysis-progress";
 import { useAnalysis } from "@/components/analysis/use-analysis";
 import { useChat } from "@/components/chat-provider";
@@ -21,6 +22,10 @@ import type { DecisionProfile } from "@/lib/decision-context";
 import { formatDayKey, utcDayKey } from "@/lib/format";
 import { SIGNAL_TYPES, SIGNAL_TYPE_LABELS } from "@/lib/signals";
 import { normalizeSeverity, type Alert, type AlertAnalysis, type ChannelDraft, type OptionFeedback, type RecommendationFeedback } from "@/lib/types/database";
+import { PageBody } from "@/components/page-header";
+import { Button } from "@/components/ui/button";
+import { Input, Select } from "@/components/ui/field";
+import { ErrorText } from "@/components/ui/notice";
 
 /**
  * Investigate one competitor move.
@@ -50,45 +55,15 @@ const RANGE_LABEL: Record<Range, string> = {
   all: "All time",
 };
 
-function Select({
-  value,
-  onChange,
-  options,
-  label,
-}: {
-  value: string;
-  onChange: (value: string) => void;
-  options: { value: string; label: string }[];
-  label: string;
-}) {
+function Filter({ options, onChange, ...props }: { label: string; value: string; onChange: (value: string) => void; options: { value: string; label: string }[] }) {
   return (
-    <label className="relative inline-flex">
-      <span className="sr-only">{label}</span>
-      <select
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        className="appearance-none rounded-lg border border-border bg-surface py-2 pl-3 pr-8 text-base text-ink
-                   transition-colors hover:border-border-strong focus:border-accent focus:outline-none"
-      >
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-      <svg
-        aria-hidden
-        viewBox="0 0 16 16"
-        className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-ink-faint"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <path d="m4 6 4 4 4-4" />
-      </svg>
-    </label>
+    <Select {...props} onChange={(event) => onChange(event.target.value)} className="flex-1 basis-36 sm:flex-none">
+      {options.map((option) => (
+        <option key={option.value} value={option.value}>
+          {option.label}
+        </option>
+      ))}
+    </Select>
   );
 }
 
@@ -130,7 +105,7 @@ function DetailPane({
   ];
 
   return (
-    <article className="flex flex-col gap-4 lg:min-h-0 lg:overflow-y-auto lg:pr-1">
+    <article className="flex flex-col gap-4 @3xl:min-h-0 @3xl:overflow-y-auto @3xl:pr-1">
       <header className="rounded-xl border border-border bg-surface p-5 shadow-[var(--shadow-card)]">
         <div className="flex items-start gap-3">
           <SignalMark type={alert.signal_type} />
@@ -178,14 +153,7 @@ function DetailPane({
       </SectionCard>
 
       <SectionCard tone="action" title="Do this">
-        <SuggestedAction alert={alert} />
-        <AdvisoryNote className="mt-2" />
-        <RecommendationFeedbackControl
-          alertId={alert.id}
-          current={feedback}
-          onChange={onFeedback}
-          className="mt-3 border-t border-border pt-3"
-        />
+        <SuggestedResponse alert={alert} feedback={feedback} onFeedback={onFeedback} />
         <ChannelDrafts alert={alert} profile={profile} store={drafts} className="mt-4 border-t border-border pt-4" />
 
         {hasOptions ? (
@@ -202,21 +170,13 @@ function DetailPane({
           <AnalysisProgress run={run} label="Comparing options" className="mt-4" />
         ) : (
           <>
-            <button
-              type="button"
-              onClick={run.start}
-              className="mt-4 inline-flex items-center gap-2 rounded-lg bg-solid px-4 py-2.5 text-base font-medium text-solid-ink transition-colors hover:bg-solid-hover"
-            >
+            <Button onClick={run.start} className="mt-4">
               {run.error ? "Try again" : "Compare 2 options"}
               <svg aria-hidden viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M8 2.2 9.3 5.4 12.5 6.7 9.3 8 8 11.2 6.7 8 3.5 6.7 6.7 5.4 8 2.2Z" />
               </svg>
-            </button>
-            {run.error ? (
-              <p role="alert" className="mt-2 text-base text-sev-critical">
-                {run.error}
-              </p>
-            ) : null}
+            </Button>
+            <ErrorText className="mt-2">{run.error}</ErrorText>
           </>
         )}
       </SectionCard>
@@ -372,9 +332,9 @@ export function IntelligenceView({
   const selected = filtered.find((alert) => alert.id === selectedId) ?? filtered[0] ?? null;
 
   return (
-    <div className="flex flex-col gap-4 px-8">
+    <PageBody>
       <div className="flex flex-wrap items-center gap-2">
-        <label className="relative min-w-[240px] flex-1">
+        <label className="relative flex-1 basis-60">
           <span className="sr-only">Search competitor or change</span>
           <svg
             aria-hidden
@@ -388,16 +348,15 @@ export function IntelligenceView({
             <circle cx="7.2" cy="7.2" r="4.4" />
             <path d="m10.6 10.6 3 3" />
           </svg>
-          <input
+          <Input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search competitor or change"
-            className="w-full rounded-lg border border-border bg-surface py-2 pl-9 pr-3 text-base text-ink
-                       placeholder:text-ink-faint focus:border-accent focus:outline-none"
+            className="w-full pl-9"
           />
         </label>
 
-        <Select
+        <Filter
           label="Competitor"
           value={competitor}
           onChange={setCompetitor}
@@ -406,7 +365,7 @@ export function IntelligenceView({
             ...competitors.map((name) => ({ value: name, label: name })),
           ]}
         />
-        <Select
+        <Filter
           label="Signal"
           value={signal}
           onChange={setSignal}
@@ -415,7 +374,7 @@ export function IntelligenceView({
             ...SIGNAL_TYPES.map((type) => ({ value: type, label: SIGNAL_TYPE_LABELS[type] })),
           ]}
         />
-        <Select
+        <Filter
           label="Severity"
           value={severity}
           onChange={setSeverity}
@@ -428,7 +387,7 @@ export function IntelligenceView({
             { value: "unclassified", label: "Unclassified" },
           ]}
         />
-        <Select
+        <Filter
           label="Time range"
           value={range}
           onChange={(value) => setRange(value as Range)}
@@ -448,8 +407,8 @@ export function IntelligenceView({
       */}
       {/* On wide screens each column scrolls on its own, so reading a long detail never
           scrolls the list away and the list never has to be scrolled to reach the detail. */}
-      <div className="grid grid-cols-1 items-start gap-4 lg:h-[calc(100vh-12rem)] lg:grid-cols-[300px_minmax(0,1fr)] lg:items-stretch xl:grid-cols-[320px_minmax(0,1fr)]">
-        <div className="rounded-xl border border-border bg-surface shadow-[var(--shadow-card)] lg:min-h-0 lg:overflow-y-auto">
+      <div className="grid grid-cols-1 items-start gap-4 @3xl:h-[calc(100dvh-12rem)] @3xl:grid-cols-[300px_minmax(0,1fr)] @3xl:items-stretch @5xl:grid-cols-[320px_minmax(0,1fr)]">
+        <div className="rounded-xl border border-border bg-surface shadow-[var(--shadow-card)] @3xl:min-h-0 @3xl:overflow-y-auto">
           <div className="flex items-center justify-between border-b border-border px-4 py-3">
             <p className="eyebrow">Signal timeline</p>
             <span className="tabular text-sm text-ink-faint">
@@ -545,6 +504,6 @@ export function IntelligenceView({
           </div>
         )}
       </div>
-    </div>
+    </PageBody>
   );
 }

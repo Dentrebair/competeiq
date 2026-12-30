@@ -261,7 +261,7 @@ describe("analysis route: streaming", () => {
 
     const sent = await frames(await ask());
 
-    expect(sent).toContainEqual({ type: "error", message: "Gemini stopped the reply: quota exceeded" });
+    expect(sent).toContainEqual({ type: "error", message: "The AI service is busy. Try again in a few minutes." });
     expect(mocks.saved).toHaveLength(0);
   });
 
@@ -273,7 +273,7 @@ describe("analysis route: streaming", () => {
 
     expect(sent.at(-1)).toMatchObject({
       type: "error",
-      message: "Analysis generated but could not be saved: permission denied for table alert_analyses",
+      message: "You don't have permission to do that.",
     });
   });
 

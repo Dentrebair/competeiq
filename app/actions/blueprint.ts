@@ -1,9 +1,11 @@
 "use server";
 
+import { setAutomaticChecks } from "@/app/actions/competitors";
 import { isDraftFeedback } from "@/lib/agent/draft";
 import { spendingStop } from "@/lib/agent/session";
 import { readBrandProfile } from "@/lib/brand-profile";
 import { requireUser } from "@/lib/dal";
+import { isUuid } from "@/lib/ids";
 import { isEarlyStage } from "@/lib/merchant-profile";
 import { isPipelineLive } from "@/lib/pipeline-mode";
 import { enqueue, isQueueConfigured } from "@/lib/queue/intake";
@@ -57,6 +59,35 @@ export async function requestBlueprint(): Promise<BlueprintRequest> {
     error: null,
     notice: (await isPipelineLive()) ? null : "The background worker is paused, so this will start once it is switched on.",
   };
+}
+
+/**
+ * "Start monitoring these stores": switch on automatic checks for the competitors the
+ * Blueprint compared. Their last check is the starting point, so nothing is read again now
+ * and the first automatic check already has something to compare with.
+ */
+export async function startMonitoringRivals(blueprintId: unknown): Promise<{ ok: boolean; error?: string; notice?: string }> {
+  await requireUser();
+  if (!isUuid(blueprintId)) return { ok: false, error: "That Blueprint is no longer here. Reload and try again." };
+
+  const supabase = await createClient();
+  const { data: blueprint, error } = await supabase.from("blueprints").select("report").eq("id", blueprintId).maybeSingle();
+  if (error) return { ok: false, error: userError("read_blueprint_failed", error.message, "Couldn't load the Blueprint. Try again.", { blueprintId }) };
+  const compared = (blueprint?.report?.rivals ?? []).map((rival) => rival.id).filter(isUuid);
+  if (!compared.length) return { ok: false, error: "That Blueprint is no longer here. Reload and try again." };
+
+  // One may have been deleted or paused since. Only what is still followed can be checked.
+  const { data: rivals, error: listError } = await supabase.from("competitors").select("id, name").eq("active", true).in("id", compared);
+  if (listError) return { ok: false, error: userError("read_competitors_failed", listError.message, "Couldn't load your competitors. Try again.", { blueprintId }) };
+  if (!rivals?.length) return { ok: false, error: "You no longer follow any of these stores. Add them again on Competitors." };
+
+  const notes: string[] = [];
+  for (const rival of rivals) {
+    const result = await setAutomaticChecks(rival.id, true);
+    if (!result.ok) return { ok: false, error: `${rival.name}: ${result.error ?? "couldn't be switched on."}` };
+    if (result.warning) notes.push(result.warning);
+  }
+  return { ok: true, notice: notes[0] };
 }
 
 /** What the owner did with the plan. The next version is told. */

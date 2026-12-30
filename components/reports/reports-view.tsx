@@ -6,7 +6,11 @@ import { requestDigest } from "@/app/actions/digest";
 import { Panel, PanelHeading } from "@/components/page-header";
 import { TimeAgo } from "@/components/time-ago";
 import { useChat } from "@/components/chat-provider";
+import { Button, textLink } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
+import { Notice } from "@/components/ui/notice";
 import { digestTimestamp } from "@/lib/digest";
+import { formatDayKey, formatDayRange, utcDayKey } from "@/lib/format";
 import { createClient } from "@/lib/supabase/client";
 import type { Digest } from "@/lib/types/database";
 import { tidyText } from "@/lib/tidy-text";
@@ -16,8 +20,8 @@ import { tidyText } from "@/lib/tidy-text";
  * and the alerts it was built from. Written when the owner presses Generate, and each
  * morning by the worker while a competitor has automatic checks on (daily-briefing.ts).
  *
- * "Save as PDF" is the browser's own print dialogue. Email delivery does not exist, so
- * it is left out rather than drawn and inert.
+ * "Save as PDF" is the browser's own print dialogue. A brief stays in the app: what is sent
+ * out is one alert at a time and Monday's summary (worker/deliver.ts).
  */
 
 function isRenderableDigest(row: unknown): row is Digest {
@@ -39,29 +43,15 @@ const STATUS_STYLE: Record<Digest["status"], { label: string; className: string 
 function ReportModal({ digest, onClose }: { digest: Digest; onClose: () => void }) {
   const { openChat } = useChat();
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
   const period =
     digest.period_start && digest.period_end
-      ? `${digest.period_start.slice(0, 10)} – ${digest.period_end.slice(0, 10)}`
-      : digestTimestamp(digest).slice(0, 10);
+      ? formatDayRange(utcDayKey(digest.period_start), utcDayKey(digest.period_end))
+      : formatDayKey(utcDayKey(digestTimestamp(digest)));
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center p-4">
-      <button
-        type="button"
-        aria-label="Close"
-        onClick={onClose}
-        className="absolute inset-0 bg-ink/30"
-      />
-      <div className="relative flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-[var(--shadow-raised)]">
-        <header className="flex items-start justify-between gap-4 border-b border-border px-6 py-5">
+    <Dialog label={`Competitive brief, ${period}`} onClose={onClose} className="m-auto w-[calc(100%-2rem)] max-w-2xl rounded-2xl border border-border">
+      <div className="flex max-h-[85dvh] flex-col">
+        <header className="flex items-start justify-between gap-4 border-b border-border px-5 py-5 sm:px-6">
           <div>
             <p className="eyebrow">Competitive brief</p>
             <h2 className="tabular mt-1 text-xl font-semibold tracking-tight text-ink">{period}</h2>
@@ -78,12 +68,12 @@ function ReportModal({ digest, onClose }: { digest: Digest; onClose: () => void 
           </button>
         </header>
 
-        <div className="flex-1 overflow-y-auto px-6 py-5">
+        <div className="flex-1 overflow-y-auto px-5 py-5 sm:px-6">
           <div className="grid grid-cols-3 divide-x divide-border rounded-xl border border-border">
             {[
-              ["alerts summarised", digest.alert_count ?? digest.alert_ids?.length ?? 0],
-              ["patterns found", digest.patterns?.length ?? 0],
-              ["priority action", digest.priority_action ? 1 : 0],
+              ["Alerts read", digest.alert_count ?? digest.alert_ids?.length ?? 0],
+              ["Patterns", digest.patterns?.length ?? 0],
+              ["Actions", digest.priority_action ? 1 : 0],
             ].map(([label, value]) => (
               <div key={label as string} className="px-4 py-3">
                 <p className="tabular text-2xl font-semibold text-ink">{value}</p>
@@ -122,7 +112,7 @@ function ReportModal({ digest, onClose }: { digest: Digest; onClose: () => void 
                     ],
                   })
                 }
-                className="mt-3 text-base font-medium text-accent underline-offset-4 hover:underline print:hidden"
+                className={`mt-3 text-base print:hidden ${textLink}`}
               >
                 Discuss this brief
               </button>
@@ -156,31 +146,19 @@ function ReportModal({ digest, onClose }: { digest: Digest; onClose: () => void 
             </section>
           ) : null}
 
-          {digest.status === "failed" && digest.error ? (
-            <p className="mt-6 rounded-lg bg-sev-critical-wash px-3 py-2 font-mono text-sm text-sev-critical">
-              {digest.error}
-            </p>
+          {digest.status === "failed" ? (
+            <Notice className="mt-6">This brief couldn&apos;t be written. Generate a new one to try again.</Notice>
           ) : null}
         </div>
 
-        <footer className="flex items-center justify-end gap-2 border-t border-border px-6 py-4 print:hidden">
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg border border-border px-4 py-2 text-base font-medium text-ink-muted transition-colors hover:border-border-strong hover:text-ink"
-          >
+        <footer className="flex items-center justify-end gap-2 border-t border-border px-5 py-4 sm:px-6 print:hidden">
+          <Button variant="outline" onClick={onClose}>
             Close
-          </button>
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="rounded-lg bg-solid px-4 py-2 text-base font-medium text-solid-ink transition-colors hover:bg-solid-hover"
-          >
-            Print / save PDF
-          </button>
+          </Button>
+          <Button onClick={() => window.print()}>Print or save as PDF</Button>
         </footer>
       </div>
-    </div>
+    </Dialog>
   );
 }
 
@@ -233,28 +211,22 @@ export function ReportsView({ initialDigests }: { initialDigests: Digest[] }) {
     });
 
   return (
-    <div className="flex flex-col gap-4 px-8">
-      <Panel className="p-6">
+    <>
+      <Panel className="p-5 sm:p-6">
         <PanelHeading
           eyebrow="Create report"
           title="Generate a competitive brief"
           description="AI reads every unread alert and writes one decision brief. While a competitor has automatic checks on, one is also written each morning at 06:00 UTC, but only if something important changed."
         />
 
-        <button
-          type="button"
-          onClick={generate}
-          disabled={pending || generating}
-          className="mt-5 rounded-lg bg-solid px-4 py-2 text-base font-medium text-solid-ink
-                     transition-colors hover:bg-solid-hover disabled:cursor-not-allowed disabled:opacity-50"
-        >
+        <Button onClick={generate} disabled={pending || generating} className="mt-5">
           {generating ? "Writing…" : pending ? "Requesting…" : "Generate"}
-        </button>
+        </Button>
 
         {notice ? (
-          <p role="status" className="mt-4 rounded-lg bg-sev-high-wash px-3 py-2 text-base text-sev-high">
+          <Notice tone="warning" className="mt-4">
             {notice}
-          </p>
+          </Notice>
         ) : null}
 
         {generating ? (
@@ -275,64 +247,38 @@ export function ReportsView({ initialDigests }: { initialDigests: Digest[] }) {
             No briefs yet. Generate one above.
           </p>
         ) : (
-          <table className="w-full">
-            <thead>
-              <tr className="border-t border-border">
-                <th className="eyebrow px-5 py-2.5 text-left">Brief</th>
-                <th className="eyebrow px-5 py-2.5 text-left">Period</th>
-                <th className="eyebrow px-5 py-2.5 text-left">Status</th>
-                <th className="eyebrow px-5 py-2.5 text-left">Alerts</th>
-                <th className="eyebrow px-5 py-2.5 text-left">Generated</th>
-                <th className="px-5 py-2.5" />
-              </tr>
-            </thead>
-            <tbody>
-              {digests.map((digest) => {
-                const status = STATUS_STYLE[digest.status];
-                return (
-                  <tr key={digest.id} className="border-t border-border">
-                    <td className="px-5 py-3.5">
-                      <p className="text-base font-medium text-ink">
-                        {tidyText(digest.headline) || "Competitive brief"}
-                      </p>
-                      <TimeAgo
-                        iso={digestTimestamp(digest)}
-                        className="text-sm text-ink-faint"
-                      />
-                    </td>
-                    <td className="tabular px-5 py-3.5 text-base text-ink-muted">
-                      {digest.period_start && digest.period_end
-                        ? `${digest.period_start.slice(0, 10)} – ${digest.period_end.slice(0, 10)}`
-                        : "–"}
-                    </td>
-                    <td className={`px-5 py-3.5 text-base font-medium ${status.className}`}>
-                      {status.label}
-                    </td>
-                    <td className="tabular px-5 py-3.5 text-base text-ink-muted">
-                      {digest.alert_count ?? digest.alert_ids?.length ?? 0}
-                    </td>
-                    <td className="tabular px-5 py-3.5 text-sm text-ink-faint">
-                      {digestTimestamp(digest).slice(0, 16).replace("T", " ")} UTC
-                    </td>
-                    <td className="px-5 py-3.5 text-right">
-                      <button
-                        type="button"
-                        onClick={() => setOpen(digest)}
-                        disabled={digest.status === "generating"}
-                        className="text-base font-medium text-accent underline-offset-4 hover:underline disabled:cursor-not-allowed disabled:text-ink-faint disabled:no-underline"
-                      >
-                        View
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <ul>
+            {digests.map((digest) => {
+              const status = STATUS_STYLE[digest.status];
+              const alerts = digest.alert_count ?? digest.alert_ids?.length ?? 0;
+              return (
+                <li key={digest.id} className="flex items-start justify-between gap-4 border-t border-border px-5 py-4">
+                  <div className="min-w-0">
+                    <p className="text-base font-medium text-ink">{tidyText(digest.headline) || "Competitive brief"}</p>
+                    <p className="tabular mt-0.5 flex flex-wrap gap-x-3 text-sm text-ink-muted">
+                      <span className={`font-medium ${status.className}`}>{status.label}</span>
+                      <TimeAgo iso={digestTimestamp(digest)} />
+                      {digest.period_start && digest.period_end ? (
+                        <span>
+                          {formatDayKey(utcDayKey(digest.period_start))} to {formatDayKey(utcDayKey(digest.period_end))}
+                        </span>
+                      ) : null}
+                      <span>
+                        {alerts} {alerts === 1 ? "alert" : "alerts"}
+                      </span>
+                    </p>
+                  </div>
+                  <button type="button" onClick={() => setOpen(digest)} disabled={digest.status === "generating"} className={`shrink-0 text-base ${textLink}`}>
+                    View
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
         )}
       </Panel>
 
       {open ? <ReportModal digest={open} onClose={() => setOpen(null)} /> : null}
-    </div>
+    </>
   );
 }

@@ -2,6 +2,8 @@ import type { LaunchPlan } from "@/lib/blueprint/plan";
 import type { BlueprintReport } from "@/lib/blueprint/report";
 import type { DraftContent, DraftFeedback } from "@/lib/agent/draft";
 import type { AlertFacts } from "@/lib/alert-events";
+import type { AlertAction } from "@/lib/follow-up";
+import type { ReviewBrief } from "@/lib/reviews/brief";
 import type { MatchPart } from "@/lib/competitor-match";
 import type { RunSummary } from "@/lib/pipeline/run-summary";
 import type { RunScope } from "@/lib/pipeline/run-scope";
@@ -159,6 +161,8 @@ export type Competitor = {
   scope_version: number;
   /** Whether checks run without anyone pressing Run now. Off until the owner switches it on (supabase/32). */
   auto_check: boolean;
+  /** Where their Meta ads are looked up. Null: the page their own site links to is used (supabase/37). */
+  facebook_page_url: string | null;
 } & ScopeColumns
 
 export type ScrapeRunStatus = "running" | "processing" | "succeeded" | "failed";
@@ -197,7 +201,7 @@ export type ScrapeRun = {
 /**
  * The live/paused switch (supabase/07-pipeline-worker.sql). A singleton row —
  * `mode` is flipped by hand in the SQL editor, never by app or worker code.
- * The app reads it read-only, to decide whether free-tier guardrails
+ * The app reads it read-only, to decide whether the limits
  * (competitor cap, forced cadence, Run Now cooldown) are active yet: they stay
  * off during `paused` so testing is never throttled, and switch on the same
  * moment the operator flips this to `live` for the unrelated reason of
@@ -364,7 +368,7 @@ export type CatalogueSource = "confirmed" | "page_data" | "inferred" | "describe
  * tier — no storefront publishes machine-readable positioning. Do not render
  * them with the same certainty as the catalogue figures.
  */
-export type FeedbackVerdict = "useful" | "not_useful" | "acted_on" | "drove_results";
+export type FeedbackVerdict = "useful" | "not_useful" | "acted_on" | "no_time" | "drove_results" | "no_results";
 export type FeedbackReason = "wrong_priority" | "not_enough_evidence" | "missing_constraint" | "not_relevant" | "other";
 
 /**
@@ -454,14 +458,66 @@ export type BrandRow = {
   max_competitors: number;
   max_checks_per_day: number;
   max_ai_usd_per_day: number;
+  /** Paid extras, each 0 for off (supabase/37). */
+  max_ad_checks_per_month: number;
+  max_review_briefs_per_month: number;
+  show_stock_counts: boolean;
   created_at: string;
+}
+
+/** Where a brand wants its alerts sent. The Slack address itself can be saved but never read. */
+export type BrandDelivery = {
+  brand_id: string;
+  email: string | null;
+  email_on: boolean;
+  slack_connected: boolean;
+  weekly_on: boolean;
+  updated_at: string;
+}
+
+/** One message to one place. Written by the worker. */
+export type Delivery = {
+  id: string;
+  brand_id: string;
+  channel: "email" | "slack";
+  kind: "alert" | "check_in" | "weekly" | "test";
+  alert_id: number | null;
+  dedupe_key: string;
+  status: "sending" | "sent" | "failed";
+  error: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** The first thing an owner did with an alert, which is what makes it worth asking how it went. */
+export type AlertFollowUp = {
+  alert_id: number;
+  brand_id: string;
+  first_action: AlertAction;
+  source: "app" | "email" | "slack";
+  first_action_at: string;
+  draft_id: string | null;
+  asked_at: string | null;
+}
+
+/** What a competitor's unhappy customers say. Written by the worker. */
+export type ReviewBriefRow = {
+  id: string;
+  brand_id: string;
+  competitor_id: string;
+  status: "generating" | "ready" | "failed";
+  brief: ReviewBrief | null;
+  error: string | null;
+  run_id: string | null;
+  requested_at: string;
+  generated_at: string | null;
 }
 
 /** What a brand's checks and AI use cost. Added to, never changed. */
 export type UsageEntry = {
   id: number;
   brand_id: string;
-  kind: "check_started" | "check_cost" | "ai";
+  kind: "check_started" | "check_cost" | "ai" | "ad_check" | "review_brief";
   purpose: string | null;
   model: string | null;
   tokens_in: number;
@@ -644,8 +700,8 @@ export interface Database {
       competitors: {
         Row: Competitor;
         Insert: Pick<Competitor, "name" | "domain" | "url"> &
-          Partial<Pick<Competitor, "id" | "active"> & ScopeColumns>;
-        Update: Partial<Pick<Competitor, "name" | "domain" | "url" | "active" | "auto_check"> & ScopeColumns>;
+          Partial<Pick<Competitor, "id" | "active" | "facebook_page_url"> & ScopeColumns>;
+        Update: Partial<Pick<Competitor, "name" | "domain" | "url" | "active" | "auto_check" | "facebook_page_url"> & ScopeColumns>;
         Relationships: [];
       };
       alerts: {
@@ -831,6 +887,38 @@ export interface Database {
         Relationships: [];
       };
 
+      /** The Slack address can be written but never read back; `slack_connected` says there is one. */
+      brand_delivery: {
+        Row: BrandDelivery;
+        Insert: Partial<Pick<BrandDelivery, "email_on" | "weekly_on"> & { slack_webhook: string | null }>;
+        Update: Partial<Pick<BrandDelivery, "email_on" | "weekly_on"> & { slack_webhook: string | null }>;
+        Relationships: [];
+      };
+
+      /** Worker-owned: one row per message. */
+      deliveries: {
+        Row: Delivery;
+        Insert: Record<string, never>;
+        Update: Record<string, never>;
+        Relationships: [];
+      };
+
+      /** The first thing an owner did with an alert. */
+      alert_follow_ups: {
+        Row: AlertFollowUp;
+        Insert: Pick<AlertFollowUp, "alert_id" | "first_action"> & Partial<Pick<AlertFollowUp, "draft_id">>;
+        Update: Partial<Pick<AlertFollowUp, "draft_id">>;
+        Relationships: [];
+      };
+
+      /** Opened by `request_review_brief`, filled in by the worker. */
+      review_briefs: {
+        Row: ReviewBriefRow;
+        Insert: Record<string, never>;
+        Update: Record<string, never>;
+        Relationships: [];
+      };
+
       agent_cache: {
         Row: AgentCacheEntry;
         Insert: Pick<AgentCacheEntry, "key" | "value" | "expires_at">;
@@ -908,6 +996,10 @@ export interface Database {
       reap_stale_blueprints: {
         Args: { max_age?: string };
         Returns: number;
+      };
+      request_review_brief: {
+        Args: { p_competitor: string };
+        Returns: { brief_id: string | null; outcome: "unknown" | "off" | "saved" | "limit" | "claimed" }[];
       };
     };
     Enums: {

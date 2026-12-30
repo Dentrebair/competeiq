@@ -14,9 +14,9 @@ export default async function LoginPage(props: PageProps<"/login">) {
     <main className="flex min-h-dvh items-center justify-center px-6 py-12">
       <div className="w-full max-w-sm">
         <div className="mb-8">
-          <h1 className="text-3xl font-bold tracking-tight text-ink">CompeteIQ</h1>
+          <h1 className="text-3xl font-bold tracking-tight text-ink">REAL-LEAD</h1>
           <p className="mt-2 text-base text-ink-muted">
-            Competitor intelligence. Sign in to see today&rsquo;s signals.
+            Sign in to see what your competitors changed.
           </p>
         </div>
 
@@ -25,7 +25,7 @@ export default async function LoginPage(props: PageProps<"/login">) {
         </div>
 
         <p className="mt-6 text-sm text-ink-faint">
-          Access is provisioned by your administrator. There is no self-signup.
+          REAL-LEAD is by invitation. Ask the person who invited you if you can&rsquo;t sign in.
         </p>
       </div>
     </main>

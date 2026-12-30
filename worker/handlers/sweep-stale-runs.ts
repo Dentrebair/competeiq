@@ -1,10 +1,8 @@
-import { requireEnv } from "@/lib/env";
+import { getRun, hasEnded } from "../apify";
 import { log, logError } from "../log";
 import { getStaleRuns, updateScrapeRunStatus } from "../db";
 import { enqueueFromWorker } from "../queue-client";
 import { saveRunCost } from "../spend";
-
-const APIFY_API_URL = "https://api.apify.com/v2";
 
 /**
  * How old a running/processing row must be before it's treated as stuck.
@@ -104,7 +102,7 @@ async function resolveStaleRun(runId: string, competitorId: string): Promise<voi
     return;
   }
 
-  if (apifyStatus === "FAILED" || apifyStatus === "ABORTED" || apifyStatus === "TIMED-OUT") {
+  if (hasEnded(apifyStatus)) {
     await saveRunCost(runId, checked.costUsd);
     await updateScrapeRunStatus(
       runId,
@@ -142,7 +140,7 @@ async function fetchApifyRunStatusWithRetries(runId: string): Promise<ApifyCheck
   let lastError = "unknown error";
   for (let attempt = 1; attempt <= MAX_APIFY_CHECK_ATTEMPTS; attempt++) {
     try {
-      const run = await fetchApifyRunStatus(runId);
+      const run = await getRun(runId);
       return { ok: true, status: run.status, costUsd: run.usageTotalUsd };
     } catch (error) {
       lastError = error instanceof Error ? error.message : String(error);
@@ -152,20 +150,4 @@ async function fetchApifyRunStatusWithRetries(runId: string): Promise<ApifyCheck
     }
   }
   return { ok: false, error: lastError };
-}
-
-/**
- * GET /v2/actor-runs/{runId} — the current, documented endpoint (same one
- * process-apify-run.ts and check-apify-run.ts use). An older `/v2/runs/`
- * path was in use here before — not a documented endpoint.
- */
-async function fetchApifyRunStatus(runId: string): Promise<{ status: string; usageTotalUsd?: number }> {
-  const res = await fetch(`${APIFY_API_URL}/actor-runs/${runId}`, {
-    headers: { Authorization: `Bearer ${requireEnv("APIFY_API_TOKEN")}` },
-  });
-  if (!res.ok) {
-    throw new Error(`Failed to fetch Apify run ${runId}: ${res.status} ${res.statusText}`);
-  }
-  const body = (await res.json()) as { data: { status: string; usageTotalUsd?: number } };
-  return body.data;
 }

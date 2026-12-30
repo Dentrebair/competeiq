@@ -10,7 +10,12 @@ const mocks = vi.hoisted(() => ({
   enqueue: vi.fn(),
   rpc: vi.fn(async () => ({ data: 0, error: null })),
   updates: [] as Record<string, unknown>[],
+  /** What startMonitoringRivals finds: the comparison, then which of those are still followed. */
+  compared: { current: null as { report: { rivals: { id: string }[] } } | null },
+  followed: { current: [] as { id: string; name: string }[] },
+  auto: vi.fn(),
 }));
+vi.mock("@/app/actions/competitors", () => ({ setAutomaticChecks: mocks.auto }));
 
 vi.mock("@/lib/dal", () => ({ requireUser: vi.fn(), getBrand: async () => ({ id: "brand-1", maxAiUsdPerDay: 3 }) }));
 vi.mock("@/lib/brand-profile", () => ({ readBrandProfile: async () => mocks.profile.current }));
@@ -20,7 +25,9 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     rpc: mocks.rpc,
     from: (table: string) => {
-      const reading = { data: table === "agent_runs" ? [{ cost_usd: mocks.spent.current }] : { id: "open", status: "generating" }, error: null };
+      let answered: unknown = null;
+      if (table === "competitors") answered = mocks.followed.current;
+      const reading = { data: answered ?? (table === "agent_runs" ? [{ cost_usd: mocks.spent.current }] : (mocks.compared.current ?? { id: "open", status: "generating" })), error: null };
       let answer: unknown = reading;
       const builder: Record<string, unknown> = {
         insert: () => ((answer = mocks.insert.current), builder),
@@ -33,13 +40,13 @@ vi.mock("@/lib/supabase/server", () => ({
         maybeSingle: async () => answer,
         then: (resolve: (value: unknown) => unknown) => Promise.resolve(answer).then(resolve),
       };
-      for (const step of ["select", "eq", "gte", "not"]) builder[step] = () => builder;
+      for (const step of ["select", "eq", "gte", "not", "in"]) builder[step] = () => builder;
       return builder;
     },
   }),
 }));
 
-const { requestBlueprint, submitPlanFeedback } = await import("@/app/actions/blueprint");
+const { requestBlueprint, startMonitoringRivals, submitPlanFeedback } = await import("@/app/actions/blueprint");
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -51,6 +58,8 @@ beforeEach(() => {
   mocks.updated.current = [{ id: "b1" }];
   mocks.enqueue.mockResolvedValue("job-1");
   mocks.updates.length = 0;
+  mocks.compared.current = null;
+  mocks.auto.mockResolvedValue({ ok: true, error: null, warning: null });
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -100,5 +109,33 @@ describe("answering a plan", () => {
   it("says so when the plan is gone", async () => {
     mocks.updated.current = [];
     expect(await submitPlanFeedback("b1", "implemented")).toMatchObject({ ok: false });
+  });
+});
+
+describe("starting to watch the stores that were compared", () => {
+  const [A, B, BLUEPRINT] = ["b87e2d6e-d728-499e-a1c5-ef6fc34bda74", "c87e2d6e-d728-499e-a1c5-ef6fc34bda74", "d87e2d6e-d728-499e-a1c5-ef6fc34bda74"];
+  beforeEach(() => {
+    mocks.compared.current = { report: { rivals: [{ id: A }, { id: B }] } };
+    mocks.followed.current = [{ id: A, name: "Acme" }, { id: B, name: "Bolt" }];
+  });
+
+  it("switches on automatic checks for each, and starts no check now", async () => {
+    expect(await startMonitoringRivals(BLUEPRINT)).toEqual({ ok: true, notice: undefined });
+    expect(mocks.auto.mock.calls).toEqual([[A, true], [B, true]]);
+    expect(mocks.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("names the one that could not be switched on, and passes on a warning", async () => {
+    mocks.auto.mockResolvedValue({ ok: true, error: null, warning: "Monitoring is switched off." });
+    expect(await startMonitoringRivals(BLUEPRINT)).toEqual({ ok: true, notice: "Monitoring is switched off." });
+    mocks.auto.mockResolvedValue({ ok: false, error: "Couldn't change automatic checks.", warning: null });
+    expect((await startMonitoringRivals(BLUEPRINT)).error).toBe("Acme: Couldn't change automatic checks.");
+  });
+
+  it("does nothing for stores they stopped following, or something that isn't a Blueprint", async () => {
+    mocks.followed.current = [];
+    expect((await startMonitoringRivals(BLUEPRINT)).error).toContain("no longer follow");
+    expect((await startMonitoringRivals("b1")).ok).toBe(false);
+    expect(mocks.auto).not.toHaveBeenCalled();
   });
 });

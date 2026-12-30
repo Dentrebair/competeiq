@@ -574,7 +574,7 @@ export interface AddSuggestedResult {
 /**
  * Add several chosen suggestions at once, each with its own chosen signals.
  *
- * Sequential, not parallel: every add re-checks the free-tier limit against the
+ * Sequential, not parallel: every add re-checks the competitor limit against the
  * count, and racing them would let more than the limit through. A failure on one
  * does not stop the rest, and each result is reported separately so the screen
  * can show exactly which were added.

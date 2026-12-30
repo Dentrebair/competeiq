@@ -2,6 +2,7 @@
 
 import { OptionFeedbackControl, type OptionState } from "@/components/alerts/recommendation-feedback";
 import { useChat } from "@/components/chat-provider";
+import { textLink } from "@/components/ui/button";
 import type { AlertAlternative } from "@/lib/types/database";
 import { tidyText } from "@/lib/tidy-text";
 
@@ -60,7 +61,7 @@ export function DecisionOptions({
         </span>
       </div>
 
-      <div className={`grid gap-3 ${columns === 2 ? "md:grid-cols-2" : ""}`}>
+      <div className={`grid gap-3 ${columns === 2 ? "@2xl:grid-cols-2" : ""}`}>
         {alternatives.map((alternative, index) => (
           <article
             key={`${alternative.approach}-${index}`}
@@ -100,8 +101,7 @@ export function DecisionOptions({
                   ],
                 })
               }
-              className="mt-3 inline-flex items-center gap-1.5 self-start text-base font-medium text-accent
-                         underline-offset-4 transition-colors hover:text-accent-hover hover:underline"
+              className={`mt-3 inline-flex items-center gap-1.5 self-start text-base ${textLink}`}
             >
               <svg aria-hidden viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M14 9.4a2 2 0 0 1-2 2H6l-3.2 2.4V4.6a2 2 0 0 1 2-2h7.2a2 2 0 0 1 2 2Z" />

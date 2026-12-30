@@ -161,6 +161,9 @@ export function buildReport({
   for (const rival of reports) if (rival.unread) caveats.push(`${rival.name} ${UNREAD_TEXT[rival.unread]}, so it is not in the comparison.`);
   const foreign = reports.filter((r) => r.figures && !r.compared);
   if (foreign.length) caveats.push(`${list(foreign.map((r) => r.name))} ${foreign.length === 1 ? "sells" : "sell"} in another currency, so ${foreign.length === 1 ? "its" : "their"} prices are left out.`);
+  const soldOut = reports.filter((r) => r.figures?.sold_out_pct === 100);
+  if (soldOut.length) caveats.push(`Everything at ${list(soldOut.map((r) => r.name))} was sold out. ${soldOut.length === 1 ? "It" : "They"} may be paused, taking pre-orders or between batches.`);
+  if (pooled.length && pooled.every((p) => !p.discountPct)) caveats.push("None of the products compared were on sale. That is how things stood when they were read, not a rule in this niche.");
   if (compared.length === 1) caveats.push("Only one competitor could be compared, so treat this as a look at one store, not at the market.");
   if (!grouping.byAi && rows.length) caveats.push("Products are grouped by each store's own category names, which may not match one another.");
   const noOrder = reports.filter((r) => r.figures && !r.storefront?.best_sellers);

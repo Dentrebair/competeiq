@@ -2,27 +2,11 @@
 
 import { redirect } from "next/navigation";
 
+import { safeNext } from "@/lib/safe-next";
 import { createClient } from "@/lib/supabase/server";
 
 export interface LoginState {
   error: string | null;
-}
-
-/**
- * Only allow redirects back to a path on this origin.
- *
- * The `next` parameter arrives from the query string, so it is attacker-supplied.
- * Handing it to redirect() unchecked is an open redirect: a link to
- * /login?next=https://evil.example bounces the operator off-site after a
- * successful login, with the timing and styling of a legitimate flow.
- *
- * `//evil.example` is the case people miss — it has no scheme but browsers treat
- * it as protocol-relative and absolute.
- */
-function safeNext(candidate: string): string {
-  if (!candidate.startsWith("/")) return "/";
-  if (candidate.startsWith("//")) return "/";
-  return candidate;
 }
 
 export async function login(
@@ -31,7 +15,7 @@ export async function login(
 ): Promise<LoginState> {
   const email = String(formData.get("email") ?? "").trim();
   const password = String(formData.get("password") ?? "");
-  const next = safeNext(String(formData.get("next") ?? "/"));
+  const next = safeNext(formData.get("next"));
 
   if (!email || !password) {
     return { error: "Enter your email and password." };

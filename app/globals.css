@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /* ---------------------------------------------------------------------------
-   CompeteIQ — decision console
+   REAL-LEAD — decision console
 
    Two grounds, not one. The rail is a fixed dark field that never changes with
    the theme; the workspace beside it is a warm off-white that does. That split
@@ -435,6 +435,11 @@ body {
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+/* A page that scrolls behind an open window reads as broken. */
+html:has(dialog[open]) {
+  overflow: hidden;
 }
 
 @media (prefers-reduced-motion: reduce) {

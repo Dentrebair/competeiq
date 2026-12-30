@@ -30,9 +30,11 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
 
   return (
     <ChatProvider>
-      <div className="flex min-h-screen">
+      <div className="flex min-h-dvh flex-col lg:flex-row">
         <AppSidebar email={user.email ?? ""} unreadCount={count ?? 0} showBlueprint={isEarlyStage(profile?.stage)} />
-        <div className="min-w-0 flex-1">{children}</div>
+        {/* A container: opening the chat narrows the page but not the window, so layouts inside
+            use @2xl, @3xl and @5xl (the page's width) instead of md, lg and xl. */}
+        <div className="@container min-w-0 flex-1">{children}</div>
       </div>
     </ChatProvider>
   );

@@ -31,7 +31,7 @@ const SOURCE_TONE: Record<ContextSource, string> = {
  * none of the owner's main products. Business impact is how much it
  * matters to this store. An alert can be one without the other.
  */
-export function ScoreExplainer({ alert, className = "" }: { alert: Alert; className?: string }) {
+export function ScoreExplainer({ alert, brief = false, className = "" }: { alert: Alert; /** Leaves the line out, where many are listed and it is given once. */ brief?: boolean; className?: string }) {
   const scored = typeof alert.impact_score === "number" && Number.isFinite(alert.impact_score);
 
   return (
@@ -40,12 +40,14 @@ export function ScoreExplainer({ alert, className = "" }: { alert: Alert; classN
       {!scored ? (
         <span className="text-sm text-ink-faint">Business impact: not scored for this alert</span>
       ) : null}
-      <span className="text-sm text-ink-faint">
-        Severity comes from fixed rules about the move. Business impact is how much it matters to your store.
-      </span>
+      {brief ? null : <ScoreNote />}
     </div>
   );
 }
+
+export const ScoreNote = () => (
+  <p className="text-sm text-ink-faint">Severity comes from fixed rules about the move. Business impact is how much it matters to your store.</p>
+);
 
 /**
  * Which Store Setup details the explanation could draw on, grouped by how far
@@ -135,7 +137,7 @@ export function SuggestedAction({ alert, className = "" }: { alert: Alert; class
 export function AdvisoryNote({ className = "" }: { className?: string }) {
   return (
     <p className={`text-sm leading-relaxed text-ink-faint ${className}`}>
-      This is a suggestion, not a finding. REAL-LEAD does not know your margin or stock, or whether this is the same product
+      Suggestions are not findings. REAL-LEAD does not know your margin or stock, or whether this is the same product
       as one of yours, so check those before acting. Nothing here changes your store.
     </p>
   );

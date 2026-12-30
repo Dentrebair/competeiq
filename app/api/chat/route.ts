@@ -18,6 +18,7 @@ import type {
   Digest,
   Message,
 } from "@/lib/types/database";
+import { userError } from "@/lib/user-messages";
 
 /**
  * Chat, anchored to one alert, one briefing or one Launch Blueprint.
@@ -259,7 +260,7 @@ export async function POST(request: Request) {
       .eq("id", conversationId)
       .maybeSingle();
 
-    if (error) return Response.json({ error: error.message }, { status: 500 });
+    if (error) return Response.json({ error: userError("read_conversation_failed", error.message, "Couldn't open that chat. Try again.", { conversationId }) }, { status: 500 });
     if (!data) return Response.json({ error: "That conversation no longer exists." }, { status: 404 });
     conversation = data as Conversation;
   } else {
@@ -286,7 +287,7 @@ export async function POST(request: Request) {
       .select()
       .single();
 
-    if (error) return Response.json({ error: error.message }, { status: 500 });
+    if (error) return Response.json({ error: userError("start_conversation_failed", error.message, "Couldn't start the chat. Try again.") }, { status: 500 });
     conversation = data as Conversation;
   }
 
@@ -450,8 +451,8 @@ export async function POST(request: Request) {
         await persist(true);
         // The reader is gone; there is nobody to tell.
         if (cancelled) return;
-        const detail = error instanceof Error ? error.message : "unknown error";
-        controller.enqueue(encodeFrame({ type: "error", message: detail }));
+        const message = userError("chat_failed", error, "The reply stopped before it finished. Ask again.", { conversationId: conversation.id });
+        controller.enqueue(encodeFrame({ type: "error", message }));
       } finally {
         try {
           controller.close();

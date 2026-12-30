@@ -55,3 +55,7 @@ export function signalCoverage(
     provisional: !evidence,
   };
 }
+
+/** Switched on, collected by something, and reportable for the products this competitor's owner chose. */
+export const isReported = (config: { signal_type: SignalType; enabled: boolean }, competitor: { scope_mode: ScopeMode }): boolean =>
+  isMonitored(config) && !scopeGap(config.signal_type, competitor.scope_mode);

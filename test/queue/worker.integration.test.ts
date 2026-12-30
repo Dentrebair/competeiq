@@ -49,9 +49,13 @@ describe.skipIf(!WORKER_URL || !INTAKE_URL || !ADMIN_URL)("worker queue", () => 
     );
     expect(rows).toEqual([
       { name: "build_blueprint", policy: "exclusive" },
+      { name: "build_review_brief", policy: "exclusive" },
       { name: "daily_briefing", policy: "exclusive" },
       { name: "generate_digest", policy: "exclusive" },
       { name: "process_apify_run", policy: "exclusive" },
+      { name: "record_action", policy: "standard" },
+      { name: "send_follow_ups", policy: "exclusive" },
+      { name: "send_message", policy: "exclusive" },
       { name: "start_scrape", policy: "short" },
       { name: "sweep_stale_runs", policy: "exclusive" },
     ]);

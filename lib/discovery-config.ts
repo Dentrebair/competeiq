@@ -2,8 +2,8 @@
  * How many competitors discovery looks for, and how many it shows.
  *
  * Separate numbers on purpose. The search is built to find and keep up to
- * MAX_SUGGESTIONS, but the free tier only has room for two, so the screen shows
- * SHOWN_SUGGESTIONS. Raising the free-tier limit later is then a change to one
+ * MAX_SUGGESTIONS, but a brand usually has room for two, so the screen shows
+ * SHOWN_SUGGESTIONS. Raising the limit later is then a change to one
  * constant here, not a rewrite of the search.
  */
 

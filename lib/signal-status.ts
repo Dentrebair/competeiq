@@ -69,7 +69,7 @@ export function getSignalStatus(
   // outlive its window — ignore it once the last change is itself 30d old.
   if (change_count_30d >= NOISE_THRESHOLD && daysSince < 30) {
     return {
-      message: `Noise: ${change_count_30d} changes this month`,
+      message: `${change_count_30d} changes this month`,
       color: "watch",
     };
   }

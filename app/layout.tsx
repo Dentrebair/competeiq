@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { headers } from "next/headers";
+
+import { NONCE_HEADER } from "@/lib/security-headers";
 
 import "./globals.css";
 
@@ -14,9 +17,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "CompeteIQ",
+  title: "REAL-LEAD",
   description: "Competitor intelligence for ecommerce and D2C brands.",
-  // Single-client internal tool: keep it out of search results entirely.
+  // Invited brands only: keep it out of search results entirely.
   robots: { index: false, follow: false },
 };
 
@@ -39,11 +42,14 @@ try {
 } catch (e) {}
 `;
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  // Reading it also makes every page render per request, which the one-time code needs.
+  const nonce = (await headers()).get(NONCE_HEADER) ?? undefined;
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full`}>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+        {/* Browsers hide the code from scripts once read, so React would report a mismatch. */}
+        <script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
       <body className="min-h-full font-sans antialiased">{children}</body>
     </html>

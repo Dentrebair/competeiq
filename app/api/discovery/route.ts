@@ -9,6 +9,7 @@ import { isGeminiConfigured } from "@/lib/gemini";
 import { MAX_DESCRIPTION_CHARS, MAX_URL_CHARS, classifyStoreInput } from "@/lib/store-input";
 import { createClient } from "@/lib/supabase/server";
 import type { BrandProfile } from "@/lib/types/database";
+import { userError } from "@/lib/user-messages";
 
 /**
  * Find competitors, streaming what it is doing.
@@ -184,10 +185,7 @@ export async function POST(request: Request) {
         send({ type: "results", ...outcome, final: true });
       } catch (error) {
         if (cancelled) return;
-        console.error(
-          JSON.stringify({ event: "discovery_failed", mode: req.mode, error: error instanceof Error ? error.message : String(error) }),
-        );
-        send({ type: "error", message: error instanceof Error ? error.message : "The search failed." });
+        send({ type: "error", message: userError("discovery_failed", error, "The search couldn't be finished. Try again.", { mode: req.mode }) });
       } finally {
         try {
           controller.close();

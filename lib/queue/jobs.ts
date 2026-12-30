@@ -1,5 +1,7 @@
 import type { Job, Queue, WorkOptions } from "pg-boss";
 
+import type { AlertAction, FollowUpAnswer } from "@/lib/follow-up";
+import type { LinkSource } from "@/lib/notify/links";
 import type { SignalType } from "@/lib/signals";
 
 /**
@@ -53,6 +55,17 @@ export interface JobData {
   sweep_stale_runs: Record<string, never>;
   /** Compare the followed competitors for the Blueprint row the app opened. Reads saved checks; starts none. */
   build_blueprint: { blueprintId: string };
+  /** Email or post new alerts, or the test an owner asked for. Does nothing for a brand that has neither switched on. */
+  send_message: { kind: "alerts"; brandId: string; alertIds: string[] } | { kind: "test"; brandId: string; channel: LinkSource; requestId: string };
+  /**
+   * What an owner did from a link in an email or a Slack message (app/api/go). They may not be
+   * logged in there, so the app passes on what the signed link allows and the worker writes it.
+   */
+  record_action: { brandId: string; alertId: number; source: LinkSource } & ({ action: AlertAction } | { answer: FollowUpAnswer });
+  /** Every hour, set up by the worker itself: how did it go, Monday's summary, and review briefs that are due. */
+  send_follow_ups: Record<string, never>;
+  /** Read a competitor's unhappy reviews for the row that was opened. Off unless a brand's limit is raised. */
+  build_review_brief: { briefId: string };
 }
 
 export type JobName = keyof JobData;
@@ -65,7 +78,7 @@ interface JobDefinition {
 export const JOBS = {
   start_scrape: {
     queue: { policy: "short", retryLimit: 2, retryDelay: 300, retryBackoff: true, expireInSeconds: 300 },
-    // includeMetadata so the handler can read job.retryCount (worker/db.ts,
+    // includeMetadata so the handler can read job.retryCount (worker/db/runs.ts,
     // scrape_runs.retry_count) — the plain Job type pg-boss otherwise hands
     // a handler doesn't carry it, only JobWithMetadata does.
     // Polled often: Run Now is a click the operator is watching, and a 10 second poll
@@ -100,6 +113,25 @@ export const JOBS = {
     queue: { policy: "exclusive", retryLimit: 1, retryDelay: 10, expireInSeconds: 300 },
     // Someone is watching the page.
     work: { batchSize: 1, pollingIntervalSeconds: 2 },
+  },
+  send_message: {
+    // About half an hour of tries while a mail service is down. What was sent is never sent again.
+    queue: { policy: "exclusive", retryLimit: 5, retryDelay: 60, retryBackoff: true, expireInSeconds: 120 },
+    work: { batchSize: 1, pollingIntervalSeconds: 3 },
+  },
+  record_action: {
+    queue: { policy: "standard", retryLimit: 5, retryDelay: 30, retryBackoff: true, expireInSeconds: 60 },
+    work: { batchSize: 1, pollingIntervalSeconds: 5 },
+  },
+  send_follow_ups: {
+    // No retry: the next one is an hour away, and whatever was not sent is still due then.
+    queue: { policy: "exclusive", retryLimit: 0, expireInSeconds: 600 },
+    work: { batchSize: 1, pollingIntervalSeconds: 60 },
+  },
+  build_review_brief: {
+    // Not tried again by itself: it is paid for, and the owner can ask again.
+    queue: { policy: "exclusive", retryLimit: 0, expireInSeconds: 600 },
+    work: { batchSize: 1, pollingIntervalSeconds: 5 },
   },
 } satisfies Record<JobName, JobDefinition>;
 

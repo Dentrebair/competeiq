@@ -3,6 +3,9 @@
 import { useActionState } from "react";
 
 import { login, type LoginState } from "@/app/actions/auth";
+import { Button } from "@/components/ui/button";
+import { Field, Input } from "@/components/ui/field";
+import { ErrorText } from "@/components/ui/notice";
 
 const INITIAL: LoginState = { error: null };
 
@@ -13,52 +16,18 @@ export function LoginForm({ next }: { next: string }) {
     <form action={formAction} className="flex flex-col gap-5">
       <input type="hidden" name="next" value={next} />
 
-      <div className="flex flex-col gap-2">
-        <label htmlFor="email" className="text-base font-medium text-ink">
-          Email
-        </label>
-        <input
-          id="email"
-          name="email"
-          type="email"
-          autoComplete="username"
-          required
-          className="rounded-xl border border-border bg-surface px-4 py-3 text-base text-ink
-                     placeholder:text-ink-faint focus:border-accent focus:outline-2 focus:outline-offset-0 focus:outline-accent"
-          placeholder="you@yourbrand.com"
-        />
-      </div>
+      <Field id="email" label="Email">
+        <Input id="email" name="email" type="email" autoComplete="username" required placeholder="you@yourbrand.com" className="w-full" />
+      </Field>
+      <Field id="password" label="Password">
+        <Input id="password" name="password" type="password" autoComplete="current-password" required className="w-full" />
+      </Field>
 
-      <div className="flex flex-col gap-2">
-        <label htmlFor="password" className="text-base font-medium text-ink">
-          Password
-        </label>
-        <input
-          id="password"
-          name="password"
-          type="password"
-          autoComplete="current-password"
-          required
-          className="rounded-xl border border-border bg-surface px-4 py-3 text-base text-ink
-                     focus:border-accent focus:outline-2 focus:outline-offset-0 focus:outline-accent"
-        />
-      </div>
+      <ErrorText>{state.error}</ErrorText>
 
-      {state.error ? (
-        // aria-live so the failure is announced, not just repainted.
-        <p role="alert" aria-live="polite" className="text-base text-sev-critical">
-          {state.error}
-        </p>
-      ) : null}
-
-      <button
-        type="submit"
-        disabled={isPending}
-        className="mt-1 rounded-xl bg-accent px-4 py-3 text-base font-semibold text-accent-contrast
-                   transition-all hover:bg-accent-hover hover:shadow-md disabled:opacity-60"
-      >
+      <Button type="submit" variant="accent" disabled={isPending}>
         {isPending ? "Signing in…" : "Sign in"}
-      </button>
+      </Button>
     </form>
   );
 }

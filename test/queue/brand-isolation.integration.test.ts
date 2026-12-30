@@ -46,6 +46,10 @@ const SEED: [table: string, statement: string][] = [
   ["channel_drafts", `insert into public.channel_drafts (brand_id, trace_id, alert_id, channel, draft, feedback) values ($1, (select trace_id from public.agent_runs where brand_id = $1), ${ALERT}, 'seo', '{}', 'implemented')`],
   ["agent_cache", "insert into public.agent_cache (brand_id, key, value, expires_at) values ($1, 'page', 'secret', now() + interval '1 day')"],
   ["usage_log", "insert into public.usage_log (brand_id, kind, purpose, cost_usd) values ($1, 'ai', 'chat', 0.5)"],
+  ["brand_delivery", "insert into public.brand_delivery (brand_id, email, email_on, slack_webhook) values ($1, 'owner@mine.example', true, 'https://hooks.slack.com/services/T1/B1/secret')"],
+  ["deliveries", `insert into public.deliveries (brand_id, channel, kind, alert_id, dedupe_key, status) values ($1, 'email', 'alert', ${ALERT}, 'alert:1', 'sent')`],
+  ["alert_follow_ups", `insert into public.alert_follow_ups (brand_id, alert_id, first_action) values ($1, ${ALERT}, 'copy_draft')`],
+  ["review_briefs", `insert into public.review_briefs (brand_id, competitor_id, status, brief) values ($1, ${COMPETITOR}, 'ready', '{}')`],
 ];
 
 describe.skipIf(!WORKER_URL || !ADMIN_URL)("one brand cannot reach another", () => {
@@ -66,8 +70,15 @@ describe.skipIf(!WORKER_URL || !ADMIN_URL)("one brand cannot reach another", () 
         : "alert_id" in row
           ? String(row.alert_id) === who.alert
           : row.conversation_id === who.conversation;
+  /** Every column of a table a login may read. One it may not, such as a Slack address, fails a plain "*". */
+  const readable = async (table: string) =>
+    (await one<{ columns: string }>(
+      `select string_agg(quote_ident(attname), ', ') as columns from pg_attribute
+        where attrelid = ('public.' || $1)::regclass and attnum > 0 and not attisdropped and has_column_privilege('authenticated', attrelid, attnum, 'SELECT')`,
+      [table],
+    )).columns;
   const clear = () =>
-    admin.query("truncate public.competitors, public.alerts, public.digests, public.competitor_suggestions, public.brand_profile, public.brand_rules, public.blueprints, public.agent_runs, public.agent_cache, public.conversations, public.usage_log cascade");
+    admin.query("truncate public.competitors, public.alerts, public.digests, public.competitor_suggestions, public.brand_profile, public.brand_rules, public.blueprints, public.agent_runs, public.agent_cache, public.conversations, public.usage_log, public.brand_delivery, public.deliveries cascade");
 
   async function seed(brand: string, user: string): Promise<Ids> {
     for (const [, statement] of SEED) await admin.query(statement, [brand]);
@@ -119,9 +130,10 @@ describe.skipIf(!WORKER_URL || !ADMIN_URL)("one brand cannot reach another", () 
 
     it.each(SEED.map(([table]) => table))("is its own rows only: %s", async (table) => {
       expect((await one<{ n: number }>(`select count(*)::int as n from public.${table}`)).n).toBe(2);
+      const columns = await readable(table);
       for (const who of [a, b]) {
         await as(who, async (sql) => {
-          const { rows } = await sql(`select * from public.${table}`);
+          const { rows } = await sql(`select ${columns} from public.${table}`);
           expect(rows).toHaveLength(1);
           expect(belongsTo(who, rows[0], table)).toBe(true);
         });
@@ -140,7 +152,7 @@ describe.skipIf(!WORKER_URL || !ADMIN_URL)("one brand cannot reach another", () 
       await admin.query("update public.brands set active = false where id = $1", [b.brand]);
       for (const who of [stranger, b.user]) {
         await as(who, async (sql) => {
-          for (const [table] of [...SEED, ["brands"]]) expect((await sql(`select * from public.${table}`)).rows, table).toEqual([]);
+          for (const [table] of [...SEED, ["brands"]]) expect((await sql(`select 1 from public.${table}`)).rows, table).toEqual([]);
           expect((await sql("select public.claim_check() as ok")).rows[0].ok).toBe(false);
           await expect(sql("insert into public.competitors (name, domain, url) values ('X', 'x.example', 'https://x.example')")).rejects.toThrow(/null value|row-level security/);
         });
@@ -168,6 +180,8 @@ describe.skipIf(!WORKER_URL || !ADMIN_URL)("one brand cannot reach another", () 
         ["update public.conversations set title = 'x' where id = $1", [b.conversation]],
         ["delete from public.conversations where id = $1", [b.conversation]],
         ["delete from public.messages where conversation_id = $1", [b.conversation]],
+        ["update public.brand_delivery set email_on = false, slack_webhook = null where brand_id = $1", [b.brand]],
+        ["update public.alert_follow_ups set draft_id = null where alert_id = $1", [b.alert]],
       ];
       await as(a, async (sql) => {
         for (const [statement, params] of attempts) expect((await sql(statement, params)).rowCount, statement).toBe(0);
@@ -190,6 +204,7 @@ describe.skipIf(!WORKER_URL || !ADMIN_URL)("one brand cannot reach another", () 
       ["a message in their chat", (o) => ["insert into public.messages (conversation_id, role, content) values ($1, 'user', 'x')", [o.conversation]]],
       ["an attempt on their alert", (o) => ["insert into public.agent_runs (trigger_type, alert_id, model, outcome) values ('alert', $1, 'm', 'draft')", [o.alert]]],
       ["a draft for their alert", (o) => ["insert into public.channel_drafts (trace_id, alert_id, channel, draft) values ($2, $1, 'seo', '{}')", [o.alert, a.trace]]],
+      ["an action on their alert", (o) => ["insert into public.alert_follow_ups (alert_id, first_action) values ($1, 'copy_draft')", [o.alert]]],
       ["a draft for their Blueprint", (o) => ["insert into public.channel_drafts (trace_id, blueprint_id, channel, draft) values ($2, $1, 'seo', '{}')", [o.blueprint, a.trace]]],
     ])("cannot add %s", async (_label, build) => {
       const [statement, params] = build(b);
@@ -204,6 +219,14 @@ describe.skipIf(!WORKER_URL || !ADMIN_URL)("one brand cannot reach another", () 
       ["hand back a used check", "insert into public.usage_log (kind) values ('check_started')"],
       ["add a brand", "select public.add_pilot_brand('X', 'a@example.com')"],
       ["read the pilot report", "select * from public.pilot_report()"],
+      ["read which alerts others acted on", "select * from public.pilot_action_report()"],
+      ["read a Slack address back, even its own", "select slack_webhook from public.brand_delivery"],
+      ["choose where emails go", "update public.brand_delivery set email = 'someone@else.example'"],
+      ["say a message was sent", "insert into public.deliveries (channel, kind, dedupe_key) values ('email', 'alert', 'x')"],
+      ["read the ads found for anyone", "select * from public.ad_checks"],
+      ["take a paid ad check", "select * from public.claim_ad_check(gen_random_uuid())"],
+      ["switch on its own paid extras", "update public.brands set max_ad_checks_per_month = 500, max_review_briefs_per_month = 100, show_stock_counts = true"],
+      ["write a review brief", "insert into public.review_briefs (competitor_id, status) values (gen_random_uuid(), 'ready')"],
     ])("cannot %s", async (_label, statement) => {
       await as(a, async (sql) => expect(sql(statement)).rejects.toThrow(/permission denied|row-level security/));
     });
@@ -218,6 +241,15 @@ describe.skipIf(!WORKER_URL || !ADMIN_URL)("one brand cannot reach another", () 
         expect((await sql("select public.reap_stale_blueprints(max_age => '0 seconds') as n")).rows[0].n).toBe(1);
       });
     });
+  });
+
+  it("cannot ask for a review brief on another brand's competitor", async () => {
+    await admin.query("update public.brands set max_review_briefs_per_month = 5");
+    await as(a, async (sql) => {
+      expect((await sql("select outcome from public.request_review_brief($1)", [b.competitor])).rows).toEqual([{ outcome: "unknown" }]);
+      expect((await sql("select outcome from public.request_review_brief($1)", [a.competitor])).rows).toEqual([{ outcome: "saved" }]);
+    });
+    await admin.query("update public.brands set max_review_briefs_per_month = 0");
   });
 
   describe("limits", () => {
@@ -389,9 +421,11 @@ describe.skipIf(!WORKER_URL || !ADMIN_URL)("one brand cannot reach another", () 
       for (const file of ["01-app-layer.sql", "02-signal-configs.sql", "05-intelligence-layer.sql", "14-verify-fix-competitor-suggestions-grants.sql", "30-monitoring-scope.sql", "34-channel-drafts.sql", "35-launch-blueprints.sql"]) {
         await admin.query(migration(file));
       }
+      const columns: Record<string, string> = {};
+      for (const [table] of SEED) columns[table] = await readable(table);
       await as(a, async (sql) => {
         for (const [table] of SEED) {
-          const { rows } = await sql(`select * from public.${table}`);
+          const { rows } = await sql(`select ${columns[table]} from public.${table}`);
           expect(rows.length, table).toBeGreaterThan(0);
           expect(rows.every((row) => belongsTo(a, row, table)), table).toBe(true);
         }

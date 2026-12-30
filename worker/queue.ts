@@ -32,7 +32,7 @@ export async function startWorkerQueue(databaseUrl: string, db: Pool): Promise<P
     await boss.createQueue(name, JOBS[name].queue);
   }
 
-  // The two schedules the worker sets up itself, not per-competitor and not
+  // The schedules the worker sets up itself, not per-competitor and not
   // driven by any app action — see worker/handlers/sweep-stale-runs.ts.
   // schedule() replaces in place on a matching key, so this is safe on every
   // start rather than only the first.
@@ -40,6 +40,9 @@ export async function startWorkerQueue(databaseUrl: string, db: Pool): Promise<P
 
   // 06:00 UTC, after the automatic checks at midnight have finished.
   await boss.schedule("daily_briefing", "0 6 * * *", {}, { key: "daily_briefing" });
+
+  // Sends messages only. It never starts a check of a store.
+  await boss.schedule("send_follow_ups", "5 * * * *", {}, { key: "send_follow_ups" });
 
   await grantIntake(boss, db);
   return boss;

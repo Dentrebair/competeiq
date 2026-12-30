@@ -1,4 +1,5 @@
-import { Monitoring, type CompetitorRow } from "@/components/competitors/monitoring";
+import { Monitoring } from "@/components/competitors/monitoring";
+import type { CompetitorRow } from "@/components/competitors/shared";
 import { PageHeader } from "@/components/page-header";
 import { getBrand, requireUser } from "@/lib/dal";
 import { isPipelineLive } from "@/lib/pipeline-mode";
@@ -6,11 +7,13 @@ import { timelineAlerts } from "@/lib/timeline";
 import { SIGNAL_TYPES } from "@/lib/signals";
 import { createClient } from "@/lib/supabase/server";
 import type { Alert, Competitor, CompetitorCompat, ScrapeRun, SignalConfig } from "@/lib/types/database";
+import { Notice } from "@/components/ui/notice";
+import { userError } from "@/lib/user-messages";
 
-/** Stable display order, matching the Config Loader payload. */
 /** Alerts read for the change-history graphs. Newest first, so the latest are kept if it is hit. */
 const HISTORY_LIMIT = 1000;
 
+/** Stable display order. */
 const SIGNAL_ORDER = new Map(SIGNAL_TYPES.map((type, index) => [type, index]));
 
 export default async function CompetitorsPage() {
@@ -106,13 +109,8 @@ export default async function CompetitorsPage() {
       />
 
       {error ? (
-        <div className="px-8">
-          <p
-            role="alert"
-            className="rounded-xl border border-border bg-sev-critical-wash p-4 text-base text-sev-critical"
-          >
-            Could not load competitors: {error.message}
-          </p>
+        <div className="px-4 sm:px-8">
+          <Notice>{userError("read_competitors_failed", error.message, "Your competitors couldn't be loaded. Reload the page to try again.")}</Notice>
         </div>
       ) : (
         <Monitoring competitors={competitors} maxCompetitors={brand?.maxCompetitors ?? 0} pipelineLive={pipelineLive} now={serverNow} />

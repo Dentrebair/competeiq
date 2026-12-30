@@ -22,7 +22,7 @@ export default async function BlueprintPage() {
     return (
       <main className="pb-12">
         <Header />
-        <div className="px-8">
+        <div className="px-4 sm:px-8">
           <Panel className="p-6">
             <p className="text-base text-ink">
               {stage
@@ -57,7 +57,7 @@ export default async function BlueprintPage() {
     <main className="pb-12">
       <Header />
       {error ? (
-        <p role="alert" className="px-8 text-base text-sev-critical">
+        <p role="alert" className="px-4 sm:px-8 text-base text-sev-critical">
           The Blueprint could not be loaded. Reload the page to try again.
         </p>
       ) : (

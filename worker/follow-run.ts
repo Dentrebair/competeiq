@@ -1,10 +1,8 @@
-import { requireEnv } from "@/lib/env";
+import { getRun, hasEnded } from "./apify";
 import { log, logError } from "./log";
 import { updateScrapeRunStatus } from "./db";
 import { enqueueFromWorker } from "./queue-client";
 import { saveRunCost } from "./spend";
-
-const APIFY_API_URL = "https://api.apify.com/v2";
 
 export const FOLLOW_INTERVAL_MS = 3_000;
 export const FOLLOW_MAX_MS = 90_000;
@@ -26,21 +24,17 @@ export async function followRun(runId: string): Promise<void> {
     while (Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, FOLLOW_INTERVAL_MS));
 
-      const res = await fetch(`${APIFY_API_URL}/actor-runs/${runId}`, {
-        headers: { Authorization: `Bearer ${requireEnv("APIFY_API_TOKEN")}` },
-      }).catch(() => null);
-      if (!res?.ok) continue;
-
-      const run = ((await res.json()) as { data?: { status?: string; usageTotalUsd?: number } }).data;
-      const status = run?.status;
+      const run = await getRun(runId).catch(() => null);
+      if (!run) continue;
+      const { status } = run;
 
       if (status === "SUCCEEDED") {
         await enqueueFromWorker("process_apify_run", { runId });
         log("follow_run_handed_off", { runId });
         return;
       }
-      if (status === "FAILED" || status === "ABORTED" || status === "TIMED-OUT") {
-        await saveRunCost(runId, run?.usageTotalUsd);
+      if (hasEnded(status)) {
+        await saveRunCost(runId, run.usageTotalUsd);
         await updateScrapeRunStatus(runId, "failed", `Apify run ${status.toLowerCase()}.`, undefined, status);
         log("follow_run_failed", { runId, status });
         return;

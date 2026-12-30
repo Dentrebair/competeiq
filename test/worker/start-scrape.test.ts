@@ -358,3 +358,16 @@ describe("a start that fails", () => {
     await expect(startScrape(jobFor("comp-1"))).rejects.toThrow(/500/);
   });
 });
+
+describe("stock counts", () => {
+  it("uses the scraper that counts stock only for a brand that has them switched on", async () => {
+    db.getScrapeTarget.mockResolvedValue({ ...COMPETITOR, stockCounts: true });
+    const fetchMock = vi.fn(async (...sent: [string, RequestInit]) => (void sent, new Response(JSON.stringify({ data: { id: "run-stock" } }), { status: 201 })));
+    vi.stubGlobal("fetch", fetchMock);
+    await startScrape(jobFor("comp-1"));
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toContain("/actors/autofacts~shopify/runs?");
+    expect(JSON.parse(init.body as string)).toMatchObject({ grabRealInventory: true });
+    expect(db.recordScrapeRun).toHaveBeenCalledWith("run-stock", "comp-1", undefined, undefined, PICK);
+  });
+});

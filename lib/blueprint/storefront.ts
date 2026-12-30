@@ -1,5 +1,6 @@
 import { onSite } from "@/lib/agent/tools";
-import { get, visibleText, type FetchResult } from "@/lib/store-reader";
+import { PAUSE_MS, politeGet, wait, type Pause } from "@/lib/polite-get";
+import { visibleText } from "@/lib/store-reader";
 
 /**
  * What a store's public pages show about its offers: free shipping, bundles,
@@ -96,12 +97,6 @@ const readable = (handle: string) => {
   return text.replace(/-/g, " ").replace(/^./, (first) => first.toUpperCase());
 };
 
-/** Between two pages of one store, and before asking again when it says to slow down. */
-const PAUSE_MS = 1_000;
-const TOO_MANY_WAIT_MS = 4_000;
-
-const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
 /**
  * Read a store's public pages, one at a time: a real store refused three at once. Null
  * when its home page could not be read. Free, and no Apify.
@@ -110,14 +105,9 @@ export async function readStorefront(
   origin: string,
   currency: string | null,
   titles: Map<string, string>,
-  pause: (ms: number) => Promise<void> = wait,
+  pause: Pause = wait,
 ): Promise<Storefront | null> {
-  const read = async (path: string): Promise<FetchResult> => {
-    const page = await get(`${origin}${path}`);
-    if (page.status !== 429) return page;
-    await pause(TOO_MANY_WAIT_MS);
-    return get(`${origin}${path}`);
-  };
+  const read = (path: string) => politeGet(`${origin}${path}`, pause);
 
   const home = await read("/");
   if (!home.ok || !onSite(home.finalUrl, origin)) return null;

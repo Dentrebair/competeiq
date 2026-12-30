@@ -22,6 +22,7 @@ const competitor = (over: Partial<Competitor> = {}): Competitor => ({
   scope_handles: [],
   scope_version: 2,
   auto_check: false,
+  facebook_page_url: null,
   ...over,
 });
 const run = (version: number, monitoring: number | null) =>

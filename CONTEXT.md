@@ -36,7 +36,7 @@ _Avoid_: Detection, workflow step
 
 **Alert**:
 An operator-facing record of a commercially meaningful change found by Signal Evaluation.
-_Avoid_: Event, notification
+_Avoid_: Event, notification, Delivery (that is the message about it)
 
 **Digest**:
 An AI-written briefing that summarizes recent Alerts and recommends the operator's next action. Written on request, or each morning while a competitor has automatic checks on.
@@ -65,6 +65,22 @@ _Avoid_: Strategy, Playbook
 **Brand Rule**:
 A rule the operator wrote in their own words, given to every model call.
 _Avoid_: Guardrail (that is a check in code)
+
+**Ad Check**:
+One look at a competitor in Meta's public Ad Library, made only for a new sale or a sold-out product. Its result is part of the Alert. "Not checked" is never the same as "no ads".
+_Avoid_: Ad scan, ad signal
+
+**Delivery**:
+One message to one place, an email address or a Slack channel, sent once.
+_Avoid_: Notification, Alert (an Alert exists whether or not it was sent)
+
+**Check-in**:
+The one question an operator is asked about an Alert, a day after they did something with it, and the one about results a week after they acted.
+_Avoid_: Survey, reminder
+
+**Review Brief**:
+What a competitor's unhappy customers complain about, from its 1 to 3 star reviews, with an angle for the operator's own ads. Monthly at most, never urgent.
+_Avoid_: Review sentiment (a signal nobody collects yet), Alert
 
 **Key Product**:
 A competitor's product whose changes rank higher: one the owner picked, any product when they monitor 10 or fewer, or a likely bestseller.

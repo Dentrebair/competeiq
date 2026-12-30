@@ -1,4 +1,4 @@
-import type { AlertEvent } from "@/lib/alert-events";
+import type { AdFacts, AlertEvent } from "@/lib/alert-events";
 import type { DraftContent } from "@/lib/agent/draft";
 import { ownWords } from "@/lib/agent/prompt";
 import type { BusinessStage, PricingPosture } from "@/lib/merchant-profile";
@@ -155,9 +155,40 @@ export function ungroundedFigures(text: string, evidence: string): string[] {
   return [...new Set([...money.map((value) => `the amount ${value}`), ...percents.map((value) => `${value}%`)])];
 }
 
-/** Sales figures nobody outside the competitor could know. */
+/** Sales and advertising figures nobody outside the competitor could know. */
 const INVENTED_SALES =
-  /\b\d[\d,.]*\s?[km]?\+?\s+(?:units|orders|customers|buyers|sales)\b|\b(?:revenue|turnover|conversion rate|sales volume)\s+(?:of|is|was|at|fell|dropped|rose|grew)\b/i;
+  /\b\d[\d,.]*\s?[km]?\+?\s+(?:units|orders|customers|buyers|sales)\b|\b(?:revenue|turnover|conversion rate|sales volume|roas|ctr|cvr|cpa|cpc|cpm|ad spend|ad budget)\s+(?:of|is|was|at|fell|dropped|rose|grew)\b|\b(?:spend|spends|spending|spent)\s+[$£€¥₹]\s?\d[\d,.]*[km]?\s+(?:on|a|per)\b/i;
+
+const THEM = "(?:they|their|competitors?|rivals?)";
+const ADVERTISING = [
+  new RegExp(`\\b${THEM}(?:['’](?:re|s|ve))?\\b[^.!?;]{0,60}?\\b(?:active(?:ly)?|current(?:ly)?|live|paid|running|heavy|heavily|still|meta|facebook|instagram)\\s+(?:\\S+\\s+){0,3}?(?:ads?|advertis\\w+|campaigns?|promoting)\\b`, "gi"),
+  new RegExp(`\\b(?:they|competitors?|rivals?)(?:['’](?:re|s))?\\b[^.!?;]{0,30}?\\b(?:advertis(?:es?|ing)|runs?|running|buying|paying for|spend(?:s|ing)?\\s+on)\\s+(?:\\S+\\s+){0,3}?(?:ads?|advertising|campaigns?|it|this)\\b`, "gi"),
+  new RegExp(`\\b${THEM}\\s+(?:ads?|ad\\s+campaigns?|ad\\s+spend|paid\\s+traffic|advertising)\\b`, "gi"),
+];
+/** Saying it is unknown, or that there is none, is the right thing to say. */
+const NOT_CLAIMED = /\b(?:no|not|none|never|without|unknown|unclear|whether|if|don['’]t|doesn['’]t|didn['’]t|aren['’]t|isn['’]t|can['’]t|cannot|couldn['’]t|unless|any)\b/i;
+
+/**
+ * A claim that the competitor is advertising, when no ad of theirs was found. Null when ads
+ * were found, or when nobody looked, since then the text was never told anything about ads
+ * and says whatever it did before.
+ */
+export function adClaimIn(text: string | null | undefined, ads: AdFacts | undefined, competitor?: Competitors): string | null {
+  if (!text || !ads || ads.status === "found") return null;
+  const named = names(competitor).reduce((all, name) => all.replace(new RegExp(escape(name), "gi"), "they"), text);
+  for (const sentence of sentences(named)) {
+    if (NOT_CLAIMED.test(sentence)) continue;
+    for (const pattern of ADVERTISING) {
+      const claim = sentence.match(pattern)?.[0];
+      if (claim) return claim.trim();
+    }
+  }
+  return null;
+}
+
+/** The text without the sentences that make such a claim. */
+export const withoutAdClaims = (text: string, ads: AdFacts | undefined, competitor?: Competitors): string =>
+  sentences(text).filter((sentence) => !adClaimIn(sentence, ads, competitor)).join(" ");
 
 const NEW_PRODUCT =
   /\b(?:develop|manufacture|formulate|create|launch|introduce|release|source|build)(?:ing)?\s+(?:an?|your own|our own|a new)\s+(?:\S+\s+){0,3}?(?:product|flavou?r|blend|sku|variant|version|range|product line)\b(?!\s+(?:page|video|ad|feed|listing|bundle|photo|comparison|title|description|highlight|demo|carousel|story|reel))/i;
@@ -176,6 +207,8 @@ export type DraftCheck = {
   products: string[];
   /** The owner's own site, the only address a draft may link to. */
   ownHost: string | null;
+  /** What was found of the competitor's ads. Left out when nobody looked. */
+  ads?: AdFacts;
 };
 
 /** What is wrong with a draft, in words the model can act on. Empty when it passes. */
@@ -236,6 +269,11 @@ export function checkAdvice({ context, actions, ready, products }: Advice, check
 
   const sales = INVENTED_SALES.exec(everything);
   if (sales) problems.push(`"${sales[0]}" states sales figures nobody here knows. Remove it.`);
+
+  const advertising = adClaimIn(everything, check.ads, check.competitor);
+  if (advertising) {
+    problems.push(`"${advertising}" says the competitor is advertising. ${check.ads?.status === "none" ? "No ads were found." : "Nobody knows whether they are."} Remove it.`);
+  }
 
   if (check.event === "launch" && check.stage !== "early_prelaunch") {
     const build = NEW_PRODUCT.exec(actions.join("\n"));

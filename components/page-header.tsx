@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 /**
  * The masthead every screen shares: title, a live indicator, one line of
@@ -20,10 +20,10 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <header className="flex flex-wrap items-start justify-between gap-4 px-8 pb-6 pt-8">
+    <header className="flex flex-wrap items-start justify-between gap-4 px-4 pb-5 pt-6 sm:px-8 sm:pb-6 sm:pt-8">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-[34px] font-bold leading-none tracking-tight text-ink">
+          <h1 className="text-[28px] font-bold leading-none tracking-tight text-ink sm:text-[34px]">
             {title}
           </h1>
           {status}
@@ -35,22 +35,15 @@ export function PageHeader({
   );
 }
 
+/** Everything below the masthead, with the same margins on every page. */
+export const PageBody = ({ children, className = "" }: { children: ReactNode; className?: string }) => (
+  <div className={`flex flex-col gap-4 px-4 sm:px-8 ${className}`}>{children}</div>
+);
+
 /** Card shell. One radius and one border for every panel in the product. */
-export function Panel({
-  children,
-  className = "",
-}: {
-  children: ReactNode;
-  className?: string;
-}) {
-  return (
-    <section
-      className={`rounded-xl border border-border bg-surface shadow-[var(--shadow-card)] ${className}`}
-    >
-      {children}
-    </section>
-  );
-}
+export const Panel = ({ className = "", ...props }: ComponentProps<"section">) => (
+  <section className={`rounded-xl border border-border bg-surface shadow-[var(--shadow-card)] ${className}`} {...props} />
+);
 
 /** The label + heading pairing that opens most panels. */
 export function PanelHeading({

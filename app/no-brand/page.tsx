@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 
 import { signOut } from "@/app/actions/auth";
+import { Button } from "@/components/ui/button";
 import { getBrand, getUser } from "@/lib/dal";
 
 /** Where a login lands when it has no brand, or its brand's pilot has ended (supabase/36). */
@@ -18,12 +19,9 @@ export default async function NoBrandPage() {
           not linked to an active brand. Ask the person who invited you to switch it on, then reload this page.
         </p>
         <form action={signOut} className="mt-6">
-          <button
-            type="submit"
-            className="rounded-lg border border-border px-4 py-2 text-base font-medium text-ink transition-colors hover:bg-surface-sunken"
-          >
+          <Button type="submit" variant="outline">
             Sign out
-          </button>
+          </Button>
         </form>
       </div>
     </main>

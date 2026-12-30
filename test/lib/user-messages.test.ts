@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { friendlyMessage, userError } from "@/lib/user-messages";
+import { ShownError, friendlyMessage, userError } from "@/lib/user-messages";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -29,5 +29,18 @@ describe("userError", () => {
     const message = userError("save_failed", "column foo does not exist", "Couldn't save. Try again.", { id: 7 });
     expect(message).toBe("Couldn't save. Try again.");
     expect(JSON.parse(log.mock.calls[0][0] as string)).toEqual({ event: "save_failed", id: 7, error: "column foo does not exist" });
+  });
+});
+
+describe("AI errors", () => {
+  it.each([
+    ["GEMINI_API_KEY is not set.", "AI isn't set up on this server yet."],
+    ["Gemini request failed (HTTP 429): Resource exhausted", "The AI service is busy. Try again in a few minutes."],
+    ["Gemini did not answer within 90 seconds.", "The AI took too long to answer. Try again."],
+    ["Gemini request failed (HTTP 400): API key not valid for project 1234", "Try again."],
+  ])("%s", (raw, shown) => expect(friendlyMessage(new Error(raw), "Try again.")).toBe(shown));
+
+  it("shows a message as it is only when it was written for the owner", () => {
+    expect(friendlyMessage(new ShownError("Every option was a price cut."), "Try again.")).toBe("Every option was a price cut.");
   });
 });

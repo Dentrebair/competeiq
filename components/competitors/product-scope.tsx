@@ -3,6 +3,9 @@
 import { useId, useState, useTransition } from "react";
 
 import { updateMonitoringScope, type CompetitorActionState } from "@/app/actions/competitors";
+import { Button } from "@/components/ui/button";
+import { Input, Select, Textarea } from "@/components/ui/field";
+import { ErrorText } from "@/components/ui/notice";
 import {
   COUNT_CHOICES,
   MAX_PRODUCTS_PER_CHECK,
@@ -37,24 +40,19 @@ export function ProductScopeFields({
   checkedBefore?: boolean;
 }) {
   const id = useId();
-  const field =
-    "rounded-xl border border-border bg-surface px-4 py-2.5 text-base text-ink focus:border-accent focus:outline-2 focus:outline-offset-0 focus:outline-accent disabled:opacity-50";
 
   return (
     <div className="min-w-0">
-      <div className="flex flex-wrap items-center gap-2.5">
-        <label htmlFor={`${id}-choice`} className="text-base font-medium text-ink">
-          Products to monitor
-        </label>
-        <select
-          id={`${id}-choice`}
+      <div className="flex flex-wrap items-end gap-2.5">
+        <Select
+          showLabel
+          label="Products to monitor"
           name="products"
           required
           disabled={disabled}
           value={value.choice}
           aria-describedby={`${id}-note`}
           onChange={(event) => onChange({ ...value, choice: event.target.value })}
-          className={field}
         >
           <option value="" disabled>
             Choose…
@@ -67,9 +65,9 @@ export function ProductScopeFields({
           <option value="custom">Custom number</option>
           <option value="whole_store">Whole store</option>
           <option value="specific">Specific products</option>
-        </select>
+        </Select>
         {value.choice === "custom" ? (
-          <input
+          <Input
             name="products_custom"
             type="number"
             inputMode="numeric"
@@ -82,12 +80,12 @@ export function ProductScopeFields({
             placeholder={`1 to ${MAX_PRODUCTS_PER_CHECK}`}
             value={value.custom}
             onChange={(event) => onChange({ ...value, custom: event.target.value })}
-            className={`${field} w-36`}
+            className="w-36"
           />
         ) : null}
       </div>
       {value.choice === "specific" ? (
-        <textarea
+        <Textarea
           name="products_links"
           required
           rows={3}
@@ -96,7 +94,7 @@ export function ProductScopeFields({
           placeholder="https://store.com/products/example"
           value={value.links}
           onChange={(event) => onChange({ ...value, links: event.target.value })}
-          className={`${field} mt-2.5 block w-full`}
+          className="mt-2.5 block w-full"
         />
       ) : null}
       <p id={`${id}-note`} className="mt-2 max-w-xl text-sm text-ink-muted">
@@ -175,23 +173,11 @@ export function ProductScopeEditor({
           setError(null);
         }}
       />
-      {error ? (
-        <p role="alert" className="mt-2 text-base text-sev-critical">
-          {error}
-        </p>
-      ) : null}
+      <ErrorText className="mt-2">{error}</ErrorText>
       <div className="mt-3 flex flex-wrap items-center gap-3">
-        <button
-          type="submit"
-          disabled={pending || nothingToSave || saved}
-          className={`rounded-xl px-4 py-2.5 text-base font-semibold transition-all disabled:opacity-50 ${
-            sameNumber
-              ? "border border-border text-ink-muted hover:border-border-strong hover:text-ink"
-              : "bg-solid text-solid-ink hover:bg-solid-hover hover:shadow-md"
-          }`}
-        >
+        <Button type="submit" variant={sameNumber ? "outline" : "solid"} disabled={pending || nothingToSave || saved}>
           {pending ? "Saving…" : sameNumber && !saved ? "Pick the newest again" : "Save"}
-        </button>
+        </Button>
         {saved ? (
           <span role="status" className="text-sm text-ink-muted">
             Saved. This applies from the next check.

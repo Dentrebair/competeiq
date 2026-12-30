@@ -55,7 +55,7 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 
-const { addCompetitor, deleteCompetitor, runCompetitorNow, setAutomaticChecks, updateMonitoringScope, updateSignalConfig } = await import("@/app/actions/competitors");
+const { addCompetitor, deleteCompetitor, runCompetitorNow, setAutomaticChecks, setFacebookPage, updateMonitoringScope, updateSignalConfig } = await import("@/app/actions/competitors");
 
 const ID = "b87e2d6e-d728-499e-a1c5-ef6fc34bda74";
 
@@ -129,6 +129,30 @@ describe("setAutomaticChecks", () => {
   });
 });
 
+describe("the Facebook page their ads are looked up on", () => {
+  const saved = () => mocks.calls.find((c) => c.table === "competitors" && c.op === "update")?.args[0];
+
+  it.each([["facebook.com/acme"], ["https://www.facebook.com/acme/?ref=share"], [" https://m.facebook.com/acme "]])("is tidied up from %s", async (typed) => {
+    await setFacebookPage(ID, typed);
+    expect(saved()).toEqual({ facebook_page_url: "https://www.facebook.com/acme" });
+  });
+
+  it("is cleared when left empty", async () => {
+    await setFacebookPage(ID, "  ");
+    expect(saved()).toEqual({ facebook_page_url: null });
+  });
+
+  it.each([["https://evil.example/facebook.com/acme"], ["https://facebook.com.evil.example/acme"], ["javascript:alert(1)"], ["https://www.facebook.com/sharer/sharer.php"]])("refuses %s", async (typed) => {
+    expect((await setFacebookPage(ID, typed)).error).toContain("isn't a Facebook page");
+    expect(saved()).toBeUndefined();
+  });
+
+  it("says so when the competitor is not theirs", async () => {
+    // The database's own rules match no row for another brand's competitor.
+    expect((await setFacebookPage(ID, "facebook.com/acme")).error).toContain("does not exist");
+  });
+});
+
 describe("runCompetitorNow validation", () => {
   it.each([
     ["an id that is not a UUID", "nope", undefined],
@@ -154,14 +178,14 @@ describe("runCompetitorNow validation", () => {
     );
   });
 
-  it("enforces the free-tier cooldown from the last real run", async () => {
+  it("enforces the wait between two checks from the last real run", async () => {
     mocks.isPipelineLive.mockResolvedValue(true);
     mocks.lastRun.current = { started_at: new Date(Date.now() - 2 * 3_600_000).toISOString() };
 
     const result = await runCompetitorNow(ID);
 
     expect(result.ok).toBe(false);
-    expect(result.error).toMatch(/once every 24h/);
+    expect(result.error).toMatch(/once every 24 hours/);
     expect(mocks.enqueue).not.toHaveBeenCalled();
   });
 

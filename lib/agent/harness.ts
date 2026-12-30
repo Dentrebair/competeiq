@@ -50,7 +50,7 @@ export const alertDraftTask = (input: AgentInput): AgentTask<DraftContent> => ({
   turn: (state) => turnPrompt(input, state),
   shape: draftSchema,
   read: readDraft,
-  check: (draft, seen) => checkDraft(draft, { ...input.check, event: input.event, ...seen }),
+  check: (draft, seen) => checkDraft(draft, { ...input.check, event: input.event, ads: input.alert.facts?.ads, ...seen }),
   fallback: (reason) => fallbackNote(input.alert, reason),
 });
 

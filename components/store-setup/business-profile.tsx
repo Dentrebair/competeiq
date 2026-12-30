@@ -3,6 +3,9 @@
 import { useId, useState, useTransition } from "react";
 
 import { listOwnProducts, saveMerchantProfile, type OwnProductsResult } from "@/app/actions/onboarding";
+import { Button, quietLink } from "@/components/ui/button";
+import { Input, Select } from "@/components/ui/field";
+import { ErrorText } from "@/components/ui/notice";
 import {
   CHANNEL_LABEL,
   MARGIN_LABEL,
@@ -22,11 +25,7 @@ import {
   type SalesChannel,
 } from "@/lib/merchant-profile";
 
-const FIELD =
-  "rounded-lg border border-border bg-surface px-4 py-3 text-base text-ink placeholder:text-ink-faint focus:border-accent focus:outline-2 focus:outline-offset-0 focus:outline-accent disabled:opacity-60";
 const LABEL = "block text-sm font-semibold text-ink";
-const QUIET_BUTTON =
-  "rounded-lg border border-border px-4 py-2.5 text-base font-semibold text-ink-muted transition-colors hover:border-border-strong hover:text-ink disabled:cursor-not-allowed disabled:opacity-60";
 
 const keys = <T extends string>(options: Record<T, unknown>) => Object.keys(options) as T[];
 
@@ -39,7 +38,7 @@ export function StageChoice({
   onChange: (stage: BusinessStage) => void;
 }) {
   return (
-    <fieldset className="mb-6 rounded-2xl border border-border bg-surface p-6 shadow-sm">
+    <fieldset className="min-w-0 rounded-xl border border-border bg-surface p-5 shadow-[var(--shadow-card)] sm:p-6">
       <legend className="sr-only">Where is your business today?</legend>
       <h2 aria-hidden className="text-xl font-bold tracking-tight text-ink">
         Where is your business today?
@@ -124,35 +123,33 @@ export function BusinessProfileForm({
         event.preventDefault();
         save();
       }}
-      className="mb-6 rounded-2xl border border-border bg-surface p-6 shadow-sm"
+      className="rounded-xl border border-border bg-surface p-5 shadow-[var(--shadow-card)] sm:p-6"
     >
       <h2 className="text-xl font-bold tracking-tight text-ink">{prelaunch ? "What you're planning" : "How you sell"}</h2>
-      <p className="mt-2 text-sm leading-relaxed text-ink-muted">
+      <p className="mt-1.5 text-base text-ink-muted">
         The AI is told these answers whenever it writes advice for you. You can change them at any time.
       </p>
 
       <label htmlFor={`${id}-niche`} className={`mt-5 ${LABEL}`}>
         {prelaunch ? "What do you plan to sell?" : "What do you sell? (optional)"}
       </label>
-      <input
+      <Input
         id={`${id}-niche`}
         value={niche}
         required={prelaunch}
         maxLength={MAX_NICHE_CHARS}
         onChange={(event) => setNiche(event.target.value)}
         placeholder="For example: single-origin coffee, cold brew concentrate"
-        className={`mt-2 w-full ${FIELD}`}
+        className="mt-2 w-full"
       />
 
-      <label htmlFor={`${id}-posture`} className={`mt-5 ${LABEL}`}>
-        How do you feel about discounts?
-      </label>
-      <select
-        id={`${id}-posture`}
+      <Select
+        showLabel
+        label="How do you feel about discounts?"
         value={posture}
         required
         onChange={(event) => setPosture(event.target.value as PricingPosture)}
-        className={`mt-2 w-full ${FIELD}`}
+        className="mt-5"
       >
         <option value="" disabled>
           Choose…
@@ -162,17 +159,15 @@ export function BusinessProfileForm({
             {POSTURE_LABEL[key]}
           </option>
         ))}
-      </select>
+      </Select>
 
-      <label htmlFor={`${id}-priority`} className={`mt-5 ${LABEL}`}>
-        What is your main goal for the next 90 days?
-      </label>
-      <select
-        id={`${id}-priority`}
+      <Select
+        showLabel
+        label="What is your main goal for the next 90 days?"
         value={priority}
         required
         onChange={(event) => setPriority(event.target.value as Priority90d)}
-        className={`mt-2 w-full ${FIELD}`}
+        className="mt-5"
       >
         <option value="" disabled>
           Choose…
@@ -182,7 +177,7 @@ export function BusinessProfileForm({
             {PRIORITY_LABEL[key]}
           </option>
         ))}
-      </select>
+      </Select>
 
       <fieldset className="mt-5">
         <legend className={LABEL}>
@@ -221,13 +216,9 @@ export function BusinessProfileForm({
       )}
 
       <div className="mt-6 flex flex-wrap items-center gap-3">
-        <button
-          type="submit"
-          disabled={saving}
-          className="rounded-lg bg-solid px-4 py-2.5 text-base font-semibold text-solid-ink transition-colors hover:bg-solid-hover disabled:cursor-not-allowed disabled:opacity-60"
-        >
+        <Button type="submit" disabled={saving}>
           {saving ? "Saving…" : "Save answers"}
-        </button>
+        </Button>
         {status ? (
           <p role={status.ok ? "status" : "alert"} className={`text-sm ${status.ok ? "text-ink-muted" : "text-sev-critical"}`}>
             {status.text}
@@ -304,8 +295,8 @@ function MainProducts({
                   <span className="tabular text-sm text-ink-muted"> · {money(product.price)}</span>
                 )}
               </span>
-              <select
-                aria-label={`Margin on ${product.title}`}
+              <Select
+                label={`Margin on ${product.title}`}
                 value={product.margin_tier ?? ""}
                 onChange={(event) =>
                   onChange(
@@ -314,7 +305,6 @@ function MainProducts({
                     ),
                   )
                 }
-                className="rounded-lg border border-border bg-surface px-2 py-1.5 text-sm text-ink"
               >
                 <option value="">Margin not given</option>
                 {keys(MARGIN_LABEL).map((tier) => (
@@ -322,12 +312,12 @@ function MainProducts({
                     {MARGIN_LABEL[tier]}
                   </option>
                 ))}
-              </select>
+              </Select>
               <button
                 type="button"
                 aria-label={`Remove ${product.title}`}
                 onClick={() => remove(product)}
-                className="text-sm font-medium text-ink-muted hover:text-ink"
+                className={`text-sm ${quietLink}`}
               >
                 Remove
               </button>
@@ -337,24 +327,20 @@ function MainProducts({
       ) : null}
 
       {storeVerified && !store?.ok ? (
-        <button
-          type="button"
+        <Button
+          variant="outline"
           disabled={loading}
           onClick={() => startLoading(async () => setStore(await listOwnProducts()))}
-          className={`mt-3 ${QUIET_BUTTON}`}
+          className="mt-3"
         >
           {loading ? "Reading your store…" : "Choose from my store"}
-        </button>
+        </Button>
       ) : null}
-      {store && !store.ok ? (
-        <p role="alert" className="mt-2 text-sm text-sev-critical">
-          {store.error}
-        </p>
-      ) : null}
+      <ErrorText className="mt-2">{store && !store.ok ? store.error : null}</ErrorText>
 
       {store?.ok ? (
         <div className="mt-3 rounded-lg border border-border p-3">
-          <input
+          <Input
             type="search"
             aria-label="Search your products"
             placeholder="Search your products"
@@ -363,7 +349,7 @@ function MainProducts({
             onKeyDown={(event) => {
               if (event.key === "Enter") event.preventDefault();
             }}
-            className={`w-full ${FIELD}`}
+            className="w-full"
           />
           <ul className="mt-2 max-h-64 overflow-y-auto">
             {shown.map((product) => (
@@ -398,7 +384,7 @@ function MainProducts({
       ) : null}
 
       <div className="mt-3 flex flex-wrap gap-2">
-        <input
+        <Input
           id={`${id}-name`}
           aria-label="Product name"
           placeholder="Or add one by name"
@@ -411,9 +397,9 @@ function MainProducts({
             event.preventDefault();
             add();
           }}
-          className={`min-w-0 flex-1 basis-48 ${FIELD}`}
+          className="flex-1 basis-48"
         />
-        <input
+        <Input
           type="number"
           min={0}
           step="0.01"
@@ -427,11 +413,11 @@ function MainProducts({
             event.preventDefault();
             add();
           }}
-          className={`w-28 ${FIELD}`}
+          className="w-28"
         />
-        <button type="button" onClick={add} disabled={!canAdd} className={QUIET_BUTTON}>
+        <Button variant="outline" onClick={add} disabled={!canAdd}>
           Add
-        </button>
+        </Button>
       </div>
       {full ? <p className="mt-2 text-sm text-ink-muted">That&apos;s the most you can choose. Remove one to add another.</p> : null}
     </fieldset>

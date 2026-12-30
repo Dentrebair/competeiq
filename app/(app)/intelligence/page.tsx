@@ -1,11 +1,13 @@
 import { IntelligenceView } from "@/components/intelligence/intelligence-view";
+import { LiveRefresh } from "@/components/live-refresh";
 import { PageHeader } from "@/components/page-header";
-import { LiveDot } from "@/components/ui/chips";
 import { requireUser } from "@/lib/dal";
 import { FEEDBACK_LIMIT } from "@/lib/feedback";
 import { DECISION_PROFILE_COLUMNS, type DecisionProfile } from "@/lib/decision-context";
 import { createClient } from "@/lib/supabase/server";
 import type { Alert, AlertAnalysis, Competitor, OptionFeedback, RecommendationFeedback } from "@/lib/types/database";
+import { Notice } from "@/components/ui/notice";
+import { userError } from "@/lib/user-messages";
 
 /**
  * Filtering happens in the browser over one payload rather than a query per
@@ -68,20 +70,15 @@ export default async function IntelligencePage() {
       <PageHeader
         title="Intelligence"
         subtitle="Investigate the evidence behind each competitor move"
-        status={<LiveDot state="live" />}
+        status={<LiveRefresh />}
       />
 
       {alertsResult.error ? (
-        <div className="px-8">
-          <p
-            role="alert"
-            className="rounded-xl border border-border bg-sev-critical-wash p-4 text-base text-sev-critical"
-          >
-            Could not read alerts: {alertsResult.error.message}
-          </p>
+        <div className="px-4 sm:px-8">
+          <Notice>{userError("read_alerts_failed", alertsResult.error.message, "Your alerts couldn't be loaded. Reload the page to try again.")}</Notice>
         </div>
       ) : alerts.length === 0 ? (
-        <div className="px-8">
+        <div className="px-4 sm:px-8">
           <p className="rounded-xl border border-dashed border-border-strong p-10 text-base text-ink-muted">
             No changes have been collected yet. Once monitoring runs, every detected move and the
             evidence behind it appears here.

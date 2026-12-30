@@ -8,6 +8,8 @@ import { StatusTag } from "@/components/blueprint/comparison";
 import { AdviceFeedback, Fallback } from "@/components/channels/channel-drafts";
 import { useAgentRun } from "@/components/channels/use-channel-drafts";
 import { useChat } from "@/components/chat-provider";
+import { buttonClass, textLink } from "@/components/ui/button";
+import { ErrorText } from "@/components/ui/notice";
 import { OFFER_LABEL } from "@/lib/blueprint/plan";
 import { CHANNEL_LABEL } from "@/lib/merchant-profile";
 import { tidyText } from "@/lib/tidy-text";
@@ -37,15 +39,13 @@ export function LaunchPlanSection({ blueprint, selling }: { blueprint: Blueprint
         "note" in ended ? (
           <Fallback note={ended.note} title="No plan this time" />
         ) : (
-          <p role="alert" className="text-base text-sev-critical">
-            {ended.error}
-          </p>
+          <ErrorText>{ended.error}</ErrorText>
         )
       ) : null}
 
       {!run && plan ? (
         <>
-          <div className={`grid grid-cols-1 gap-3 md:grid-cols-2 ${ended ? "mt-4" : ""}`}>
+          <div className={`grid grid-cols-1 gap-3 @2xl:grid-cols-2 ${ended ? "mt-4" : ""}`}>
             <Card title={selling ? "Price range to lead with" : "Price range to start in"}>
               <p className="flex flex-wrap items-center gap-2 text-lg font-semibold text-ink">
                 {plan.entry_price.range} <StatusTag status={plan.entry_price.status} />
@@ -87,15 +87,7 @@ export function LaunchPlanSection({ blueprint, selling }: { blueprint: Blueprint
 
       {!run ? (
         <div className={`flex flex-wrap items-center gap-x-5 gap-y-3 ${plan || ended ? "mt-4" : ""}`}>
-          <button
-            type="button"
-            onClick={() => void start("plan", { blueprintId: blueprint.id })}
-            className={
-              plan
-                ? "text-base font-medium text-accent underline-offset-4 hover:underline"
-                : "rounded-lg bg-solid px-4 py-2.5 text-base font-medium text-solid-ink transition-colors hover:bg-solid-hover"
-            }
-          >
+          <button type="button" onClick={() => void start("plan", { blueprintId: blueprint.id })} className={plan ? `text-base ${textLink}` : buttonClass()}>
             {plan ? "Write another version" : ended ? "Try again" : "Write my 30-day plan"}
           </button>
           <button
@@ -110,7 +102,7 @@ export function LaunchPlanSection({ blueprint, selling }: { blueprint: Blueprint
                   : ["Which price range should I start in?", "What would make a first bundle worth buying?", "What should I find out before I spend on ads?"],
               })
             }
-            className="text-base font-medium text-accent underline-offset-4 hover:underline"
+            className={`text-base ${textLink}`}
           >
             Chat with AI about this
           </button>

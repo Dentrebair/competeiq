@@ -13,6 +13,7 @@ import {
   utcDayKey,
 } from "@/lib/format";
 import { normalizeSeverity } from "@/lib/types/database";
+import { ChoiceChip, ChoiceGroup } from "@/components/ui/choice-chip";
 
 /**
  * Signal movement by severity.
@@ -169,7 +170,7 @@ export function SignalHistory({
   const compact = period !== "weekly";
 
   return (
-    <Panel className="p-6">
+    <Panel className="p-5 sm:p-6">
       <PanelHeading
         eyebrow="Competitive signal history"
         title="Signal movement by severity"
@@ -182,25 +183,20 @@ export function SignalHistory({
       />
 
       <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-lg border border-border bg-surface-sunken p-1">
+        <ChoiceGroup label="Period">
           {(Object.keys(PERIOD) as Period[]).map((key) => (
-            <button
+            <ChoiceChip
               key={key}
-              type="button"
+              on={period === key}
               onClick={() => {
                 setPeriod(key);
                 setOffset(0);
               }}
-              className={`rounded-md px-3 py-1.5 text-base transition-colors ${
-                period === key
-                  ? "bg-surface font-medium text-ink shadow-[var(--shadow-card)]"
-                  : "text-ink-muted hover:text-ink"
-              }`}
             >
               {PERIOD[key].label}
-            </button>
+            </ChoiceChip>
           ))}
-        </div>
+        </ChoiceGroup>
 
         <div className="flex items-center gap-2">
           <button

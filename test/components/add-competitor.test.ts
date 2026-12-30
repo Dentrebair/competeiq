@@ -3,12 +3,13 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { CompetitorRow } from "@/components/competitors/monitoring";
+import type { CompetitorRow } from "@/components/competitors/shared";
 
 const actions = vi.hoisted(() => ({ add: vi.fn(), auto: vi.fn() }));
 vi.mock("@/app/actions/competitors", () => ({
   addCompetitor: actions.add,
   setAutomaticChecks: actions.auto,
+  setFacebookPage: vi.fn(),
   deleteCompetitor: vi.fn(),
   setCompetitorActive: vi.fn(),
   updateSignalConfig: vi.fn(),
@@ -38,6 +39,7 @@ const added: CompetitorRow = {
   scope_handles: [],
   scope_version: 1,
   auto_check: false,
+  facebook_page_url: null,
   configs: [],
   latest: null,
   latestRun: null,
@@ -49,7 +51,7 @@ const page = (competitors: CompetitorRow[]) =>
 
 const products = () => screen.getByRole("combobox", { name: "Products to monitor" }) as HTMLSelectElement;
 const fill = () => {
-  fireEvent.click(screen.getByRole("button", { name: "+ Add competitor" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add a competitor" }));
   fireEvent.change(screen.getByPlaceholderText("Name"), { target: { value: "Acme" } });
   fireEvent.change(screen.getByPlaceholderText("https://store.com"), { target: { value: "https://acme.example" } });
   fireEvent.change(products(), { target: { value: "10" } });
@@ -80,7 +82,7 @@ describe("automatic checks", () => {
   const manage = (over: Partial<CompetitorRow> = {}) => {
     render(page([{ ...added, configs, ...over }]));
     fireEvent.click(screen.getByRole("button", { name: "Manage monitoring" }));
-    return screen.getByRole("checkbox", { name: "Automatic checks for Acme" }) as HTMLInputElement;
+    return screen.getByRole("switch", { name: "Automatic checks for Acme" }) as HTMLInputElement;
   };
 
   it("are off, say so on the card, and promise no schedule", () => {
@@ -114,7 +116,7 @@ describe("adding a competitor by address", () => {
     fill();
     submit();
 
-    await waitFor(() => expect(screen.getByRole("button", { name: "+ Add competitor" })).not.toBeNull());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add a competitor" })).not.toBeNull());
     expect((actions.add.mock.calls[0][1] as FormData).get("products")).toBe("10");
 
     view.rerender(page([added]));

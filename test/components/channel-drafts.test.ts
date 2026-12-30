@@ -6,8 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DecisionProfile } from "@/lib/decision-context";
 import type { Alert, ChannelDraft } from "@/lib/types/database";
 
-const actions = vi.hoisted(() => ({ answer: vi.fn() }));
+const actions = vi.hoisted(() => ({ answer: vi.fn(), note: vi.fn() }));
 vi.mock("@/app/actions/feedback", () => ({ submitDraftFeedback: actions.answer }));
+vi.mock("@/app/actions/follow-ups", () => ({ noteAction: actions.note }));
 vi.mock("@/lib/progress-color", async (original) => ({ ...(await original<object>()), holdAtComplete: async () => {} }));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: ReactNode }) => createElement("a", { href }, children) }));
 
@@ -38,6 +39,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.stubGlobal("fetch", fetchMock);
   actions.answer.mockResolvedValue({ ok: true });
+  actions.note.mockResolvedValue(undefined);
 });
 afterEach(() => {
   cleanup();

@@ -63,7 +63,7 @@ export function answerLines(brand: BrandProfileInput): (string | null)[] {
  * business with no website (catalogue_source 'described') has a real profile
  * worth including with `url` null.
  */
-function brandBlock(brand: BrandProfileInput | null): string {
+export function brandBlock(brand: BrandProfileInput | null): string {
   if (!brand) return "";
   const identity = brand.name ?? brand.url;
   return [

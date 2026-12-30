@@ -13,6 +13,7 @@ import { isGeminiConfigured, thoughtTitle, type StreamEvent } from "@/lib/gemini
 import { aiSpendingStop, meteredStream } from "@/lib/ai-usage";
 import { createClient } from "@/lib/supabase/server";
 import type { Alert } from "@/lib/types/database";
+import { ShownError, userError } from "@/lib/user-messages";
 
 /**
  * Generate (or regenerate) the deeper analysis for one alert, streaming its
@@ -120,11 +121,11 @@ Give the deeper impact reading and the alternatives.`;
         }
 
         if (!finished || finished.truncated) {
-          throw new Error("The analysis was cut off before it finished. Try again.");
+          throw new ShownError("The analysis was cut off before it finished. Try again.");
         }
 
         const content = parseAnalysis(text);
-        if (!content) throw new Error("The analysis did not come back in the expected shape. Try again.");
+        if (!content) throw new ShownError("The analysis did not come back in the expected shape. Try again.");
 
         // An option the owner has ruled out is not a choice. Not worth another 40 seconds
         // to replace one, so it is left out unless nothing else remains.
@@ -132,7 +133,7 @@ Give the deeper impact reading and the alternatives.`;
           ({ approach, action }) => !priceCutIn(`${approach}\n${action}`, profile?.pricing_posture, alertRow.competitor_name),
         );
         if (alternatives.length === 0) {
-          throw new Error("Every option it came up with was a price cut, which you've ruled out in Store setup. Try again.");
+          throw new ShownError("Every option it came up with was a price cut, which you've ruled out in Store setup. Try again.");
         }
 
         const { data: saved, error: saveError } = await supabase
@@ -157,10 +158,7 @@ Give the deeper impact reading and the alternatives.`;
         send({ type: "done", analysis: saved });
       } catch (error) {
         if (cancelled) return;
-        console.error(
-          JSON.stringify({ event: "analysis_failed", alertId, error: error instanceof Error ? error.message : String(error) }),
-        );
-        send({ type: "error", message: error instanceof Error ? error.message : "The analysis failed." });
+        send({ type: "error", message: userError("analysis_failed", error, "The analysis couldn't be finished. Try again.", { alertId }) });
       } finally {
         try {
           controller.close();

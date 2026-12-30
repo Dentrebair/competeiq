@@ -155,7 +155,7 @@ const numeric = (value: unknown): number | null => {
 const round1 = (value: number) => Math.round(value * 10) / 10;
 
 function change(
-  ctx: Context,
+  ctx: Pick<Context, "competitor">,
   signal_type: DetectedChange["signal_type"],
   event: AlertEvent,
   severity: Severity,
@@ -329,6 +329,25 @@ function removals(ctx: Context): DetectedChange[] {
   return alerts;
 }
 
+/**
+ * A product whose page is gone while they still pay for ads to it. Told at once, without the
+ * 48 hours: those shoppers are arriving now. Once a month at most for the same product.
+ */
+export function deadAdRemoval(
+  competitor: CompetitorRef,
+  product: { handle: string; title: string; url: string | null },
+  facts: AlertFacts,
+  now: Date,
+): DetectedChange {
+  return change({ competitor }, "catalog_change", "removal", "high", {
+    product_title: product.title,
+    product_handle: product.handle,
+    product_url: product.url,
+    facts,
+    dedupe_key: `dead-ad:${competitor.id}:${product.handle}:${now.toISOString().slice(0, 7)}`,
+  });
+}
+
 // --- Promotions --------------------------------------------------------------
 
 /**
@@ -356,6 +375,7 @@ function promotions(ctx: Context): DetectedChange[] {
     return [
       change(ctx, "promo_discount", "promotion", typical >= LARGE_PROMO_PCT || also.length > 0 ? "high" : "medium", {
         product_title: `${fresh.length} products`,
+        product_handles: fresh.map(({ handle }) => handle),
         currency: fresh[0].product.currency || null,
         delta_pct: -Math.round(typical),
         facts: {

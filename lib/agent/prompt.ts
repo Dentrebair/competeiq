@@ -203,11 +203,16 @@ export function layOutTurn(
 
 export function turnPrompt({ alert, channel, brand, pastDrafts }: PromptInput, state: TurnState): { prompt: string; evidence: string } {
   const reading = [alert.impact, alert.recommended_action].filter(Boolean).join("\n");
+  const hooks = alert.facts?.ads?.hooks ?? [];
   return layOutTurn(
     {
       measured: [brand, untrusted("alert", signalFacts(alert))],
       context: [
         alert.matched_product ? `Their product it most likely competes with: ${alert.matched_product}` : null,
+        // Their words, so never something a figure or a claim may be taken from.
+        hooks.length
+          ? untrusted("ad_library", `How their active ads for this open. Say something different, and never repeat their claims:\n${hooks.map((hook) => `- ${hook}`).join("\n")}`)
+          : null,
         reading ? untrusted("earlier_reading", `What the owner has already been told:\n${reading}`) : null,
         pastDrafts || null,
         channelBlock(channel),

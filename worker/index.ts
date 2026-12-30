@@ -8,8 +8,12 @@ import { startWorker } from "./worker";
 import { processApifyRun } from "./handlers/process-apify-run";
 import { startScrape } from "./handlers/start-scrape";
 import { buildBlueprint } from "./handlers/build-blueprint";
+import { buildReviewBrief } from "./handlers/build-review-brief";
 import { dailyBriefing } from "./handlers/daily-briefing";
 import { generateDigest } from "./handlers/generate-digest";
+import { recordAction } from "./handlers/record-action";
+import { sendFollowUps } from "./handlers/send-follow-ups";
+import { sendMessage } from "./handlers/send-message";
 import { sweepStaleRuns } from "./handlers/sweep-stale-runs";
 
 /**
@@ -25,6 +29,10 @@ const HANDLERS: JobHandlers = {
   daily_briefing: dailyBriefing,
   sweep_stale_runs: sweepStaleRuns,
   build_blueprint: buildBlueprint,
+  send_message: sendMessage,
+  record_action: recordAction,
+  send_follow_ups: sendFollowUps,
+  build_review_brief: buildReviewBrief,
 };
 
 async function main(): Promise<void> {

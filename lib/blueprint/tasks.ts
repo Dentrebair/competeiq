@@ -71,6 +71,7 @@ const note = (report: BlueprintReport, reason: FallbackReason): FallbackNote => 
 /** What to do differently from the last plan, going by what the owner said about it. */
 const AGAIN: Record<DraftFeedback, string> = {
   not_relevant: "They said this plan was not relevant. Take a clearly different approach.",
+  no_time: "They have not had time to use this plan. Keep the idea and make the first step smaller.",
   implemented: "They used this plan. Build on it with the next step.",
   drove_results: "They used this plan and it got results. Build on it with the next step.",
 };

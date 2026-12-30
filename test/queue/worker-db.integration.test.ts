@@ -244,6 +244,7 @@ describe.skipIf(!WORKER_URL || !ADMIN_URL)("worker database access", () => {
         compare_at_price: null,
         discount_pct: null,
         in_stock: true,
+        units_left: 12,
         variants: [{ id: "67870953013303", title: "S", sku: "X", price: 20, compare_at: null, available: false, options: { Size: "S" } }],
         published_at: null,
         product_type: "Coffee",

@@ -8,6 +8,7 @@ import { checkShopifyCompat, type CompatResult } from "@/lib/store-compat";
 import { isPipelineMonitorable, readStore } from "@/lib/store-reader";
 import type { createClient } from "@/lib/supabase/server";
 import type { BrandProfile, CompetitorSuggestion } from "@/lib/types/database";
+import { ShownError } from "@/lib/user-messages";
 
 /**
  * Competitor discovery: find candidates on the web, prove each is a Shopify store
@@ -243,10 +244,10 @@ export function parseCandidates(text: string): Candidate[] {
   try {
     value = JSON.parse(text);
   } catch {
-    throw new Error("Could not read the search result: it was not valid JSON.");
+    throw new Error("The search result was not valid JSON.");
   }
   const list = (value as { candidates?: unknown } | null)?.candidates;
-  if (!Array.isArray(list)) throw new Error("Could not read the search result: it had no list of competitors.");
+  if (!Array.isArray(list)) throw new Error("The search result had no list of competitors.");
 
   const out: Candidate[] = [];
   for (const item of list) {
@@ -360,7 +361,7 @@ export async function runDiscovery(input: DiscoveryInput): Promise<DiscoveryOutc
         }
       }
 
-      if (truncated) throw new Error("The search ran out of room before it finished. Try again.");
+      if (truncated) throw new ShownError("The search ran out of room before it finished. Try again.");
       candidates = parseCandidates(text);
     } catch (error) {
       if (signal?.aborted) break;

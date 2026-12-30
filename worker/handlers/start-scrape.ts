@@ -5,6 +5,7 @@ import type { Job, JobWithMetadata } from "pg-boss";
 import type { JobData } from "@/lib/queue/jobs";
 import { requireEnv } from "@/lib/env";
 import { planRead, type ReadInput } from "@/lib/pipeline/run-scope";
+import { startRun } from "../apify";
 import { log, logError } from "../log";
 import { followRun } from "../follow-run";
 import { describeStartFailure } from "../start-errors";
@@ -19,9 +20,6 @@ import {
   upsertCompetitorCompat,
 } from "../db";
 
-
-const APIFY_API_URL = "https://api.apify.com/v2";
-
 /**
  * trovevault/shopify-products-scraper — verified live against the actor and
  * the exact input n8n's last production run used (2026-09-14): domains, a
@@ -31,6 +29,21 @@ const APIFY_API_URL = "https://api.apify.com/v2";
  * catalogue. One fixed actor for every competitor, so this is a constant, not config.
  */
 const ACTOR_ID = "dsYHmuqeHvtR7NYxx";
+
+/**
+ * The PRD's scraper, which can also read how many units a store has left. Used only for a
+ * brand with stock counts switched on (`brands.show_stock_counts`, off by default), since it
+ * has not been tried on a real run of ours. Its products are turned into the usual shape in
+ * lib/pipeline/scraper-shapes.ts.
+ */
+const STOCK_COUNTS_ACTOR = "autofacts~shopify";
+const stockCountsInput = ({ domains, storeKeywords, maxProducts }: ReadInput) => ({
+  domains,
+  ...(storeKeywords ? { storeKeywords } : {}),
+  maxProductsPerStore: maxProducts,
+  descriptionFormat: "none",
+  grabRealInventory: true,
+});
 
 /**
  * Ceiling passed to Apify itself for how long one run is allowed to take.
@@ -144,7 +157,7 @@ async function runStartScrape(
   }
 
   const { input, scope } = planRead(competitor, await getTrackedProducts(competitor.id, competitor.scopeVersion));
-  const run = await startApifyRun(competitor.url, input);
+  const run = await startApifyRun(competitor.url, input, competitor.stockCounts);
   await recordScrapeRun(run.id, competitor.id, signalTypes, retryCount, scope);
 
   // No webhook will announce this run's end, so watch it ourselves rather than
@@ -161,17 +174,6 @@ async function runStartScrape(
   });
 }
 
-/**
- * `/v2/actors/{actorId}/runs` (plural) — the documented current endpoint
- * (docs.apify.com/api/v2/actors-runs-post). The old `/v2/acts/` form worked
- * (a legacy alias from before Apify renamed "acts" to "actors") but wasn't
- * the documented path; switched to match every other Apify call in this
- * codebase, all of which use the current, confirmed endpoints.
- *
- * Webhook mechanism verified separately (Apify docs: `webhooks` query
- * param, base64-encoded JSON array of {eventTypes, requestUrl,
- * payloadTemplate, headersTemplate}).
- */
 /** Never throws: our own network failing is a warning about the check, not a verdict on the store. */
 async function preflight(url: string): Promise<CompatResult> {
   try {
@@ -215,57 +217,32 @@ export function isPublicWebhookUrl(appUrl: string): boolean {
   );
 }
 
-async function startApifyRun(
-  url: string,
-  input: ReadInput,
-): Promise<{ id: string; webhook: boolean }> {
+async function startApifyRun(url: string, input: ReadInput, stockCounts: boolean): Promise<{ id: string; webhook: boolean }> {
   // Trailing slash on APP_URL (easy to paste in as-is from a browser address
   // bar) would otherwise double up before /api/webhooks/apify.
   const appUrl = requireEnv("APP_URL").replace(/\/+$/, "");
   const secret = requireEnv("APIFY_WEBHOOK_SECRET");
 
-  let webhookQuery = "";
+  let webhooks: string | undefined;
   if (isPublicWebhookUrl(appUrl)) {
-    const webhooks = [
-      {
-        eventTypes: ["ACTOR.RUN.SUCCEEDED"],
-        requestUrl: `${appUrl}/api/webhooks/apify`,
-        payloadTemplate: "{\"resource\":{{resource}}}",
-        // Never in the URL (ADR-0005) — the route reads this header in constant time.
-        headersTemplate: JSON.stringify({ "x-webhook-secret": secret }),
-      },
-    ];
-    webhookQuery = `webhooks=${encodeURIComponent(Buffer.from(JSON.stringify(webhooks)).toString("base64"))}&`;
+    const hook = {
+      eventTypes: ["ACTOR.RUN.SUCCEEDED"],
+      requestUrl: `${appUrl}/api/webhooks/apify`,
+      payloadTemplate: "{\"resource\":{{resource}}}",
+      // Never in the URL (ADR-0005) — the route reads this header in constant time.
+      headersTemplate: JSON.stringify({ "x-webhook-secret": secret }),
+    };
+    webhooks = encodeURIComponent(Buffer.from(JSON.stringify([hook])).toString("base64"));
   } else {
     log("start_scrape_webhook_skipped", {
       reason: "APP_URL is not publicly reachable, so Apify cannot call it; the stale-run sweep will pick up the result",
     });
   }
 
-  const res = await fetch(
-    `${APIFY_API_URL}/actors/${ACTOR_ID}/runs?${webhookQuery}timeout=${RUN_TIMEOUT_SECONDS}`,
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${requireEnv("APIFY_API_TOKEN")}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        ...input,
-        proxyConfiguration: { useApifyProxy: true, apifyProxyGroups: ["RESIDENTIAL"] },
-      }),
-    },
+  const run = await startRun(
+    stockCounts ? STOCK_COUNTS_ACTOR : ACTOR_ID,
+    stockCounts ? stockCountsInput(input) : { ...input, proxyConfiguration: { useApifyProxy: true, apifyProxyGroups: ["RESIDENTIAL"] } },
+    { label: url, timeoutSeconds: RUN_TIMEOUT_SECONDS, webhooks },
   );
-
-  if (!res.ok) {
-    // Apify says exactly what it objected to; "400 Bad Request" alone hides it.
-    const detail = await res
-      .json()
-      .then((body: { error?: { message?: string } }) => body.error?.message)
-      .catch(() => undefined);
-    throw new Error(`Failed to start Apify run for ${url}: ${res.status} ${res.statusText}${detail ? ` — ${detail}` : ""}`);
-  }
-
-  const body = (await res.json()) as { data: { id: string } };
-  return { id: body.data.id, webhook: webhookQuery !== "" };
+  return { id: run.id, webhook: webhooks !== undefined };
 }

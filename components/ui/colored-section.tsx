@@ -117,7 +117,7 @@ export function CollapsibleSection({
       <summary className="flex cursor-pointer list-none items-center gap-3 rounded-xl px-5 py-3.5 [&::-webkit-details-marker]:hidden">
         <SectionIcon tone={tone} />
         <span className={`text-sm font-semibold uppercase tracking-wider ${t.text}`}>{title}</span>
-        {hint ? <span className="min-w-0 truncate text-sm text-ink-faint group-open:hidden">{hint}</span> : null}
+        {hint ? <span className="hidden min-w-0 truncate text-sm text-ink-faint sm:inline group-open:hidden">{hint}</span> : null}
         <svg
           aria-hidden
           viewBox="0 0 16 16"

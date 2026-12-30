@@ -6,7 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 const TIMEOUT_MS = 3000;
 
 /**
- * Whether the free-tier guardrails in lib/tier.ts are active.
+ * Whether the limits in lib/quotas.ts are active.
  *
  * `pipeline_state.mode` is flipped by hand in the SQL editor (supabase/07),
  * never by app or worker code — see CLAUDE.md, "Open". Defaults to `false`

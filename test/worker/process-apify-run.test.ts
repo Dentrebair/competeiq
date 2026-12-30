@@ -26,6 +26,7 @@ const db = vi.hoisted(() => ({
   getSellouts: vi.fn(),
   getRivalPromos: vi.fn(),
   getHeldCuts: vi.fn(),
+  getUnitsLeft: vi.fn(),
   recordRunCollected: vi.fn(),
   persistProcessedRun: vi.fn(),
   recordRunError: vi.fn(),
@@ -34,10 +35,20 @@ const db = vi.hoisted(() => ({
   recordWorkerAiUse: vi.fn(),
 }));
 vi.mock("@/worker/db", () => db);
+const queue = vi.hoisted(() => ({ enqueueFromWorker: vi.fn() }));
+vi.mock("@/worker/queue-client", () => queue);
+const ads = vi.hoisted(() => ({ lookAtAds: vi.fn() }));
+vi.mock("@/worker/meta-ads", () => ads);
+const pages = vi.hoisted(() => ({ status: 200 }));
+vi.mock("@/lib/polite-get", () => ({
+  PAUSE_MS: 0,
+  wait: async () => {},
+  politeGet: async (url: string) => ({ ok: true, status: pages.status, contentType: "text/html", body: "", finalUrl: url }),
+}));
 
 const { processApifyRun } = await import("@/worker/handlers/process-apify-run");
 
-const COMPETITOR = { id: "comp-1", name: "Acme Co", brandId: "brand-1" };
+const COMPETITOR = { id: "comp-1", name: "Acme Co", brandId: "brand-1", domain: "acme.example", url: "https://acme.example", facebookPage: null };
 
 function jobFor(runId: string): Job<JobData["process_apify_run"]>[] {
   return [{ data: { runId } } as Job<JobData["process_apify_run"]>];
@@ -85,7 +96,11 @@ beforeEach(() => {
   db.getRivalPromos.mockResolvedValue([]);
   db.getHeldCuts.mockResolvedValue([]);
   db.recordRunCollected.mockResolvedValue(undefined);
-  db.persistProcessedRun.mockResolvedValue(undefined);
+  db.getUnitsLeft.mockResolvedValue(new Map());
+  db.persistProcessedRun.mockResolvedValue([]);
+  queue.enqueueFromWorker.mockResolvedValue("job");
+  ads.lookAtAds.mockResolvedValue({ ok: false, reason: "off" });
+  pages.status = 200;
   db.recordRunError.mockResolvedValue(undefined);
   db.updateScrapeRunStatus.mockResolvedValue(undefined);
 });
@@ -535,5 +550,65 @@ describe("processApifyRun", () => {
     expect(model.json).not.toHaveBeenCalled();
     expect(Date.now() - started).toBeLessThan(500);
     expect(db.persistProcessedRun.mock.calls[0][0].alerts[0].ai_available).toBe(false);
+  });
+
+  describe("checking a sell-out before telling anyone", () => {
+    const product = (over: object) => ({ ...PRICE_CHANGE_PRODUCT, ...over });
+    const soldOut = product({ available: false, fullyOutOfStock: true });
+    const inStock = { product_handle: "widget", product_title: "Widget", product_url: PRICE_CHANGE_PRODUCT.url, last_price: 20, last_in_stock: true, last_sold_out_pct: 0 };
+    const FOUND = { ok: true, complete: true, ads: [{ id: "1", text: "x", hook: "Get it.", links: [PRICE_CHANGE_PRODUCT.url], started: "2026-12-01", catalogue: false, url: "https://www.facebook.com/ads/library/?id=1" }] };
+    const sellOut = async () => {
+      mockApify({ products: [soldOut] });
+      db.getBaseline.mockResolvedValue([inStock]);
+      await processApifyRun(jobFor("run-s"));
+      return db.persistProcessedRun.mock.calls[0][0];
+    };
+
+    it("saves what was found of their ads with the alert, and hands it over to be sent", async () => {
+      ads.lookAtAds.mockResolvedValue(FOUND);
+      db.persistProcessedRun.mockResolvedValue(["41"]);
+      modelReply('{"summary":"Sold out.","impact":"i","recommended_action":"r"}');
+      const saved = await sellOut();
+      expect(saved.alerts[0]).toMatchObject({ event: "sold_out", facts: { page_check: "opened", ads: { status: "found", dead_end: "sold_out" } } });
+      expect(queue.enqueueFromWorker).toHaveBeenCalledExactlyOnceWith("send_message", { kind: "alerts", brandId: "brand-1", alertIds: ["41"] }, { singletonKey: "run-s" });
+    });
+
+    it("says nothing when the page is gone, and keeps the stock it knew", async () => {
+      pages.status = 404;
+      const saved = await sellOut();
+      expect(saved.alerts).toEqual([]);
+      expect(saved.baseline[0]).toMatchObject({ last_in_stock: true, last_sold_out_pct: 0 });
+      expect(ads.lookAtAds).not.toHaveBeenCalled();
+      expect(queue.enqueueFromWorker).not.toHaveBeenCalled();
+    });
+
+    it("does not let the model say they are advertising when nobody knows", async () => {
+      model.json
+        .mockResolvedValueOnce({ summary: "Sold out while they are running Meta ads.", impact: "i", recommended_action: "r" })
+        .mockResolvedValueOnce({ summary: "Sold out. They are actively running paid ads for it.", impact: "Shoppers need another option.", recommended_action: "Bid on the exact term." });
+      const saved = await sellOut();
+      expect(model.json).toHaveBeenCalledTimes(2);
+      expect(model.json.mock.calls[1][0]).toContain("Do not say they are advertising");
+      expect(saved.alerts[0]).toMatchObject({ summary: "Sold out.", impact: "Shoppers need another option.", recommended_action: "Bid on the exact term." });
+    });
+
+    it("still finishes a check whose alerts could not be queued to send", async () => {
+      db.persistProcessedRun.mockResolvedValue(["41"]);
+      queue.enqueueFromWorker.mockRejectedValue(new Error("queue down"));
+      modelReply('{"summary":"Sold out.","impact":"i","recommended_action":"r"}');
+      await sellOut();
+      expect(db.updateScrapeRunStatus).toHaveBeenLastCalledWith("run-s", "succeeded", undefined, "ds-1", "SUCCEEDED");
+    });
+
+    it("reads the stock-count scraper's shape, and gives units as before and now", async () => {
+      db.getUnitsLeft.mockResolvedValue(new Map([["widget", { units: 42, on: "2026-12-27T00:00:00.000Z" }]]));
+      modelReply('{"summary":"Sold out.","impact":"i","recommended_action":"r"}');
+      mockApify({ products: [product({ available: false, fullyOutOfStock: true, inventoryAccuracy: "exact", inventoryCount: 0, variants: [{ id: "1", title: "60ct", price: { current: 2000, previous: 0, stockStatus: "OutOfStock" } }] })] });
+      db.getBaseline.mockResolvedValue([inStock]);
+      await processApifyRun(jobFor("run-u"));
+      const saved = db.persistProcessedRun.mock.calls[0][0];
+      expect(saved.alerts[0].facts.stock).toEqual({ before: 42, now: 0, since: "2026-12-27T00:00:00.000Z" });
+      expect(saved.observations[0]).toMatchObject({ units_left: 0, variants: [{ price: 20, compare_at: null, available: false }] });
+    });
   });
 });

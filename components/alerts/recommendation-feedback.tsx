@@ -7,7 +7,6 @@ import {
   CHOICE_LABEL,
   CONTEXT_QUESTION,
   FEEDBACK_REASONS,
-  FEEDBACK_VERDICTS,
   MAX_ANSWER_LENGTH,
   OPTION_CHOICES,
   OPTION_OUTCOMES,
@@ -17,16 +16,21 @@ import {
   VERDICT_LABEL,
   type ContextSuggestion,
 } from "@/lib/feedback";
+import { Button, quietLink } from "@/components/ui/button";
+import { ChoiceChip, ChoiceGroup } from "@/components/ui/choice-chip";
+import { Input } from "@/components/ui/field";
+import { ErrorText } from "@/components/ui/notice";
 import type { FeedbackReason, FeedbackVerdict, OptionFeedback, RecommendationFeedback } from "@/lib/types/database";
 
 type Current = Pick<RecommendationFeedback, "verdict" | "reason"> | undefined;
 
-const chip =
-  "rounded-full border px-3 py-1 text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent";
+/** Whether it worked is only asked of somebody who did it. */
+const FIRST: FeedbackVerdict[] = ["useful", "not_useful", "acted_on", "no_time"];
+const RESULTS: FeedbackVerdict[] = ["drove_results", "no_results"];
 
 /**
- * "Was this recommendation useful?" Three verdicts, and for "not useful" an
- * optional reason. Both can be changed, and the choice is saved the moment it is
+ * "Was this recommendation useful?" Four answers, then for "not useful" an
+ * optional reason, and for "I acted on it" whether it worked. Both can be changed, and the choice is saved the moment it is
  * made. Saved optimistically and rolled back with a message if it fails.
  *
  * It asks about the recommendation, and says so, so a verdict is not read as a
@@ -59,59 +63,50 @@ export function RecommendationFeedbackControl({
     });
   };
 
+  const result = current && RESULTS.includes(current.verdict);
+  const acted = result || current?.verdict === "acted_on";
+  const chips = (verdicts: FeedbackVerdict[]) =>
+    verdicts.map((verdict) => (
+      <ChoiceChip
+        key={verdict}
+        on={current?.verdict === verdict || (verdict === "acted_on" && Boolean(result))}
+        disabled={pending}
+        onClick={() => save(verdict, verdict === "not_useful" ? (current?.reason ?? null) : null)}
+      >
+        {VERDICT_LABEL[verdict]}
+      </ChoiceChip>
+    ));
+
   return (
     <div className={className}>
       <p className="text-sm font-medium text-ink-muted">Was this recommendation useful?</p>
-      <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Feedback on this recommendation">
-        {FEEDBACK_VERDICTS.map((verdict) => {
-          const selected = current?.verdict === verdict;
-          return (
-            <button
-              key={verdict}
-              type="button"
-              aria-pressed={selected}
-              disabled={pending}
-              onClick={() => save(verdict, verdict === "not_useful" ? (current?.reason ?? null) : null)}
-              className={`${chip} ${
-                selected ? "border-accent bg-accent-wash text-accent" : "border-border text-ink-muted hover:border-border-strong hover:text-ink"
-              }`}
-            >
-              {VERDICT_LABEL[verdict]}
-            </button>
-          );
-        })}
-      </div>
+      <ChoiceGroup label="Feedback on this recommendation" className="mt-2">
+        {chips(FIRST)}
+      </ChoiceGroup>
 
-      {current?.verdict === "not_useful" ? (
+      {acted ? (
         <div className="mt-3">
-          <p className="text-sm text-ink-faint">Why? Optional.</p>
-          <div className="mt-1.5 flex flex-wrap gap-2" role="group" aria-label="Reason">
-            {FEEDBACK_REASONS.map((reason) => {
-              const selected = current.reason === reason;
-              return (
-                <button
-                  key={reason}
-                  type="button"
-                  aria-pressed={selected}
-                  disabled={pending}
-                  onClick={() => save("not_useful", selected ? null : reason)}
-                  className={`${chip} ${
-                    selected ? "border-accent bg-accent-wash text-accent" : "border-border text-ink-muted hover:border-border-strong hover:text-ink"
-                  }`}
-                >
-                  {REASON_LABEL[reason]}
-                </button>
-              );
-            })}
-          </div>
+          <p className="text-sm text-ink-muted">Did it work? You can come back to this later.</p>
+          <ChoiceGroup label="Did it work?" className="mt-1.5">
+            {chips(RESULTS)}
+          </ChoiceGroup>
         </div>
       ) : null}
 
-      {error ? (
-        <p role="alert" className="mt-2 text-sm text-sev-critical">
-          {error}
-        </p>
+      {current?.verdict === "not_useful" ? (
+        <div className="mt-3">
+          <p className="text-sm text-ink-muted">Why? Optional.</p>
+          <ChoiceGroup label="Reason" className="mt-1.5">
+            {FEEDBACK_REASONS.map((reason) => (
+              <ChoiceChip key={reason} on={current.reason === reason} disabled={pending} onClick={() => save("not_useful", current.reason === reason ? null : reason)}>
+                {REASON_LABEL[reason]}
+              </ChoiceChip>
+            ))}
+          </ChoiceGroup>
+        </div>
       ) : null}
+
+      <ErrorText className="mt-2">{error}</ErrorText>
     </div>
   );
 }
@@ -192,31 +187,22 @@ function QuestionRow({
         Asked because {suggestion.count} recommendations were marked “{REASON_LABEL[suggestion.because].toLowerCase()}”.
       </p>
       <div className="mt-1.5 flex flex-wrap items-start gap-2">
-        <input
+        <Input
           id={id}
           value={value}
           maxLength={MAX_ANSWER_LENGTH}
           onChange={(event) => setValue(event.target.value)}
           placeholder={question.placeholder}
-          className="min-w-0 flex-1 rounded-lg border border-border bg-surface px-3 py-2 text-base text-ink focus:border-accent focus:outline-none"
+          className="flex-1"
         />
-        <button
-          type="button"
-          onClick={save}
-          disabled={pending || !value.trim()}
-          className="rounded-lg bg-solid px-4 py-2 text-base font-medium text-solid-ink transition-colors hover:bg-solid-hover disabled:opacity-50"
-        >
+        <Button onClick={save} disabled={pending || !value.trim()}>
           Save
-        </button>
-        <button type="button" onClick={onSkip} className="px-2 py-2 text-base text-ink-muted underline-offset-4 hover:text-ink hover:underline">
+        </Button>
+        <button type="button" onClick={onSkip} className={`px-2 py-2 text-base ${quietLink}`}>
           Not now
         </button>
       </div>
-      {error ? (
-        <p role="alert" className="mt-1.5 text-sm text-sev-critical">
-          {error}
-        </p>
-      ) : null}
+      <ErrorText className="mt-1.5">{error}</ErrorText>
     </div>
   );
 }
@@ -267,58 +253,46 @@ export function OptionFeedbackControl({
   const answer = (outcome: NonNullable<OptionState["outcome"]>) =>
     current && run({ ...current, outcome }, () => submitOptionOutcome(alertId, approach, outcome));
 
-  const pill = (selected: boolean) =>
-    `${chip} ${selected ? "border-accent bg-accent-wash text-accent" : "border-border text-ink-muted hover:border-border-strong hover:text-ink"}`;
-
   return (
     <div className="mt-3 border-t border-border pt-3">
-      <div className="flex flex-wrap gap-2" role="group" aria-label="What you did with this option">
+      <ChoiceGroup label="What you did with this option">
         {OPTION_CHOICES.map((choice) => (
-          <button
+          <ChoiceChip
             key={choice}
-            type="button"
-            aria-pressed={current?.choice === choice}
+            on={current?.choice === choice}
             disabled={pending}
             onClick={() => choose(choice, choice === "rejected" ? (current?.reason ?? null) : null)}
-            className={pill(current?.choice === choice)}
           >
             {CHOICE_LABEL[choice]}
-          </button>
+          </ChoiceChip>
         ))}
-      </div>
+      </ChoiceGroup>
 
       {current?.choice === "rejected" ? (
         <div className="mt-2.5">
-          <p className="text-sm text-ink-faint">Why doesn&apos;t it fit? Optional.</p>
-          <div className="mt-1.5 flex flex-wrap gap-2" role="group" aria-label="Reason">
+          <p className="text-sm text-ink-muted">Why doesn&apos;t it fit? Optional.</p>
+          <ChoiceGroup label="Reason" className="mt-1.5">
             {FEEDBACK_REASONS.map((reason) => (
-              <button
-                key={reason}
-                type="button"
-                aria-pressed={current.reason === reason}
-                disabled={pending}
-                onClick={() => choose("rejected", current.reason === reason ? null : reason)}
-                className={pill(current.reason === reason)}
-              >
+              <ChoiceChip key={reason} on={current.reason === reason} disabled={pending} onClick={() => choose("rejected", current.reason === reason ? null : reason)}>
                 {REASON_LABEL[reason]}
-              </button>
+              </ChoiceChip>
             ))}
-          </div>
+          </ChoiceGroup>
         </div>
       ) : null}
 
       {current?.choice === "chosen" ? (
         <div className="mt-2.5">
-          <p className="text-sm text-ink-faint">
+          <p className="text-sm text-ink-muted">
             Once you have tried it, did it help? Optional. Choosing an option does not mean it worked.
           </p>
-          <div className="mt-1.5 flex flex-wrap gap-2" role="group" aria-label="Did it help">
+          <ChoiceGroup label="Did it help" className="mt-1.5">
             {OPTION_OUTCOMES.map((outcome) => (
-              <button key={outcome} type="button" aria-pressed={current.outcome === outcome} disabled={pending} onClick={() => answer(outcome)} className={pill(current.outcome === outcome)}>
+              <ChoiceChip key={outcome} on={current.outcome === outcome} disabled={pending} onClick={() => answer(outcome)}>
                 {OUTCOME_LABEL[outcome]}
-              </button>
+              </ChoiceChip>
             ))}
-          </div>
+          </ChoiceGroup>
         </div>
       ) : null}
 
@@ -327,11 +301,7 @@ export function OptionFeedbackControl({
           Saved
         </p>
       ) : null}
-      {error ? (
-        <p role="alert" className="mt-2 text-sm text-sev-critical">
-          {error}
-        </p>
-      ) : null}
+      <ErrorText className="mt-2">{error}</ErrorText>
     </div>
   );
 }

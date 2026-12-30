@@ -4,12 +4,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition, type ReactNode } from "react";
 
-import { requestBlueprint } from "@/app/actions/blueprint";
+import { requestBlueprint, startMonitoringRivals } from "@/app/actions/blueprint";
 import { DemandTable, OffersTable, OwnPositions, PriceMapTable } from "@/components/blueprint/comparison";
 import { LaunchPlanSection } from "@/components/blueprint/launch-plan";
 import { DraftTabs } from "@/components/channels/channel-drafts";
 import { useDraftStore } from "@/components/channels/use-channel-drafts";
-import { Panel, PanelHeading } from "@/components/page-header";
+import { PageBody, Panel, PanelHeading } from "@/components/page-header";
+import { Button, textLink } from "@/components/ui/button";
+import { ErrorText } from "@/components/ui/notice";
 import type { BlueprintReport, RivalReport } from "@/lib/blueprint/report";
 import { formatDayKey, utcDayKey } from "@/lib/format";
 import { isSelling, type BusinessStage, type SalesChannel } from "@/lib/merchant-profile";
@@ -21,9 +23,6 @@ export type BlueprintCompetitor = { id: string; name: string; products: number |
 
 /** Below this, price ranges say more about what was read than about the store. */
 const ENOUGH_PRODUCTS = 50;
-
-const button = "rounded-lg bg-solid px-4 py-2.5 text-base font-medium text-solid-ink transition-colors hover:bg-solid-hover disabled:opacity-50";
-const link = "font-medium text-accent underline-offset-4 hover:underline";
 
 export function BlueprintView({
   stage,
@@ -78,17 +77,17 @@ export function BlueprintView({
   const busy = pending || building;
 
   return (
-    <div className="flex flex-col gap-4 px-8">
-      <Panel className="p-6">
+    <PageBody>
+      <Panel className="p-5 sm:p-6">
         <PanelHeading
           eyebrow={ready?.generated_at ? `Built ${formatDayKey(utcDayKey(ready.generated_at))}` : "Launch Blueprint"}
           title={ready ? "What was compared" : "Compare the stores you follow"}
           description="Uses what each competitor's last check already read. Building it does not check their stores again."
           aside={
             checked.length ? (
-              <button type="button" onClick={build} disabled={busy} className={button}>
+              <Button variant={ready ? "outline" : "solid"} onClick={build} disabled={busy}>
                 {busy ? "Building…" : ready ? "Build again" : "Build my Blueprint"}
-              </button>
+              </Button>
             ) : null
           }
         />
@@ -96,15 +95,11 @@ export function BlueprintView({
           {busy ? <p className="mt-3 text-base text-ink-muted">Comparing products and reading their public pages. This page updates by itself when it is done.</p> : null}
           {notice ? <p className="mt-2 text-base text-ink">{notice}</p> : null}
         </div>
-        {!busy && (problem ?? failure) ? (
-          <p role="alert" className="mt-3 text-base text-sev-critical">
-            {problem ?? failure}
-          </p>
-        ) : null}
+        <ErrorText className="mt-3">{busy ? null : (problem ?? failure)}</ErrorText>
         {ready?.report ? <Compared report={ready.report} /> : <BeforeBuilding competitors={competitors} />}
       </Panel>
       {ready?.report ? <Report key={ready.id} blueprint={ready} report={ready.report} stage={stage} channels={channels} drafts={drafts} /> : null}
-    </div>
+    </PageBody>
   );
 }
 
@@ -112,7 +107,7 @@ function BeforeBuilding({ competitors }: { competitors: BlueprintCompetitor[] })
   if (competitors.length === 0) {
     return (
       <p className="mt-4 text-base text-ink">
-        First, <Link href="/store-setup" className={link}>find competitors in Store setup</Link> and choose how many of their products to read.
+        First, <Link href="/store-setup" className={textLink}>find competitors in Store setup</Link> and choose how many of their products to read.
       </p>
     );
   }
@@ -130,7 +125,7 @@ function BeforeBuilding({ competitors }: { competitors: BlueprintCompetitor[] })
       {small.length || competitors.some((c) => !c.products) ? (
         <p className="mt-3 text-base text-ink-muted">
           {small.length ? `You can build with any number, but price ranges mean more with ${ENOUGH_PRODUCTS} products or more from each store. ` : ""}
-          Change the number or run a check on <Link href="/competitors" className={link}>Competitors</Link>.
+          Change the number or run a check on <Link href="/competitors" className={textLink}>Competitors</Link>.
         </p>
       ) : null}
     </div>
@@ -166,7 +161,7 @@ function Compared({ report }: { report: BlueprintReport }) {
 
 function Section({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
   return (
-    <Panel className="p-6">
+    <Panel className="p-5 sm:p-6">
       <PanelHeading title={title} description={description} className="mb-4" />
       {children}
     </Panel>
@@ -188,6 +183,8 @@ function Report({
 }) {
   const store = useDraftStore(drafts);
   const selling = isSelling(stage);
+  // Only a store that was read has a starting point for the next check to compare with.
+  const watchable = report.rivals.filter((rival) => rival.figures).map((rival) => rival.name);
   return (
     <>
       <Section title="Offers and prices" description="Prices are for each product's cheapest size.">
@@ -211,15 +208,54 @@ function Report({
         <DraftTabs subject={{ blueprintId: blueprint.id }} profile={{ stage, active_channels: channels }} store={store} className="mt-6 border-t border-border pt-5" />
       </Section>
 
-      <Section title="Keep watching these stores">
-        <p className="max-w-[75ch] text-base text-ink">
-          A Blueprint is one look. To hear when they change a price, run a sale or sell out, turn on automatic checks for each store. They are off until you do, and
-          they compare against what has already been read.
-        </p>
-        <Link href="/competitors" className={`mt-3 inline-block text-base ${link}`}>
-          Choose which stores to check automatically
-        </Link>
-      </Section>
+      <KeepWatching blueprintId={blueprint.id} rivals={watchable} />
     </>
+  );
+}
+
+/**
+ * From one look to being told about changes. It costs the owner Apify credit every day, so
+ * the first press only says what will happen, and the second does it.
+ */
+function KeepWatching({ blueprintId, rivals }: { blueprintId: string; rivals: string[] }) {
+  const [asked, setAsked] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; error?: string; notice?: string } | null>(null);
+  const [pending, startTransition] = useTransition();
+  if (rivals.length === 0) return null;
+
+  const names = new Intl.ListFormat("en", { type: "conjunction" }).format(rivals);
+  const begin = () => startTransition(async () => setResult(await startMonitoringRivals(blueprintId)));
+
+  return (
+    <Section title="Keep watching these stores" description="A Blueprint is one look. Automatic checks tell you when they change a price, run a sale or sell out.">
+      {result?.ok ? (
+        <div role="status" className="text-base text-ink">
+          <p className="font-medium">Automatic checks are on. What has already been read is the starting point, so you will only hear about new changes.</p>
+          {result.notice ? <p className="mt-1 text-ink-muted">{result.notice}</p> : null}
+        </div>
+      ) : asked ? (
+        <>
+          <p className="max-w-[75ch] text-base text-ink">
+            {names} will be checked once a day, at midnight UTC. Each check uses your Apify credit. You can switch it off again for any store on Competitors.
+          </p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Button onClick={begin} disabled={pending}>
+              {pending ? "Switching on…" : "Turn on daily checks"}
+            </Button>
+            <Button variant="outline" onClick={() => setAsked(false)} disabled={pending}>
+              Not now
+            </Button>
+          </div>
+        </>
+      ) : (
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+          <Button onClick={() => setAsked(true)}>Start monitoring these stores</Button>
+          <Link href="/competitors" className={`text-base ${textLink}`}>
+            Choose store by store
+          </Link>
+        </div>
+      )}
+      <ErrorText className="mt-3">{result?.error}</ErrorText>
+    </Section>
   );
 }

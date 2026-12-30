@@ -12,12 +12,14 @@ import { MIN_STRONG_MATCHES, SHOWN_SUGGESTIONS, STRONG_MATCH_PCT } from "@/lib/d
 import { formatPrice } from "@/lib/format";
 import { SIGNAL_TYPE_LABELS, type SignalType } from "@/lib/signals";
 import type { CompetitorSuggestion } from "@/lib/types/database";
+import { Button, quietLink, textLink } from "@/components/ui/button";
+import { Notice } from "@/components/ui/notice";
 
 /**
  * Pick which discovered competitors to monitor, and which products and signals for each.
  *
  * Ranked by match, highest first, and cut to `maxShown`: discovery gathers up
- * to eight, but the free tier has room for two, so two are shown and the rest
+ * to eight, but a brand usually has room for two, so two are shown and the rest
  * are said to exist rather than silently dropped. Below the match threshold a
  * store is not shown at all, but the count is.
  *
@@ -39,7 +41,7 @@ export interface PickerProps {
   strongMatches?: number | null;
   /** Whether a search has run in this session. Distinguishes "nothing yet" from "nothing matched". */
   hasSearched: boolean;
-  /** Free-tier slots still open. The selection cannot exceed this. */
+  /** Slots still open. The selection cannot exceed this. */
   openSlots: number;
   /** How many to show. Defaults to the configured display count. */
   maxShown?: number;
@@ -234,7 +236,7 @@ export function CompetitorPicker({
     }
   };
 
-  const gap = compact ? "mt-4" : "mt-12";
+  const gap = compact ? "mt-4" : "mt-4 sm:mt-6";
 
   if (suggestions.length === 0 && !hasSearched && added.length === 0) return null;
 
@@ -300,11 +302,7 @@ export function CompetitorPicker({
         </p>
       ) : null}
 
-      {topError ? (
-        <p role="alert" className="mb-4 rounded-xl border border-sev-critical bg-sev-critical-wash px-4 py-3 text-base text-sev-critical">
-          {topError}
-        </p>
-      ) : null}
+      {topError ? <Notice className="mb-4">{topError}</Notice> : null}
 
       {shown.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border-strong bg-surface p-5">
@@ -321,15 +319,11 @@ export function CompetitorPicker({
           </p>
           <div className="mt-4 flex flex-wrap items-center gap-3">
             {onSearchAgain ? (
-              <button
-                type="button"
-                onClick={onSearchAgain}
-                className="rounded-lg bg-accent px-4 py-2.5 text-base font-semibold text-accent-contrast transition-colors hover:bg-accent-hover"
-              >
+              <Button variant="accent" onClick={onSearchAgain}>
                 Search again
-              </button>
+              </Button>
             ) : null}
-            <Link href="/competitors" className="text-base font-medium text-accent underline-offset-4 hover:underline">
+            <Link href="/competitors" className={`text-base ${textLink}`}>
               Add a competitor by URL
             </Link>
           </div>
@@ -387,7 +381,7 @@ export function CompetitorPicker({
                         type="button"
                         aria-expanded={open}
                         onClick={() => setWhyOpen(open ? null : suggestion.id)}
-                        className="text-sm font-medium text-accent underline-offset-4 hover:underline"
+                        className={`text-sm ${textLink}`}
                       >
                         {open ? "Hide why" : suggestion.match_score === null ? "About this score" : `Why ${suggestion.match_score}%?`}
                       </button>
@@ -395,7 +389,7 @@ export function CompetitorPicker({
                         href={suggestion.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-sm text-ink-muted underline-offset-4 hover:text-ink hover:underline"
+                        className={`text-sm ${quietLink}`}
                       >
                         Visit store
                       </a>
@@ -403,7 +397,7 @@ export function CompetitorPicker({
                         type="button"
                         disabled={dismissingId === suggestion.id || adding}
                         onClick={() => void dismiss(suggestion)}
-                        className="text-sm text-ink-muted underline-offset-4 hover:text-ink hover:underline disabled:opacity-50"
+                        className={`text-sm ${quietLink}`}
                       >
                         {dismissingId === suggestion.id ? "Removing…" : "Not a competitor"}
                       </button>
@@ -523,14 +517,9 @@ export function CompetitorPicker({
             })}
           </div>
 
-          <button
-            type="button"
-            onClick={submit}
-            disabled={!canAdd}
-            className="mt-5 w-full rounded-lg bg-accent px-4 py-3 text-base font-semibold text-accent-contrast transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-60"
-          >
+          <Button variant="accent" onClick={submit} disabled={!canAdd} className="mt-5 w-full">
             {adding ? "Adding…" : `Add ${chosen.length} ${chosen.length === 1 ? "competitor" : "competitors"}`}
-          </button>
+          </Button>
         </div>
       ) : null}
 
@@ -563,7 +552,7 @@ export function CompetitorPicker({
         <button
           type="button"
           onClick={onSearchAgain}
-          className="mt-5 text-sm font-medium text-ink-muted underline-offset-4 hover:text-ink hover:underline"
+          className={`mt-5 text-sm ${quietLink}`}
         >
           Search for more competitors
         </button>

@@ -4,7 +4,7 @@
 Competitor intelligence platform for ecommerce and D2C brands. A few invited brands share one app, each with its own login and data (ADR-0011). Monitors competitor websites 24/7 and delivers AI-interpreted alerts when something commercially meaningful changes — price drops, catalog launches, promotions, ad creatives, website changes, newsletter campaigns.
 
 ### Stack
-- Next.js 16.3.1 (App Router, Turbopack) + React 19.2 + Tailwind CSS v4
+- Next.js 16.4.6 (App Router, Turbopack) + React 19.2 + Tailwind CSS v4
 - Supabase (PostgreSQL + Auth + Realtime)
 - A Railway worker (this repo, `worker/`) plus pg-boss on the Supabase session
   pooler — the orchestration engine. n8n is fully retired; see "n8n retirement" below.
@@ -20,7 +20,7 @@ Competitor intelligence platform for ecommerce and D2C brands. A few invited bra
   rows and docs say so. `gemini-4-argon` was the reasoning model until Google retired it
   on 15 December 2026. Keep the reasoning tier at *low* thinking: at high, `gemini-4-carbon`
   thought for three minutes on one alert, cost about $0.38 and never answered.
-- Resend (email delivery) — out of scope for the pipeline migration; not currently used by anything in this repo.
+- Resend (email) and Slack incoming webhooks for alerts (ADR-0012). Both off until set up: see "Environment variables".
 
 **Node 22.12+ is required** (pg-boss 12). Use `nvm use 22` before any npm/next command.
 
@@ -38,7 +38,7 @@ What replaced what:
 |---|---|
 | WF-02 (signal processor) | `worker/handlers/process-apify-run.ts` |
 | Config Loader | `syncCompetitorSchedule()` in `app/actions/competitors.ts` |
-| Manual Trigger (Run Now) | `runCompetitorNow()` in `app/actions/competitors.ts`, wired to the "Run now" button in `components/competitors/monitoring.tsx` |
+| Manual Trigger (Run Now) | `runCompetitorNow()` in `app/actions/competitors.ts`, wired to the "Run now" button in `components/competitors/competitor-card.tsx` |
 | WF-03 (digest) | `worker/handlers/generate-digest.ts` |
 | Apify Tasks/Schedules | pg-boss schedules, one per active competitor, in `pgboss.schedule` |
 
@@ -101,7 +101,9 @@ the webhook body.
   when asked for on `/blueprint`. Runs on the channel agent's loop, checks and daily limit. The
   model picks a price range by id and never types a price.
 - `process_apify_run` — keeps the monitored products (`applyScope`), applies the
-  rules in `lib/pipeline/growth-rules.ts` (ADR-0008) against the Baseline, has the standard model
+  rules in `lib/pipeline/growth-rules.ts` (ADR-0008) against the Baseline, opens the page of a
+  product that looks sold out and looks a new sale or sell-out up in Meta's Ad Library
+  (`worker/evidence.ts`, `lib/ads/`), has the standard model
   write each change's summary (structured JSON, low thinking), writes alerts +
   Baseline in one transaction. With no key configured the alerts are still saved,
   unclassified, rather than retried or lost.
@@ -109,6 +111,15 @@ the webhook body.
   competitor has `auto_check` on and something needing attention arrived since the last
   briefing. With every switch off, which is the default, it does nothing.
 - `generate_digest` — the reasoning model with a JSON schema. About ten seconds.
+- `send_message` — one email or Slack message for the alerts of one check, or a test message.
+  `worker/deliver.ts` claims a row in `deliveries` first, so nothing is sent twice. Written by
+  `lib/notify/`, which knows nothing about the database.
+- `record_action` — what an owner did through a link in a message. Queued by `/api/go`, which
+  trusts only the signed claim in the link (`lib/notify/links.ts`).
+- `send_follow_ups` — hourly. Asks once how an alert went, a day after the owner did something
+  with it, sends Monday's summary, and starts review briefs that are due. Never starts a check.
+- `build_review_brief` — reads a competitor's 1 to 3 star reviews and has the model group them.
+  Off for every brand until `brands.max_review_briefs_per_month` is raised.
 - `sweep_stale_runs` — the backstop for a lost completion webhook. Fixed,
   always-on schedule (once per minute, set up by the worker itself at
   startup — not per-competitor, never enqueued by the app). Finds any
@@ -194,6 +205,8 @@ Run in order; every file is additive and idempotent.
 | `35-launch-blueprints.sql` | `blueprints` (the worker fills in the comparison, the app adds the plan, one in flight at a time), `product_observations.product_type`, and `blueprint_id` on `agent_runs`, `channel_drafts` and `conversations`, so an attempt, a draft or a chat can be about a Blueprint. Apply after 34 and before deploying the app and worker. |
 | `36-pilot-brands.sql` | One brand per login (`brand_members`, `current_brand_id()`), `brand_id` on the older tables, a restrictive "own brand only" rule on every table a login can reach, limits per brand on `brands`, `usage_log` (what checks and AI cost), and `add_pilot_brand()` / `pilot_report()` for the SQL editor. Apply after 35 and right before deploying the app and worker. After re-running any older file, run every later one too, in order: an old file by itself takes back permissions later ones gave. |
 
+| `37-ads-delivery-reviews.sql` | `competitors.facebook_page_url`; monthly limits for ad checks (10) and review briefs (0) and `show_stock_counts` (off) on `brands`; `ad_checks` (worker only), `brand_delivery` (the Slack address can be saved, never read back), `deliveries`, `alert_follow_ups`, `review_briefs`; and `pilot_action_report()` for the SQL editor. Apply after 36 and right before deploying the app and worker. |
+
 > **The original Supabase project was deleted** (found 2026-09-14). A new project
 > is built by running every numbered file in `supabase/` in order (the migrations are additive and idempotent).
 
@@ -247,7 +260,8 @@ we monitor" and "what happened". Defined once in `lib/signals.ts`:
 `review_sentiment` · `website_change` · `newsletter` · `inventory_status`
 
 Four are live (price, catalog, promotion, inventory); the rest are `coming_soon` in
-`SIGNAL_AVAILABILITY`.
+`SIGNAL_AVAILABILITY`. Ad checks and review briefs (ADR-0012) are not signals: one adds proof to
+an alert, the other is a monthly report.
 
 `lib/signals.ts` deliberately has **no `server-only` marker and no imports** — the
 browser feed needs these strings too. Putting them in a server-only module (like
@@ -278,7 +292,7 @@ this same purpose in the n8n era and are now dropped (`10-cutover-remove-apify.s
 — the worker's schedule lives in `pgboss.schedule`, not on these tables at all.
 
 **Deleting a competitor** (`deleteCompetitor()` in `app/actions/competitors.ts`,
-wired to a two-click confirm in `components/competitors/monitoring.tsx`) does
+wired to a confirm in `components/competitors/dialogs.tsx`) does
 the guard the old delete-order trigger used to: `clearSchedule()` first, so a
 deleted competitor can't leave its pg-boss cron firing forever against an id
 that no longer resolves, then the row delete. `alerts.competitor_id` (`SET
@@ -306,7 +320,21 @@ was a mistake" or "gone for good" — alerts survive it (they keep their own
 - **Several brands share the database, kept apart by row-level security (ADR-0011).** A new table a login can reach needs a `brand_id` (or a parent that has one) and an "own brand only" restrictive policy: `test/queue/brand-isolation.integration.test.ts` fails without them. App queries need no brand filter, and must never take a brand id from a request.
 - **The worker and the job queue go around those rules.** Every worker query names its brand, taken from the competitor, digest or Blueprint in hand. Before the app queues or unschedules anything by id, it reads that id through the owner's session.
 - Every AI call an owner sets off goes through `lib/ai-usage.ts` (or the channel agent), so it is counted against the brand's daily limit. Worker calls are recorded through `worker/spend.ts`.
+- **An alert is never held back or worded as fact for want of proof.** If the ad lookup fails, the alert goes out as "ads not checked", which is not the same as "no ads found" (`lib/ads/match.ts`).
+- What an owner did is recorded only from deliberate clicks. No open tracking, and "no time yet" never counts against a suggestion (`lib/feedback.ts`).
+- Raw errors never reach owners. Log them and show a sentence from `userError()` or a `ShownError` (`lib/user-messages.ts`).
+- Every page gets a fresh nonce and a Content-Security-Policy in `proxy.ts` (`lib/security-headers.ts`), so an inline script needs that nonce, and a new outside address needs adding there.
+- Next's image optimizer is switched off in `next.config.ts`: it is a public endpoint with a history of serious holes, and nothing here uses it.
+- No plan names or prices in code. Limits are on `brands` (per brand) or in `lib/quotas.ts` (the same for all), and owners see theirs at `/limits`.
 - `lib/store-reader.ts` `get()` is the only way to fetch an address a person typed. It refuses private networks, redirects included.
+
+### Where interface code goes
+- `components/ui/` holds the shared parts: `button`, `field`, `choice-chip`, `notice`, `dialog`, `meter`, `chips`. Use them instead of styling a new button or box.
+- Page layout comes from `components/page-header.tsx` (`PageHeader`, `PageBody`, `Panel`, `PanelHeading`).
+- The page area is a CSS container, because opening the chat narrows it but not the window. Lay out with `@2xl:`, `@3xl:` and `@5xl:` there, never `md:`, `lg:` or `xl:`.
+- A page that should keep itself up to date uses `components/live-refresh.tsx`. Never show "Live" without a subscription behind it.
+- Dates and prices go through `lib/format.ts`. `Intl`'s `formatRange` spaces text differently in Node and browsers, which breaks the page as it loads.
+- The Competitors screen is split by job in `components/competitors/`, and the worker's SQL by subject in `worker/db/`.
 
 ### Next 16 conventions (differ from 14/15 — check before writing code)
 Read `node_modules/next/dist/docs/` for anything uncertain; `AGENTS.md` is
@@ -337,6 +365,10 @@ GEMINI_MODEL             # optional — standard-tier model id (add its price to
 GEMINI_REASONING_MODEL   # optional — reasoning-tier model id
 APIFY_API_TOKEN          # worker service only
 APP_URL                  # worker service only — the WEB app's public URL, not the worker's
+META_ADS_ACTOR           # worker, optional — another Apify scraper for Meta's Ad Library
+LINK_SIGNING_SECRET      # both services, same value, 32+ characters — signs links in messages
+RESEND_API_KEY           # worker service only — email
+EMAIL_FROM               # worker service only — the sender, on a domain verified in Resend
 APIFY_WEBHOOK_SECRET     # both services — worker sets it, web's webhook route checks it
 PIPELINE_WORKER_DATABASE_URL   # worker service only
 PIPELINE_INTAKE_DATABASE_URL   # web service only
@@ -361,8 +393,7 @@ integration tests (`test/queue/worker.integration.test.ts` +
 `scripts/test-queue.sh`). See `docs/step-3-worker-foundation.md`.
 
 Not here on purpose: `SUPABASE_SERVICE_ROLE_KEY` (neither service needs it —
-see "Key rules"), `RESEND_API_KEY` (email delivery is out of scope for this
-migration).
+see "Key rules").
 
 **Working, verified against a real Apify run:** login, `proxy.ts` auth gate,
 alert feed over Realtime, competitor management (add/pause/resume/sync/**delete**
@@ -381,7 +412,7 @@ Shopify store — proof the pipeline distinguishes a real scrape failure from
 
 **UI, added after the first live test surfaced gaps in visibility:**
 - Per-competitor "Run now" button shows live progress (`RunProgress` in
-  `components/competitors/monitoring.tsx`, reading `scrape_runs` over
+  `components/competitors/run-progress.tsx`, reading `scrape_runs` over
   Realtime) — running → processing → succeeded/failed, not just a click that
   might have done something.
 - Pause/resume is a one-click toggle directly on each competitor's card, not
@@ -401,6 +432,10 @@ delivery is now confirmed live; digest generation has not been triggered
 against the real model outside unit tests yet. See
 `docs/WF-03-handoff.md` (written for the n8n era but the underlying Realtime
 mechanics are unchanged).
+
+**Built from public documentation, never run for real (December 2026):** the Ad Library
+lookup, `autofacts/shopify` for stock counts, the review reader, and sending through Resend and
+Slack. Check the first real result of each by hand before trusting it.
 
 ### Decisions made
 - **Releasing the digest lock on a failed enqueue is unconditional.**

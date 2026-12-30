@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 
-import { AdvisoryNote, BrandContextNote, ScoreExplainer, SuggestedAction } from "@/components/alerts/decision-context";
-import { RecommendationFeedbackControl, useOptionFeedback, type OptionState } from "@/components/alerts/recommendation-feedback";
+import { AdvisoryNote, BrandContextNote, ScoreExplainer, ScoreNote } from "@/components/alerts/decision-context";
+import { SuggestedResponse } from "@/components/alerts/suggested-response";
+import { useOptionFeedback, type OptionState } from "@/components/alerts/recommendation-feedback";
 import { AnalysisProgress } from "@/components/analysis/analysis-progress";
 import { useAnalysis } from "@/components/analysis/use-analysis";
 import { DecisionOptions } from "@/components/decision-options";
@@ -14,6 +15,8 @@ import { eventBadge } from "@/lib/alert-events";
 import { alertTitle, severityReason } from "@/lib/alert-title";
 import type { DecisionProfile } from "@/lib/decision-context";
 import type { Alert, AlertAnalysis, OptionFeedback, RecommendationFeedback } from "@/lib/types/database";
+import { Button } from "@/components/ui/button";
+import { ErrorText } from "@/components/ui/notice";
 
 /**
  * The daily briefing: what changed, and the options worth considering.
@@ -100,7 +103,7 @@ function Row({
         more meaning sitting under the evidence that justifies it. The button is
         on every row whether or not options exist, so its position never moves.
       */}
-      <div className="mt-5 grid gap-4 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] lg:items-start">
+      <div className="mt-5 grid gap-4 @3xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] @3xl:items-start">
         {/*
           `pt-4` matches the evidence card's own padding, so the two section
           labels sit on the same line. Without it WHY IT MATTERS floated 16px
@@ -108,7 +111,7 @@ function Row({
         */}
         <div className="border-l-2 border-accent-line pl-3 pt-4">
           <WhyItMatters alert={alert} />
-          <ScoreExplainer alert={alert} className="mt-3" />
+          <ScoreExplainer alert={alert} brief className="mt-3" />
           <BrandContextNote alert={alert} profile={profile} className="mt-3" />
         </div>
 
@@ -120,33 +123,17 @@ function Row({
           {run.status === "running" ? (
             <AnalysisProgress run={run} className="mt-3" />
           ) : (
-            <button
-              type="button"
-              onClick={run.start}
-              className="mt-3 w-full rounded-lg bg-solid px-3 py-2 text-base font-medium text-solid-ink
-                         transition-colors hover:bg-solid-hover"
-            >
+            <Button onClick={run.start} className="mt-3 w-full">
               {analysis?.alternatives?.length ? "Regenerate options" : run.error ? "Try again" : "Generate options"}
-            </button>
+            </Button>
           )}
 
-          {run.error && run.status !== "running" ? (
-            <p role="alert" className="mt-2 text-sm text-sev-critical">
-              {run.error}
-            </p>
-          ) : null}
+          <ErrorText className="mt-2">{run.status === "running" ? null : run.error}</ErrorText>
         </div>
       </div>
 
       <InsightBlock label="Suggested response" className="mt-4 rounded-xl border border-border bg-surface p-4">
-        <SuggestedAction alert={alert} />
-        <AdvisoryNote className="mt-2" />
-        <RecommendationFeedbackControl
-          alertId={alert.id}
-          current={feedback}
-          onChange={onFeedback}
-          className="mt-3 border-t border-border pt-3"
-        />
+        <SuggestedResponse alert={alert} feedback={feedback} onFeedback={onFeedback} brief />
       </InsightBlock>
 
       {analysis?.alternatives?.length ? (
@@ -228,6 +215,10 @@ export function DailyBriefing({
               onOptionFeedback={options.set(row.alert.id)}
             />
           ))}
+          <div className="space-y-2 border-t border-border bg-surface-sunken px-5 py-4">
+            <AdvisoryNote />
+            <ScoreNote />
+          </div>
         </div>
       )}
     </Panel>

@@ -1,75 +1,57 @@
 # REAL-LEAD
 
-Competitor intelligence for ecommerce and D2C brands. Monitors competitor
-storefronts and delivers AI-interpreted alerts when something commercially
-meaningful changes — price drops, catalog launches, promotions, ad creatives,
-website changes, newsletters.
+Competitor intelligence for online stores. It follows the Shopify stores an owner picks, and tells them when a price, sale, product or stock level changes in a way that matters, with one thing to do about it.
 
-Single-client deployment: one operator, one login, one dashboard.
+Several invited brands share one app. Each has its own login and sees only its own data.
 
 ## How the pieces fit
 
-The app is the interface layer. The intelligence engine lives in n8n.
-
 ```
-Apify (scheduled scrape)
-  └─ completion webhook ─> n8n WF-02
-       └─ diff vs last snapshot ─> Claude ─> writes alerts to Supabase
-                                                  │
-browser <──── Supabase Realtime (WebSocket) ──────┘
-  app ──── POST + x-webhook-secret ────> n8n   (outbound only)
+worker (Railway) ── starts a check ──> Apify ── finished ──> /api/webhooks/apify ──> job queue
+  └─ compares with the last check ─> Gemini explains ─> Supabase ─> email and Slack
+                                                          │
+browser <──────────── Supabase Realtime ──────────────────┘
+  app ── adds a job to the queue ──> worker
 ```
 
-The app never receives data from n8n over HTTP. n8n writes to Supabase with the
-service role; the browser learns about it over Realtime. That is what keeps alerts
-landing while the app is down or mid-deploy.
+- **The app** (Next.js) is what owners see. It reads and writes as the signed-in owner, so the database's own rules keep brands apart.
+- **The worker** (`worker/`) does all the checking, comparing and sending.
+- **Supabase** holds the data, the logins and the job queue.
 
 ## Running it
 
-**Node 20.9+ is required** by Next 16. If your shell defaults to something older:
+Node 22.12 or newer is needed.
 
 ```bash
 nvm use 22
-```
-
-```bash
 npm install
-cp .env.local.example .env.local   # then fill in the two Supabase values
-npm run dev
+cp .env.local.example .env.local   # then fill it in, the file says what each setting is for
+npm run dev                        # the app, on http://localhost:3000
+npm run dev:worker                 # the worker, in a second terminal
 ```
 
-Open http://localhost:3000. There is no sign-up page — the single operator is
-created by hand in the Supabase dashboard under Authentication → Users, with
-"Auto Confirm User" ticked.
+These settings decide which database is used. If they point at the live one, local changes are real changes.
+
+There is no sign-up page. Logins are made by hand in Supabase, then linked to a brand ([pilot guide](docs/pilot-guide.md)).
 
 ## Database
 
-Run these in the Supabase SQL Editor, in order. Each is additive and idempotent.
+Run every numbered file in `supabase/` in order, in the Supabase SQL editor. Each can be run again safely, but after re-running an older one, run every later one too. An older file on its own takes back permissions the later ones gave.
 
-| File | Purpose |
-|---|---|
-| `supabase/00-existing-schema.reference.sql` | The live schema n8n was built around. **Reference only — do not run.** |
-| `supabase/01-app-layer.sql` | RLS, read state, dedupe key, feed indexes, `digests` + lock, realtime publication |
-| `supabase/02-signal-configs.sql` | Per-signal monitoring config, backfilled for existing competitors |
-| `supabase/03-ownership-hardening.sql` | Column grants separating app-owned from n8n-owned state |
-| `supabase/04-revoke-default-grants.sql` | Removes Supabase's default blanket grants |
+## Checks
 
-RLS is not optional here: the anon key ships to the browser, so RLS is the only
-thing standing between it and every alert in the database.
+```bash
+npm test                  # unit tests
+npm run test:queue        # database tests, on a throwaway local Postgres 16 or newer
+npm run test:migrations   # every database file, applied twice
+npx tsc --noEmit && npm run lint
+```
+
+`npm run eval:drafts` tries example drafts on the live AI model, which costs money.
 
 ## Docs
 
-| | |
-|---|---|
-| `CLAUDE.md` | Architecture, conventions, current build status, open decisions |
-| `docs/product-features-prd.md` | Proposed product requirements for brand-aware recommendations, competitor timelines, and brand relevance |
-| `docs/product-feature-competitor-research.md` | Official-source competitor comparison using an 80% documented feature-match threshold |
-| `docs/n8n-claude-calls.md` | Claude request bodies, system prompts, and JSON schemas for WF-02 and WF-03 |
-| `docs/wiring-app-to-n8n.md` | Connecting the app to the three webhooks |
-| `docs/WF-03-handoff.md` | Build checklist for the digest workflow |
-
-## Stack
-
-Next.js 16 (App Router, Turbopack) · React 19 · Tailwind CSS v4 · Supabase
-(Postgres + Auth + Realtime) · n8n · Apify · Claude via the Anthropic API,
-called only from n8n.
+- [Pilot guide](docs/pilot-guide.md): adding a brand, watching how it goes, limits, ending a pilot
+- [CONTEXT.md](CONTEXT.md): the words this project uses, and what they mean
+- [Decision records](docs/adr): why things are the way they are
+- [CLAUDE.md](CLAUDE.md): the working notes, in detail

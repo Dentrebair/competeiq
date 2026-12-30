@@ -1,8 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 
+import { FollowUpQuestions, type FollowUpItem } from "@/components/alerts/follow-up-questions";
 import { Panel, PanelHeading } from "@/components/page-header";
+import { textLink } from "@/components/ui/button";
+import { ChoiceChip, ChoiceGroup } from "@/components/ui/choice-chip";
 import { alertMovement, alertTitle } from "@/lib/alert-title";
 import { formatPrice } from "@/lib/format";
 import type { Alert } from "@/lib/types/database";
@@ -12,47 +16,37 @@ const dayLabel = (at: number) =>
   new Date(at).toLocaleDateString("en", { day: "numeric", month: "short", timeZone: "UTC" });
 
 /** A week's quieter changes. `now` comes from the server so both renders agree on which week it is. */
-export function WeeklyDigestPanel({ alerts, now }: { alerts: Alert[]; now: number }) {
+export function WeeklyDigestPanel({ alerts, now, questions = [] }: { alerts: Alert[]; now: number; questions?: FollowUpItem[] }) {
   const thisWeek = weekStart(now);
   const [start, setStart] = useState(thisWeek - WEEK_MS);
   const { sections, important } = weeklyDigest(alerts, start);
 
   return (
-    <Panel className="p-6">
+    <Panel className="p-5 sm:p-6">
       <PanelHeading
         eyebrow="Weekly digest"
         title={`${dayLabel(start)} to ${dayLabel(start + WEEK_MS - 1)}`}
         description="The quieter changes from the week, Monday to Sunday. Put together from your alerts, with no AI cost."
         aside={
-          <div className="flex gap-2" role="group" aria-label="Week">
+          <ChoiceGroup label="Week">
             {(
               [
                 ["Last week", thisWeek - WEEK_MS],
                 ["This week so far", thisWeek],
               ] as const
             ).map(([label, value]) => (
-              <button
-                key={label}
-                type="button"
-                aria-pressed={start === value}
-                onClick={() => setStart(value)}
-                className={`rounded-full border px-3 py-1 text-sm font-medium transition-colors ${
-                  start === value
-                    ? "border-accent bg-accent-wash text-accent"
-                    : "border-border text-ink-muted hover:border-border-strong hover:text-ink"
-                }`}
-              >
+              <ChoiceChip key={label} on={start === value} onClick={() => setStart(value)}>
                 {label}
-              </button>
+              </ChoiceChip>
             ))}
-          </div>
+          </ChoiceGroup>
         }
       />
 
       {sections.length === 0 ? (
         <p className="mt-5 text-base text-ink-muted">No smaller changes were recorded in this week.</p>
       ) : (
-        <div className="mt-5 grid gap-x-8 gap-y-6 md:grid-cols-2">
+        <div className="mt-5 grid gap-x-8 gap-y-6 @2xl:grid-cols-2">
           {sections.map((section) => (
             <section key={section.title}>
               <h3 className="text-base font-semibold text-ink">
@@ -90,9 +84,13 @@ export function WeeklyDigestPanel({ alerts, now }: { alerts: Alert[]; now: numbe
 
       {important > 0 ? (
         <p className="mt-5 border-t border-border pt-4 text-sm text-ink-muted">
-          {important} bigger {important === 1 ? "change" : "changes"} in this week needed attention. See Alerts.
+          {important} bigger {important === 1 ? "change" : "changes"} in this week needed attention.{" "}
+          <Link href="/alerts" className={textLink}>
+            See Alerts
+          </Link>
         </p>
       ) : null}
+      <FollowUpQuestions items={questions} heading="Did last week's moves work?" className="mt-5 border-t border-border pt-5" />
     </Panel>
   );
 }

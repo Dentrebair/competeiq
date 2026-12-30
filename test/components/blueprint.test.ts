@@ -8,8 +8,8 @@ import type { Blueprint } from "@/lib/types/database";
 
 import { priced, product, report, rival, storefront } from "../blueprint/helpers";
 
-const mocks = vi.hoisted(() => ({ request: vi.fn(), answer: vi.fn(), refresh: vi.fn(), openChat: vi.fn(), live: { current: null as ((payload: object) => void) | null } }));
-vi.mock("@/app/actions/blueprint", () => ({ requestBlueprint: mocks.request, submitPlanFeedback: mocks.answer }));
+const mocks = vi.hoisted(() => ({ request: vi.fn(), answer: vi.fn(), watch: vi.fn(), refresh: vi.fn(), openChat: vi.fn(), live: { current: null as ((payload: object) => void) | null } }));
+vi.mock("@/app/actions/blueprint", () => ({ requestBlueprint: mocks.request, submitPlanFeedback: mocks.answer, startMonitoringRivals: mocks.watch }));
 vi.mock("@/app/actions/feedback", () => ({ submitDraftFeedback: vi.fn() }));
 vi.mock("@/components/chat-provider", () => ({ useChat: () => ({ openChat: mocks.openChat }) }));
 vi.mock("@/lib/progress-color", async (original) => ({ ...(await original<object>()), holdAtComplete: async () => {} }));
@@ -118,10 +118,26 @@ describe("the comparison", () => {
     expect(within(screen.getByRole("region", { name: "Offers and prices by store" })).getAllByText("Another currency")).toHaveLength(1);
   });
 
-  it("points to automatic checks without turning any on", () => {
+  it("turns daily checks on only after saying which stores, how often and what it costs", async () => {
+    mocks.watch.mockResolvedValue({ ok: true });
     show({ ready: ready() });
-    expect(screen.getByText(/They are off until you do/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: /Choose which stores/ }).getAttribute("href")).toBe("/competitors");
+    fireEvent.click(button(/Start monitoring these stores/));
+    expect(mocks.watch).not.toHaveBeenCalled();
+    expect(screen.getByText(/Acme and Euro will be checked once a day.*uses your Apify credit/)).toBeTruthy();
+    fireEvent.click(button(/Turn on daily checks/));
+    expect(await screen.findByText(/Automatic checks are on/)).toBeTruthy();
+    expect(mocks.watch).toHaveBeenCalledWith("b1");
+  });
+
+  it("can be left alone, and says when it did not work", async () => {
+    mocks.watch.mockResolvedValue({ ok: false, error: "You no longer follow any of these stores." });
+    show({ ready: ready() });
+    fireEvent.click(button(/Start monitoring/));
+    fireEvent.click(button(/Not now/));
+    expect(mocks.watch).not.toHaveBeenCalled();
+    fireEvent.click(button(/Start monitoring/));
+    fireEvent.click(button(/Turn on/));
+    expect((await screen.findByRole("alert")).textContent).toContain("no longer follow");
   });
 });
 

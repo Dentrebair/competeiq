@@ -18,6 +18,8 @@ import {
   type TimelineRange,
 } from "@/lib/timeline";
 import type { Alert } from "@/lib/types/database";
+import { quietLink } from "@/components/ui/button";
+import { ChoiceChip, ChoiceGroup } from "@/components/ui/choice-chip";
 
 /**
  * How often one competitor changed, as bars. Hover a bar for what happened in it,
@@ -110,24 +112,20 @@ export function ActivityChart({
             {total} recorded {total === 1 ? "change" : "changes"}, shown per {unit}
           </p>
         </div>
-        <div className="flex gap-1" role="group" aria-label="Time range">
+        <ChoiceGroup label="Time range">
           {(Object.keys(RANGE_LABEL) as TimelineRange[]).map((key) => (
-            <button
+            <ChoiceChip
               key={key}
-              type="button"
-              aria-pressed={range === key}
+              on={range === key}
               onClick={() => {
                 setRange(key);
                 setOpenKey(null);
               }}
-              className={`rounded-full px-3 py-1 text-sm font-semibold transition-colors ${
-                range === key ? "bg-solid text-solid-ink" : "border border-border text-ink-muted hover:border-border-strong hover:text-ink"
-              }`}
             >
               {RANGE_LABEL[key]}
-            </button>
+            </ChoiceChip>
           ))}
-        </div>
+        </ChoiceGroup>
       </div>
 
       {alerts.length === 0 ? (
@@ -204,7 +202,7 @@ export function ActivityChart({
                 <p className="text-base font-semibold text-ink">
                   {bucketLabel(open)} <span className="font-normal text-ink-muted">· {open.total} recorded {open.total === 1 ? "change" : "changes"}</span>
                 </p>
-                <button type="button" onClick={() => setOpenKey(null)} className="text-sm font-medium text-ink-muted underline-offset-4 hover:text-ink hover:underline">
+                <button type="button" onClick={() => setOpenKey(null)} className={`text-sm ${quietLink}`}>
                   Close
                 </button>
               </div>

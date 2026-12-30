@@ -5,7 +5,7 @@ import { alertTitle } from "@/lib/alert-title";
 import type { Alert } from "@/lib/types/database";
 
 /**
- * "Who moved today" — the most recent change per competitor.
+ * "Who moved recently": the most recent change per competitor.
  *
  * One card each, not a feed. The question this answers is "is anyone doing
  * anything", and a list of thirty rows answers it worse than three cards do.
@@ -32,7 +32,7 @@ export function WhoMoved({
     <Panel className="p-6">
       <PanelHeading
         eyebrow="Latest competitor changes"
-        title="Who moved today"
+        title="Who moved recently"
         aside={
           <span className="tabular text-sm text-ink-faint">
             {monitoredCount} {monitoredCount === 1 ? "competitor" : "competitors"} monitored
@@ -45,7 +45,7 @@ export function WhoMoved({
           No competitors are being monitored yet. Add one to start collecting changes.
         </p>
       ) : (
-        <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="mt-5 grid gap-3 sm:grid-cols-2 @5xl:grid-cols-3">
           {latest.map(({ competitorName, alert, changeCount, topSeverity }) => (
             <article
               key={competitorName}

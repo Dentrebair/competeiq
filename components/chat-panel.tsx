@@ -5,6 +5,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChatTarget } from "@/components/chat-provider";
 import { readNdjson } from "@/lib/ndjson";
 import { tidyText } from "@/lib/tidy-text";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/field";
+import { Notice } from "@/components/ui/notice";
 
 /**
  * The chat slide-over.
@@ -143,7 +146,7 @@ export function ChatPanel({ target, onClose }: { target: ChatTarget; onClose: ()
           <button
             type="button"
             onClick={onClose}
-            className="rounded-md p-1.5 text-ink-faint transition-colors hover:bg-surface-sunken hover:text-ink"
+            className="grid size-11 shrink-0 place-items-center rounded-md text-ink-faint transition-colors hover:bg-surface-sunken hover:text-ink"
           >
             <svg aria-hidden viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
               <path d="m4 4 8 8M12 4l-8 8" />
@@ -194,7 +197,7 @@ export function ChatPanel({ target, onClose }: { target: ChatTarget; onClose: ()
             </div>
           ))}
 
-          {/* Summarised reasoning, streamed. Without it Opus 5 looks hung for
+          {/* Summarised reasoning, streamed. Without it the model looks hung for
               several seconds before the first word of the answer appears. */}
           {thinking ? (
             <p className="border-l-2 border-border pl-3 text-sm italic leading-relaxed text-ink-faint">
@@ -206,11 +209,7 @@ export function ChatPanel({ target, onClose }: { target: ChatTarget; onClose: ()
             <p className="text-sm text-ink-faint">Reading the evidence…</p>
           ) : null}
 
-          {error ? (
-            <p role="alert" className="rounded-lg bg-sev-critical-wash px-3 py-2 text-base text-sev-critical">
-              {error}
-            </p>
-          ) : null}
+          {error ? <Notice>{error}</Notice> : null}
         </div>
 
         <form
@@ -220,7 +219,8 @@ export function ChatPanel({ target, onClose }: { target: ChatTarget; onClose: ()
           }}
           className="flex items-end gap-2 border-t border-border px-4 py-3"
         >
-          <textarea
+          <Textarea
+            aria-label="Your question"
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
@@ -233,17 +233,11 @@ export function ChatPanel({ target, onClose }: { target: ChatTarget; onClose: ()
             }}
             rows={1}
             placeholder="Ask a follow-up…"
-            className="max-h-32 min-h-[40px] flex-1 resize-y rounded-lg border border-border bg-surface-sunken px-3 py-2 text-base
-                       text-ink placeholder:text-ink-faint focus:border-accent focus:outline-none"
+            className="max-h-32 min-h-11 flex-1 resize-y"
           />
-          <button
-            type="submit"
-            disabled={pending || !draft.trim()}
-            className="rounded-lg bg-solid px-3.5 py-2 text-base font-medium text-solid-ink transition-colors
-                       hover:bg-solid-hover disabled:cursor-not-allowed disabled:opacity-40"
-          >
+          <Button type="submit" disabled={pending || !draft.trim()}>
             Send
-          </button>
+          </Button>
         </form>
       </aside>
     </div>

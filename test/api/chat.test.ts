@@ -211,7 +211,7 @@ describe("chat route: streaming", () => {
 
     const sent = await frames(await ask());
 
-    expect(sent).toContainEqual({ type: "error", message: "Gemini stopped the reply: quota exceeded" });
+    expect(sent).toContainEqual({ type: "error", message: "The AI service is busy. Try again in a few minutes." });
     expect(assistantSaves()).toHaveLength(1);
     expect(assistantSaves()[0].row).toMatchObject({ content: "Matching would", truncated: true });
   });

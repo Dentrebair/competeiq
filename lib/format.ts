@@ -95,21 +95,9 @@ export function dayKeyRange(endKey: string, length: number): string[] {
   return Array.from({ length }, (_, index) => shiftDayKey(endKey, index - (length - 1)));
 }
 
-/** "20–26 Aug 2026" — the label over a heatmap window. */
+/** "Dec 24 to Dec 30, 2026": the label over a period. */
 export function formatDayRange(from: string, to: string): string {
-  const start = new Date(`${from}T00:00:00Z`);
-  const end = new Date(`${to}T00:00:00Z`);
-  const sameMonth = start.getUTCMonth() === end.getUTCMonth();
-  const startText = new Intl.DateTimeFormat(PRICE_LOCALE, {
-    day: "numeric",
-    month: sameMonth ? undefined : "short",
-    timeZone: "UTC",
-  }).format(start);
-  const endText = new Intl.DateTimeFormat(PRICE_LOCALE, {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  }).format(end);
-  return `${startText} – ${endText}`;
+  // Not Intl's formatRange: its spacing differs between Node and browsers, so the page
+  // a browser builds would not match the one the server sent.
+  return `${splitDayKey(from).date} to ${splitDayKey(to).date}, ${to.slice(0, 4)}`;
 }

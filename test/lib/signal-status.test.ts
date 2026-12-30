@@ -50,7 +50,7 @@ describe("getSignalStatus — with history", () => {
 
   it("calls five or more changes in thirty days noise, and that wins", () => {
     expect(getSignalStatus(ago(2 * MIN), 7, ago(2 * MIN))).toEqual({
-      message: "Noise: 7 changes this month",
+      message: "7 changes this month",
       color: "watch",
     });
   });

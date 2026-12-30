@@ -3,6 +3,10 @@
 import { useState, useTransition, type FormEvent } from "react";
 
 import { addBrandRule, removeBrandRule } from "@/app/actions/brand-rules";
+import { SetupSection } from "@/components/store-setup/section";
+import { Button, quietLink } from "@/components/ui/button";
+import { Field, Input, Select } from "@/components/ui/field";
+import { ErrorText } from "@/components/ui/notice";
 import { CHANNEL_LABEL, MAX_RULES, MAX_RULE_CHARS, isSalesChannel, type SalesChannel } from "@/lib/merchant-profile";
 import type { BrandRule } from "@/lib/types/database";
 
@@ -35,12 +39,10 @@ export function BrandRules({ initial }: { initial: BrandRule[] }) {
   };
 
   return (
-    <section className="mb-6 rounded-2xl border border-border bg-surface p-6 shadow-sm">
-      <h2 className="text-xl font-bold tracking-tight text-ink">Your rules (optional)</h2>
-      <p className="mt-2 text-sm leading-relaxed text-ink-muted">
-        Things the AI must always follow when it suggests something or writes for you. It is told every rule, but check its work: only your
-        answer about discounts is also enforced automatically.
-      </p>
+    <SetupSection
+      title="Your rules (optional)"
+      description="Things the AI must always follow when it suggests something or writes for you. It is told every rule, but check its work: only your answer about discounts is also enforced automatically."
+    >
 
       {rules.length ? (
         <ul className="mt-4 divide-y divide-border rounded-lg border border-border">
@@ -55,7 +57,7 @@ export function BrandRules({ initial }: { initial: BrandRule[] }) {
                 onClick={() => remove(rule.id)}
                 disabled={pending}
                 aria-label={`Remove the rule: ${rule.rule_text}`}
-                className="shrink-0 text-sm font-medium text-ink-muted underline-offset-4 hover:text-ink hover:underline disabled:opacity-50"
+                className={`shrink-0 text-sm ${quietLink}`}
               >
                 Remove
               </button>
@@ -66,50 +68,34 @@ export function BrandRules({ initial }: { initial: BrandRule[] }) {
 
       {rules.length < MAX_RULES ? (
         <form onSubmit={add} className="mt-4">
-          <label htmlFor="rule-text" className="block text-sm font-semibold text-ink">
-            New rule
-          </label>
-          <input
-            id="rule-text"
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            maxLength={MAX_RULE_CHARS}
-            placeholder="For example: never name a competitor in an ad"
-            className="mt-2 w-full rounded-lg border border-border bg-surface px-4 py-3 text-base text-ink placeholder:text-ink-faint focus:border-accent focus:outline-2 focus:outline-offset-0 focus:outline-accent"
-          />
-          <div className="mt-3 flex flex-wrap items-center gap-3">
-            <label className="flex min-w-0 max-w-full items-center gap-2 text-sm font-semibold text-ink">
-              Applies to
-              <select
-                value={channel}
-                onChange={(event) => setChannel(isSalesChannel(event.target.value) ? event.target.value : "")}
-                className="min-w-0 rounded-lg border border-border bg-surface px-3 py-2.5 text-base font-normal text-ink focus:border-accent focus:outline-none"
-              >
-                <option value="">Everywhere</option>
-                {Object.entries(CHANNEL_LABEL).map(([id, label]) => (
-                  <option key={id} value={id}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button
-              type="submit"
-              disabled={pending || text.trim().length < 3}
-              className="rounded-lg bg-solid px-4 py-2.5 text-base font-semibold text-solid-ink transition-colors hover:bg-solid-hover disabled:cursor-not-allowed disabled:opacity-60"
-            >
+          <Field id="rule-text" label="New rule">
+            <Input
+              id="rule-text"
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+              maxLength={MAX_RULE_CHARS}
+              placeholder="For example: never name a competitor in an ad"
+              className="w-full"
+            />
+          </Field>
+          <div className="mt-3 flex flex-wrap items-end gap-3">
+            <Select showLabel label="Applies to" value={channel} onChange={(event) => setChannel(isSalesChannel(event.target.value) ? event.target.value : "")}>
+              <option value="">Everywhere</option>
+              {Object.entries(CHANNEL_LABEL).map(([id, label]) => (
+                <option key={id} value={id}>
+                  {label}
+                </option>
+              ))}
+            </Select>
+            <Button type="submit" disabled={pending || text.trim().length < 3}>
               Add rule
-            </button>
+            </Button>
           </div>
         </form>
       ) : (
         <p className="mt-3 text-sm text-ink-muted">That is the most rules you can have. Remove one to add another.</p>
       )}
-      {error ? (
-        <p role="alert" className="mt-3 text-sm text-sev-critical">
-          {error}
-        </p>
-      ) : null}
-    </section>
+      <ErrorText className="mt-3">{error}</ErrorText>
+    </SetupSection>
   );
 }

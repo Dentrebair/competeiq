@@ -1,6 +1,6 @@
 import { MAX_FREQUENCY_HOURS, MIN_FREQUENCY_HOURS, isMonitored } from "@/lib/signals";
 import type { SignalType } from "@/lib/signals";
-import { FASTEST_CHECK_HOURS } from "@/lib/tier";
+import { AUTOMATIC_CHECK_HOURS } from "@/lib/quotas";
 
 /**
  * Turning `signal_configs.frequency_hours` into the pg-boss schedule for
@@ -82,7 +82,7 @@ export function automaticCadence(
 ): number | null {
   if (!competitor.active || !competitor.auto_check) return null;
   const fastest = fastestEnabledFrequency(configs);
-  return fastest === null ? null : Math.max(fastest, FASTEST_CHECK_HOURS);
+  return fastest === null ? null : Math.max(fastest, AUTOMATIC_CHECK_HOURS);
 }
 
 /** What a competitor's schedule should look like right now, or null to clear it. */

@@ -69,7 +69,7 @@ export function SeverityChip({
   const style = SEVERITY_STYLE[normalizeSeverity(severity)];
   return (
     <span
-      className={`inline-flex shrink-0 items-center gap-1.5 rounded px-2 py-0.5 text-xs font-semibold uppercase tracking-wider ${style.chip} ${className}`}
+      className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded px-2 py-0.5 text-xs font-semibold uppercase tracking-wider ${style.chip} ${className}`}
     >
       {style.label}
       {reason ? (
@@ -210,7 +210,7 @@ export function SignalTag({
   return (
     <span
       className={`inline-flex shrink-0 items-center gap-1.5 ${tone.text} ${
-        badge ? `${tone.wash} rounded px-2 py-0.5 font-medium` : ""
+        badge ? `${tone.wash} whitespace-nowrap rounded px-2 py-0.5 font-medium` : ""
       } ${className}`}
     >
       <SignalIcon type={type} className="size-3.5" />
@@ -267,7 +267,7 @@ export function LiveDot({ state }: { state: "live" | "connecting" | "error" }) {
   const label = state === "live" ? "Live" : state === "error" ? "Offline" : "Connecting";
   return (
     <span
-      className="inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-0.5 text-xs font-medium text-ink-muted"
+      className="inline-flex items-center gap-1.5 justify-self-start rounded-full border border-border px-2.5 py-0.5 text-xs font-medium text-ink-muted"
       title={
         state === "live"
           ? "Subscribed to live updates"

@@ -265,7 +265,7 @@ Relevant implementation:
 - [`worker/handlers/process-apify-run.ts`](../worker/handlers/process-apify-run.ts)
   and [`lib/pipeline/signal-evaluation.ts`](../lib/pipeline/signal-evaluation.ts)
   — current dataset parsing and product diffs.
-- [`worker/db.ts`](../worker/db.ts) and
+- [`worker/db/`](../worker/db/) and
   [`supabase/08-scrape-runs.sql`](../supabase/08-scrape-runs.sql) — run identity
   and worker-owned processing records.
 - [`docs/adr/0005-worker-owns-scrape-clock.md`](./adr/0005-worker-owns-scrape-clock.md)

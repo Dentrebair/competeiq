@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { getBrand, requireUser } from "@/lib/dal";
 import { isPipelineLive } from "@/lib/pipeline-mode";
 import { enqueue, isQueueConfigured, setSchedule, clearSchedule } from "@/lib/queue/intake";
+import { facebookPage } from "@/lib/ads/library";
 import { isUuid } from "@/lib/ids";
 import {
   checkScopeInput,
@@ -26,7 +27,7 @@ import {
 import { checkShopifyCompat } from "@/lib/store-compat";
 import { isPipelineMonitorable, normaliseStoreUrl, readStore } from "@/lib/store-reader";
 import { createClient } from "@/lib/supabase/server";
-import { FREE_TIER_RUN_NOW_COOLDOWN_HOURS } from "@/lib/tier";
+import { RUN_NOW_COOLDOWN_HOURS } from "@/lib/quotas";
 import { QUEUE_NOT_CONFIGURED, userError } from "@/lib/user-messages";
 
 export interface CompetitorActionState {
@@ -56,6 +57,8 @@ const EMPTY: CompetitorActionState = { ok: false, error: null, warning: null };
  * waiting: that one is refused while automatic checks are off, and would take this with it.
  */
 const manualKey = (competitorId: string) => `manual:${competitorId}`;
+
+const SCHEDULE_FAILED = "The scheduler couldn't be reached.";
 
 /** Postgres unique_violation. */
 const UNIQUE_VIOLATION = "23505";
@@ -102,14 +105,10 @@ async function syncCompetitorSchedule(
   ]);
 
   if (cErr || !competitor) {
-    const message = cErr?.message ?? "Competitor not found.";
-    console.error(JSON.stringify({ event: "sync_schedule_failed", competitorId, stage: "read_competitor", error: message }));
-    return { ok: false, error: message };
+    return { ok: false, error: userError("sync_schedule_failed", cErr?.message ?? "Competitor not found.", SCHEDULE_FAILED, { competitorId, stage: "read_competitor" }) };
   }
   if (sErr || !configs) {
-    const message = sErr?.message ?? "Could not read signal configs.";
-    console.error(JSON.stringify({ event: "sync_schedule_failed", competitorId, stage: "read_configs", error: message }));
-    return { ok: false, error: message };
+    return { ok: false, error: userError("sync_schedule_failed", sErr?.message ?? "Could not read signal configs.", SCHEDULE_FAILED, { competitorId, stage: "read_configs" }) };
   }
 
   try {
@@ -135,9 +134,7 @@ async function syncCompetitorSchedule(
     }
     return { ok: true };
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Could not sync the schedule.";
-    console.error(JSON.stringify({ event: "sync_schedule_failed", competitorId, stage: "queue_write", error: message }));
-    return { ok: false, error: message };
+    return { ok: false, error: userError("sync_schedule_failed", error, SCHEDULE_FAILED, { competitorId, stage: "queue_write" }) };
   }
 }
 
@@ -277,7 +274,9 @@ export async function addCompetitor(
     return {
       ok: true,
       error: null,
-      warning: `${name} was saved, but its signals could not be created: ${seedError.message}`,
+      warning: userError("seed_signals_failed", seedError.message, `${name} was saved, but what to watch could not be set up. Delete it and add it again.`, {
+        competitorId: competitor.id,
+      }),
     };
   }
 
@@ -330,10 +329,9 @@ async function startFirstCheck(competitorId: string, name: string): Promise<{ st
   try {
     await enqueue("start_scrape", { competitorId, trigger: "manual" }, { singletonKey: manualKey(competitorId) });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Could not queue the first check.";
     return {
       started: false,
-      warning: userError("first_check_failed", message, `${name} was saved, but its first check couldn't start. Use Run now on its card.`, { competitorId }),
+      warning: userError("first_check_failed", error, `${name} was saved, but its first check couldn't start. Use Run now on its card.`, { competitorId }),
     };
   }
   if (await isPipelineLive()) return { started: true, warning: null };
@@ -371,6 +369,27 @@ export async function updateMonitoringScope(competitorId: string, input: ScopeIn
     return { ...EMPTY, error: userError("update_scope_failed", error.message, "Couldn't save that choice. Try again.", { competitorId }) };
   }
 
+  revalidatePath("/competitors");
+  return { ok: true, error: null, warning: null };
+}
+
+/**
+ * Save the competitor's Facebook page, which is where their ads are looked up. Empty clears
+ * it, and the page is then looked for on their own website (worker/meta-ads.ts).
+ */
+export async function setFacebookPage(competitorId: string, input: unknown): Promise<CompetitorActionState> {
+  await requireUser();
+  if (!isUuid(competitorId)) return { ...EMPTY, error: "That competitor does not exist." };
+  const typed = typeof input === "string" ? input.trim() : "";
+  const page = typed ? facebookPage(typed) : null;
+  if (typed && !page) return { ...EMPTY, error: "That isn't a Facebook page address. It looks like facebook.com/theirbrand." };
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("competitors").update({ facebook_page_url: page }).eq("id", competitorId).select("id");
+  if (error) {
+    return { ...EMPTY, error: userError("set_facebook_page_failed", error.message, "Couldn't save that page. Try again.", { competitorId }) };
+  }
+  if (!data?.length) return { ...EMPTY, error: "That competitor does not exist." };
   revalidatePath("/competitors");
   return { ok: true, error: null, warning: null };
 }
@@ -502,9 +521,9 @@ export async function setAutomaticChecks(competitorId: string, on: boolean): Pro
  * start_scrape waiting per competitor) — a second click while one is already
  * queued collapses harmlessly rather than erroring.
  *
- * The free-tier cooldown is a separate, coarser check on top of that: once
+ * The cooldown is a separate, coarser check on top of that: once
  * live, at most one Run Now per competitor per
- * FREE_TIER_RUN_NOW_COOLDOWN_HOURS, checked against the last row in
+ * RUN_NOW_COOLDOWN_HOURS, checked against the last row in
  * scrape_runs regardless of how it started (schedule or a previous Run Now).
  */
 export async function runCompetitorNow(
@@ -546,11 +565,11 @@ export async function runCompetitorNow(
 
     if (lastRun) {
       const elapsedHours = (Date.now() - new Date(lastRun.started_at).getTime()) / 3_600_000;
-      if (elapsedHours < FREE_TIER_RUN_NOW_COOLDOWN_HOURS) {
-        const remaining = Math.ceil(FREE_TIER_RUN_NOW_COOLDOWN_HOURS - elapsedHours);
+      if (elapsedHours < RUN_NOW_COOLDOWN_HOURS) {
+        const remaining = Math.ceil(RUN_NOW_COOLDOWN_HOURS - elapsedHours);
         return {
           ...EMPTY,
-          error: `Run Now is limited to once every ${FREE_TIER_RUN_NOW_COOLDOWN_HOURS}h on the free tier. Try again in about ${remaining}h.`,
+          error: `Run now works once every ${RUN_NOW_COOLDOWN_HOURS} hours for each competitor. Try again in about ${remaining}h.`,
         };
       }
     }
@@ -563,8 +582,7 @@ export async function runCompetitorNow(
     await enqueue("start_scrape", { competitorId, signalTypes, trigger: "manual" }, { singletonKey: manualKey(competitorId) });
     return { ok: true, error: null, warning: null };
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Could not queue the scrape.";
-    return { ...EMPTY, error: userError("run_competitor_now_failed", message, "Couldn't start the check. Try again in a moment.", { competitorId }) };
+    return { ...EMPTY, error: userError("run_competitor_now_failed", error, "Couldn't start the check. Try again in a moment.", { competitorId }) };
   }
 }
 
@@ -593,9 +611,7 @@ export async function deleteCompetitor(competitorId: string): Promise<Competitor
     try {
       await clearSchedule("start_scrape", competitorId);
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Could not clear the schedule.";
-      console.error(JSON.stringify({ event: "delete_competitor_clear_schedule_failed", competitorId, error: message }));
-      return { ...EMPTY, error: "Couldn't stop its schedule, so nothing was deleted. Try again." };
+      return { ...EMPTY, error: userError("delete_competitor_clear_schedule_failed", error, "Couldn't stop its schedule, so nothing was deleted. Try again.", { competitorId }) };
     }
   }
 

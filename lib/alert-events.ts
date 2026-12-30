@@ -39,6 +39,39 @@ export const EVENT_BADGE: Record<AlertEvent, string | null> = {
   first_check: null,
 };
 
+/** Why it is not known whether a competitor is advertising something. */
+export type NoAdsReason =
+  /** Ad checks are switched off for the brand, or this month's are used up. */
+  | "off"
+  | "limit"
+  /** No Facebook page is known, and a search of the library found nothing. */
+  | "no_page"
+  /** The library returned nothing at all, which could also mean it could not be read. */
+  | "empty"
+  /** There were more ads than were read, and none of those matched. */
+  | "too_many"
+  /** They run ads filled in from their product feed, so what each one shows cannot be told. */
+  | "catalogue"
+  | "failed";
+
+/** What Meta's Ad Library says about the thing that changed (lib/ads/match.ts). */
+export type AdFacts = {
+  /** "unavailable" is never the same as "none": it means nobody knows. */
+  status: "found" | "none" | "unavailable";
+  reason?: NoAdsReason;
+  count?: number;
+  /** There may be more than `count`. */
+  at_least?: boolean;
+  /** Up to three opening lines, in the competitor's own words. */
+  hooks?: string[];
+  /** When the oldest of them started, as a date. */
+  since?: string;
+  /** One of the ads, in Meta's library. */
+  url?: string;
+  /** They are paying to send people to a page that sells nothing. */
+  dead_end?: "sold_out" | "missing";
+};
+
 /** The measurements behind an alert, stored as JSON on `alerts.facts`. Only what applies is present. */
 export type AlertFacts = {
   /** Set when one alert covers several products. */
@@ -62,6 +95,12 @@ export type AlertFacts = {
   held_since?: string;
   /** The first check stopped before the end of the store. */
   store_partly_read?: boolean;
+  /** Set when their ads were looked at for this change. */
+  ads?: AdFacts;
+  /** Whether their product page opened when we checked, before saying it sold out. */
+  page_check?: "opened" | "not_opened";
+  /** How many units their store showed before and now. Only the few stores that show it. */
+  stock?: { before: number; now: number; since: string };
   /** The severity the rules gave before it was found to touch none of the owner's main products. */
   lowered_from?: "high" | "medium" | "low";
 };
@@ -99,10 +138,64 @@ export function moveChannelLabel(channel: string | null | undefined): string | n
   return channel && Object.hasOwn(CHANNEL_LABEL, channel) ? CHANNEL_LABEL[channel as SalesChannel] : null;
 }
 
+export type AdBadge = { label: string; tone: "alert" | "calm" | "unknown" };
+
+/** The ad half of an alert's label, or null when ads were never part of the question. */
+export function adBadge(facts: AlertFacts | null | undefined): AdBadge | null {
+  const ads = facts?.ads;
+  if (!ads) return null;
+  if (ads.status === "none") return { label: "No matching ads", tone: "calm" };
+  if (ads.status === "unavailable") return { label: "Ads not checked", tone: "unknown" };
+  if (ads.dead_end === "sold_out") return { label: "Ads to a sold-out page", tone: "alert" };
+  if (ads.dead_end === "missing") return { label: "Ads to a missing page", tone: "alert" };
+  return { label: "Active ads", tone: "alert" };
+}
+
+const WHY_NOT_CHECKED: Record<NoAdsReason, string> = {
+  off: "Ad checks are switched off for your account.",
+  limit: "This month's ad checks are used up.",
+  no_page: "Add their Facebook page under Competitors to check.",
+  empty: "Meta's library returned nothing for them, which may only mean it couldn't be read.",
+  too_many: "They run more ads than we read, and none of those we read point to this.",
+  catalogue: "Some of their ads are filled in from their whole catalogue, so we can't tell what those show.",
+  failed: "The lookup didn't work this time.",
+};
+
+const dayAndMonth = (iso: string) =>
+  new Date(iso).toLocaleDateString("en", { day: "numeric", month: "short", timeZone: "UTC" });
+
+/** What is known about their ads, in a sentence or two. "Not known" always says why. */
+export function adLines(ads: AdFacts, event?: string | null): string[] {
+  const subject = event === "promotion" ? "this sale" : "this product";
+  if (ads.status === "none") return [`None of their active Meta ads point to ${subject}, so this looks like a quiet change.`];
+  if (ads.status === "unavailable") {
+    return [`We don't know whether they are advertising ${subject}. ${WHY_NOT_CHECKED[ads.reason ?? "failed"]}`];
+  }
+  const count = ads.count ?? 1;
+  const lines = [
+    `${ads.at_least ? "At least " : ""}${count} active Meta ${count === 1 ? "ad points" : "ads point"} to ${subject}${
+      ads.since ? `, ${count === 1 ? "running" : "the oldest running"} since ${dayAndMonth(ads.since)}` : ""
+    }.`,
+  ];
+  if (ads.dead_end) {
+    lines.push(
+      ads.dead_end === "sold_out"
+        ? "They are paying to send shoppers to a page with nothing to buy."
+        : "They are paying to send shoppers to a page that no longer opens.",
+    );
+  }
+  return lines;
+}
+
 /** The facts worth a line of their own beside the evidence. */
 export function factLines(alert: { event?: string | null; facts?: AlertFacts | null }): string[] {
   const facts = alert.facts ?? {};
-  const lines: string[] = [];
+  const lines: string[] = facts.ads ? adLines(facts.ads, alert.event) : [];
+  if (facts.page_check === "opened") lines.push("We opened their product page to confirm this.");
+  if (facts.page_check === "not_opened") lines.push("Their store wouldn't let us open the product page to double-check.");
+  if (facts.stock) {
+    lines.push(`Their store showed ${facts.stock.before} left on ${dayAndMonth(facts.stock.since)} and ${facts.stock.now} now.`);
+  }
   if (facts.also_discounting?.length) {
     lines.push(`Also discounting this category in the last 48 hours: ${facts.also_discounting.join(", ")}.`);
   }
@@ -113,6 +206,12 @@ export function factLines(alert: { event?: string | null; facts?: AlertFacts | n
     );
   }
   if (facts.held_since) lines.push(`The lower price was first seen on ${facts.held_since.slice(0, 10)} and has not gone back up.`);
-  if (alert.event === "removal") lines.push("Missing from the store in checks at least 48 hours apart.");
+  if (alert.event === "removal") {
+    lines.push(
+      facts.ads?.dead_end === "missing"
+        ? "Its page no longer opens. We told you straight away because of the ads, without waiting 48 hours to be sure."
+        : "Missing from the store in checks at least 48 hours apart.",
+    );
+  }
   return lines;
 }
