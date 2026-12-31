@@ -12,8 +12,12 @@ const nextConfig: NextConfig = {
    * through it, and it has had several serious security holes.
    */
   images: { unoptimized: true },
-  /** The old address of the limits page. */
-  redirects: async () => [{ source: "/pricing", destination: "/limits", permanent: true }],
+  /** Pages that have become part of another one. */
+  redirects: async () => [
+    { source: "/pricing", destination: "/account", permanent: true },
+    { source: "/limits", destination: "/account", permanent: true },
+    { source: "/intelligence", destination: "/alerts", permanent: true },
+  ],
   headers: async () => [{ source: "/:path*", headers: SECURITY_HEADERS }],
 
   /**

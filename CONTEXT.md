@@ -22,6 +22,14 @@ _Avoid_: Tier, plan, segment
 One of the operator's own products they say matters most, chosen from their store or typed in. Never a competitor's product.
 _Avoid_: Hero SKU, monitored product
 
+**Product Costs**:
+What one of the operator's Main Products costs them, and the lowest profit or price they accept. Optional, and seen by nobody else: never in a model call, a message or a link.
+_Avoid_: Margin (a rough band the operator picks), COGS
+
+**Profit Calculator**:
+The page and window that work out, in code, what keeping the price, matching a competitor or selling a pack would leave the operator.
+_Avoid_: Recommendation (it gives figures, not advice)
+
 **Monitoring Scope**:
 Which of a competitor's products the owner chose to monitor: a number of them, the whole store, or specific ones. Decided before anything is collected.
 _Avoid_: Product limit, scan size
@@ -39,7 +47,7 @@ An operator-facing record of a commercially meaningful change found by Signal Ev
 _Avoid_: Event, notification, Delivery (that is the message about it)
 
 **Digest**:
-An AI-written briefing that summarizes recent Alerts and recommends the operator's next action. Written on request, or each morning while a competitor has automatic checks on.
+An AI-written briefing that summarizes recent Alerts and recommends the operator's next action. Written only on request.
 _Avoid_: Report, email
 
 **Weekly Digest**:
@@ -70,6 +78,10 @@ _Avoid_: Guardrail (that is a check in code)
 One look at a competitor in Meta's public Ad Library, made only for a new sale or a sold-out product. Its result is part of the Alert. "Not checked" is never the same as "no ads".
 _Avoid_: Ad scan, ad signal
 
+**Sale History**:
+How often a competitor put the same products on sale in the last 90 days, as far as our checks saw. "First" always means the first we saw, unless we watched closely for all 90.
+_Avoid_: Promo calendar
+
 **Delivery**:
 One message to one place, an email address or a Slack channel, sent once.
 _Avoid_: Notification, Alert (an Alert exists whether or not it was sent)
@@ -79,8 +91,8 @@ The one question an operator is asked about an Alert, a day after they did somet
 _Avoid_: Survey, reminder
 
 **Review Brief**:
-What a competitor's unhappy customers complain about, from its 1 to 3 star reviews, with an angle for the operator's own ads. Monthly at most, never urgent.
-_Avoid_: Review sentiment (a signal nobody collects yet), Alert
+What a competitor promises out loud in its video ads beside what its unhappy buyers say on Reddit and in 1 to 3 star reviews, with wording for the operator's own ads. Monthly at most, never urgent. Called "Real talk" on screen.
+_Avoid_: Review sentiment (a signal nobody collects yet), Alert, Counter-script
 
 **Key Product**:
 A competitor's product whose changes rank higher: one the owner picked, any product when they monitor 10 or fewer, or a likely bestseller.

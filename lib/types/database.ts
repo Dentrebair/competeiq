@@ -997,6 +997,10 @@ export interface Database {
         Args: { max_age?: string };
         Returns: number;
       };
+      request_access: {
+        Args: { p_email: string; p_store: string | null };
+        Returns: boolean;
+      };
       request_review_brief: {
         Args: { p_competitor: string };
         Returns: { brief_id: string | null; outcome: "unknown" | "off" | "saved" | "limit" | "claimed" }[];

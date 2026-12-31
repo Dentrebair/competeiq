@@ -1,7 +1,7 @@
 ## Project: REAL-LEAD
 
 ### What it is
-Competitor intelligence platform for ecommerce and D2C brands. A few invited brands share one app, each with its own login and data (ADR-0011). Monitors competitor websites 24/7 and delivers AI-interpreted alerts when something commercially meaningful changes — price drops, catalog launches, promotions, ad creatives, website changes, newsletter campaigns.
+Competitor intelligence platform for ecommerce and D2C brands. A few invited brands share one app, each with its own login and data (ADR-0011). Monitors competitor websites 24/7 and delivers alerts when something commercially meaningful changes, with AI help on request — price drops, catalog launches, promotions, ad creatives, website changes, newsletter campaigns.
 
 ### Stack
 - Next.js 16.4.6 (App Router, Turbopack) + React 19.2 + Tailwind CSS v4
@@ -12,11 +12,9 @@ Competitor intelligence platform for ecommerce and D2C brands. A few invited bra
   Website Change Monitor are still `coming_soon` in `lib/signals.ts`)
 - Gemini (Google) for every model call, through one small client, `lib/gemini.ts`
   (plain `fetch` against the Interactions API). Two tiers: *standard*
-  (`gemini-3.8-flash`: discovery, reading a change into a summary) and *reasoning*
-  (`gemini-4-carbon`: alert analysis, chat, the briefing). Automated calls run in the
-  worker; operator-facing ones (chat, analysis, discovery) in the app. The prompts
-  are in `docs/n8n-claude-calls.md` (written when the model was Claude; the text is
-  unchanged and the parity test pins it). The product used to call Claude, so older
+  (`gemini-3.8-flash`: discovery, sorting complaints and categories) and *reasoning*
+  (`gemini-4-carbon`: alert analysis, chat, the briefing). **Every call is one an owner
+  asked for (ADR-0015).** The old alert prompt is in `docs/n8n-claude-calls.md`, for history only. The product used to call Claude, so older
   rows and docs say so. `gemini-4-argon` was the reasoning model until Google retired it
   on 15 December 2026. Keep the reasoning tier at *low* thinking: at high, `gemini-4-carbon`
   thought for three minutes on one alert, cost about $0.38 and never answered.
@@ -54,7 +52,7 @@ repo's own code, not an external orchestrator.
 Worker's own pg-boss cron (per competitor, ADR-0005)
   └─ start_scrape ─> runs the Apify Actor directly
        └─ ACTOR.RUN.SUCCEEDED webhook ─> /api/webhooks/apify ─> enqueue process_apify_run
-            └─ diff vs previous Baseline ─> model ─> writes alerts + Baseline to Supabase
+            └─ diff vs previous Baseline ─> fixed rules ─> writes alerts + Baseline to Supabase
                                                           │
 browser <──── Supabase Realtime (WebSocket) ──────────────┘
   app ──── enqueue (pg-boss insert, as pipeline_intake) ────> worker   (outbound only)
@@ -79,9 +77,9 @@ the webhook body.
   to `scrape_runs` as a failed row with a `blocked:` id (`lib/scrape-runs.ts`),
   so the card shows why. A bot-protection warning does not block — Apify's
   proxies are a different network from ours.
-- *(app, not the worker)* `/api/analysis` — "Generate options" / "Go deeper". Streams
-  the reasoning model's own step titles ("Evaluating the Options") as it works
-  through the analysis, then saves it. A route rather than a server action
+- *(app, not the worker)* `/api/analysis` — "What it means for me" or "What I could do" under
+  AI inference. Takes the alert and which of the two (`part`), and writes and saves only that. Streams
+  the reasoning model's own step titles ("Evaluating the Options") as it works. A route rather than a server action
   for the same reason chat is: an action returns once, and a button that only says
   "working…" reads as broken. Shared client side by `useAnalysis` and
   `AnalysisProgress`.
@@ -103,22 +101,23 @@ the webhook body.
 - `process_apify_run` — keeps the monitored products (`applyScope`), applies the
   rules in `lib/pipeline/growth-rules.ts` (ADR-0008) against the Baseline, opens the page of a
   product that looks sold out and looks a new sale or sell-out up in Meta's Ad Library
-  (`worker/evidence.ts`, `lib/ads/`), has the standard model
-  write each change's summary (structured JSON, low thinking), writes alerts +
-  Baseline in one transaction. With no key configured the alerts are still saved,
-  unclassified, rather than retried or lost.
-- `daily_briefing` — 06:00 UTC, set up by the worker. Starts `generate_digest` only while a
-  competitor has `auto_check` on and something needing attention arrived since the last
-  briefing. With every switch off, which is the default, it does nothing.
-- `generate_digest` — the reasoning model with a JSON schema. About ten seconds.
+  (`worker/evidence.ts`, `lib/ads/`), adds sale history and shipping (`worker/offers.ts`), writes alerts +
+  Baseline in one transaction. **It calls no model.** `alerts.summary` is a sentence from
+  `whatChanged()` (`lib/alert-facts.ts`), and the AI columns stay empty.
+- `generate_digest` — the reasoning model with a JSON schema. About ten seconds. Only from the
+  button on Reports, and only from unread changes at stores still followed, never a first check:
+  the SQL in `worker/db/briefings.ts` and `tabOf()` in `lib/overview.ts` must agree. (`daily_briefing`
+  is gone, and the worker unschedules it when it starts.)
 - `send_message` — one email or Slack message for the alerts of one check, or a test message.
   `worker/deliver.ts` claims a row in `deliveries` first, so nothing is sent twice. Written by
   `lib/notify/`, which knows nothing about the database.
 - `record_action` — what an owner did through a link in a message. Queued by `/api/go`, which
   trusts only the signed claim in the link (`lib/notify/links.ts`).
 - `send_follow_ups` — hourly. Asks once how an alert went, a day after the owner did something
-  with it, sends Monday's summary, and starts review briefs that are due. Never starts a check.
-- `build_review_brief` — reads a competitor's 1 to 3 star reviews and has the model group them.
+  with it, and sends Monday's summary. Starts no check and no AI.
+- `build_review_brief` — "Real talk" on Reports (ADR-0014). What people on Reddit say about a competitor, and
+  how its longest-running video ads open (`worker/listen.ts`, through ScrapeCreators, only with a key), then its
+  1 to 3 star reviews when Reddit is quiet. The model groups them. Code counts people, checks quotes and copies the ad line.
   Off for every brand until `brands.max_review_briefs_per_month` is raised.
 - `record_run_cost` — what a finished Apify run cost, read five minutes after it ends. Apify says
   $0 at the moment a run finishes, so never save the cost from there.
@@ -137,12 +136,10 @@ the webhook body.
   break (a worker restart, exhausted retries, or Apify never resolving
   cleanly all silently broke that chain in production before this existed).
 
-Consequence for the UI, and it is not optional: **login must never block on the
-digest.** The page loads the alert feed from Supabase immediately and renders the
-digest section in a loading state; Realtime replaces it when the row lands. A
-timeout from `requestDigest()` is not meaningful the way it used to be, though —
-enqueuing is a direct database insert, not an HTTP round trip, so it either
-queues the job or throws; there is no ambiguous "maybe it started" case anymore.
+Consequence for the UI, and it is not optional: **no page waits for a digest.** Pages
+load from Supabase at once. A digest is written only when it is asked for on Reports, and
+Realtime shows it when the row lands. Enqueuing is a direct database insert, so `requestDigest()` either queues the
+job or throws. There is no ambiguous "maybe it started" case.
 
 ### Two directions between the app and the worker
 
@@ -161,7 +158,7 @@ worker. Four operator situations, all going through `lib/queue/intake.ts`
 | 1 | Adds a competitor, having chosen what to monitor | `syncCompetitorSchedule()` sets a pg-boss schedule, and `start_scrape` is enqueued for the first check |
 | 2 | Changes monitoring frequency | `syncCompetitorSchedule()` updates it |
 | 3 | Clicks Run Now on a competitor | `runCompetitorNow()` enqueues `start_scrape` |
-| 4 | Logs in with a stale digest (>6h) | `requestDigest()` enqueues `generate_digest` |
+| 4 | Presses "Write a briefing" on Reports | `requestDigest()` enqueues `generate_digest`. Nothing in the app starts one by itself |
 
 1 and 2 share one function — there is no separate endpoint. Run Now acts on a
 competitor, not on one of its signals; there is no per-competitor Apify task
@@ -208,6 +205,8 @@ Run in order; every file is additive and idempotent.
 | `36-pilot-brands.sql` | One brand per login (`brand_members`, `current_brand_id()`), `brand_id` on the older tables, a restrictive "own brand only" rule on every table a login can reach, limits per brand on `brands`, `usage_log` (what checks and AI cost), and `add_pilot_brand()` / `pilot_report()` for the SQL editor. Apply after 35 and right before deploying the app and worker. After re-running any older file, run every later one too, in order: an old file by itself takes back permissions later ones gave. |
 
 | `37-ads-delivery-reviews.sql` | `competitors.facebook_page_url`; monthly limits for ad checks (10) and review briefs (0) and `show_stock_counts` (off) on `brands`; `ad_checks` (worker only), `brand_delivery` (the Slack address can be saved, never read back), `deliveries`, `alert_follow_ups`, `review_briefs`; and `pilot_action_report()` for the SQL editor. Apply after 36 and right before deploying the app and worker. |
+| `38-access-requests.sql` | `access_requests`, who asked for access on the public homepage, and `request_access()`, the only way in: it adds a row for a visitor with no login, at most 200 a day, and never says what is already there. Read it in the SQL editor. Apply after 37 and before sharing the homepage. |
+| `39-calculator.sql` | Lets "opened the profit calculator" count as doing something with an alert (`alert_follow_ups.first_action`). Apply after 38 and before deploying the app and worker. |
 
 > **The original Supabase project was deleted** (found 2026-09-14). A new project
 > is built by running every numbered file in `supabase/` in order (the migrations are additive and idempotent).
@@ -232,15 +231,13 @@ Things that surprise people:
   survives its competitor being deleted.
 - `alerts.severity` and `signal_type` are **free text**, not enums. Use
   `normalizeSeverity()` from `lib/types/database.ts` before styling on severity.
-- Severity is set by fixed rules, never by the model, with one exception: when the model says a
-  change competes with none of the owner's main products it is lowered to low, and
-  `facts.lowered_from` keeps the original. `alertSurface()` (`lib/alert-events.ts`) decides
+- Severity is set by fixed rules (`lib/pipeline/growth-rules.ts`, then `severityWithHistory()` and the page check), never by a model. On alerts from before ADR-0015 a model could lower
+  one that touched none of the owner's main products, and `facts.lowered_from` keeps the original. `alertSurface()` (`lib/alert-events.ts`) decides
   whether an alert needs attention or belongs in the weekly digest.
 - An owner who never discounts, or prefers bundles, is never shown a price cut as advice:
-  `priceCutIn()` checks alerts, briefings, options and drafts in code. An alert whose advice was
-  withheld has an empty `recommended_action`. Chat streams, so there it is only an instruction.
-- `alerts.ai_available = false` means the model call failed — the alert is
-  *unclassified*, not low priority. Never render it as graded.
+  `priceCutIn()` checks readings, briefings, options and drafts in code. Chat streams, so there it is only an instruction.
+- `alerts.ai_available = false` is only on older alerts whose model call failed — the alert is
+  *unclassified*, not low priority. Never render it as graded. New alerts always have a rating.
 - A competitor monitors only the products its owner chose (ADR-0007). `catalog_change`
   can be reported only for the whole store, so use `scopeGap()` before showing it as tracked. Never have
   the scraper read a product by its own link: it reports every one as sold out.
@@ -262,7 +259,7 @@ we monitor" and "what happened". Defined once in `lib/signals.ts`:
 `review_sentiment` · `website_change` · `newsletter` · `inventory_status`
 
 Four are live (price, catalog, promotion, inventory); the rest are `coming_soon` in
-`SIGNAL_AVAILABILITY`. Ad checks and review briefs (ADR-0012) are not signals: one adds proof to
+`SIGNAL_AVAILABILITY`. Ad checks and review briefs (ADR-0012, 0014) are not signals: one adds proof to
 an alert, the other is a monthly report.
 
 `lib/signals.ts` deliberately has **no `server-only` marker and no imports** — the
@@ -294,7 +291,7 @@ this same purpose in the n8n era and are now dropped (`10-cutover-remove-apify.s
 — the worker's schedule lives in `pgboss.schedule`, not on these tables at all.
 
 **Deleting a competitor** (`deleteCompetitor()` in `app/actions/competitors.ts`,
-wired to a confirm in `components/competitors/dialogs.tsx`) does
+wired to a confirm in `components/competitors/competitor-settings.tsx`) does
 the guard the old delete-order trigger used to: `clearSchedule()` first, so a
 deleted competitor can't leave its pg-boss cron firing forever against an id
 that no longer resolves, then the row delete. `alerts.competitor_id` (`SET
@@ -313,11 +310,15 @@ was a mistake" or "gone for good" — alerts survive it (they keep their own
   `requireUser()` first. Proxy does session refresh and an optimistic bounce only.
 - Use `getUser()`, never `getSession()`, on the server. `getSession()` trusts the
   cookie without verifying the JWT.
+  `proxy.ts` alone uses `getClaims()`, which checks the token's signature without asking Supabase and
+  saves a wait before every page. That is safe only because `lib/dal.ts` still asks with `getUser()`
+  before any data is read, so never copy it there. `/login` asks too, or an ended login would loop.
 - RLS is enabled on every table and is not optional — the anon key ships to the
   browser. `snapshots` has RLS on with zero policies; the app must never read it.
 - The app writes through the operator's own session so RLS stays a live backstop.
   It does **not** hold the service role key.
 - Supabase self-signup must stay disabled; logins are created by hand and linked with `add_pilot_brand()` (`docs/pilot-guide.md`). A login with no active brand lands on `/no-brand`.
+- **The homepage is the one page for strangers.** `proxy.ts` shows `/welcome` at `/` to anybody without a login, and an owner still gets the Overview there. It is also the only page search engines may list. `requestAccess()` (`app/actions/access.ts`) is the only action that needs no login.
 - Supabase Realtime drives live updates. No polling from the frontend.
 - **Several brands share the database, kept apart by row-level security (ADR-0011).** A new table a login can reach needs a `brand_id` (or a parent that has one) and an "own brand only" restrictive policy: `test/queue/brand-isolation.integration.test.ts` fails without them. App queries need no brand filter, and must never take a brand id from a request.
 - **The worker and the job queue go around those rules.** Every worker query names its brand, taken from the competitor, digest or Blueprint in hand. Before the app queues or unschedules anything by id, it reads that id through the owner's session.
@@ -327,16 +328,35 @@ was a mistake" or "gone for good" — alerts survive it (they keep their own
 - Raw errors never reach owners. Log them and show a sentence from `userError()` or a `ShownError` (`lib/user-messages.ts`).
 - Every page gets a fresh nonce and a Content-Security-Policy in `proxy.ts` (`lib/security-headers.ts`), so an inline script needs that nonce, and a new outside address needs adding there.
 - Next's image optimizer is switched off in `next.config.ts`: it is a public endpoint with a history of serious holes, and nothing here uses it.
-- No plan names or prices in code. Limits are on `brands` (per brand) or in `lib/quotas.ts` (the same for all), and owners see theirs at `/limits`.
+- **An owner's costs never leave their own pages (ADR-0013).** `hero_products[].costs` is never put in a model call, a message, a link or a log: `test/calculator/privacy.test.ts` checks it. The model is told only that matching would break a limit (`limitNote`), and code rejects that advice (`postureFor`). All profit figures come from `lib/calculator/margin.ts`, never from a model.
+- `/calculator` is public and needs no login. It may be given public facts only (`CalculatorStart`). Filling in saved costs there after signing in is not built yet.
+- The facts about an offer (`lib/offer-facts.ts`: buy button, sale history, shipping, ad mismatch) each have a way to say "we could not tell". Never say "first sale in 90 days" unless `full` is set.
+- No plan names or prices in code. Limits are on `brands` (per brand) or in `lib/quotas.ts` (the same for all), and owners see theirs at `/account`.
 - `lib/store-reader.ts` `get()` is the only way to fetch an address a person typed. It refuses private networks, redirects included.
 
 ### Where interface code goes
-- `components/ui/` holds the shared parts: `button`, `field`, `choice-chip`, `notice`, `dialog`, `meter`, `chips`. Use them instead of styling a new button or box.
+- `components/ui/` holds the shared parts: `button`, `field`, `choice-chip`, `segmented`, `fold`, `split`, `link-row`, `tag`, `notice`, `dialog`, `meter`, `chips`, `avatar`, `centered`, `empty`, `broken`, `icon`, `hue`, `brand`. Use them instead of styling a new button or box.
+- **The look: electric blue, white cards, a yellow dot.** The owner asked for the font, colours and elements of novation.be (30 December 2026), and nothing else from it: no pictures and no wording. Every page opens on `bg-hero` with a small capital label, a heavy heading that ends in a yellow dot (`<Headline>`), one line and at most two buttons (`bright`, then `clear`). The first card overlaps its lower edge. Cards are `Panel` (or `CARD`): white with a hairline, on warm off-white. Corners are nearly square (4px on buttons, 10px on cards). Labels are small capital rectangles (`Tag`). Folds open with a plus. Big numbers are thin. Links are underlined, and one that leaves the page ends in an arrow.
+- Headings are Outfit (`font-display`, on every `h1` and `h2`) and text is Inter, both through `next/font` in `app/fonts.ts`, which serves them from our own address. Give `PageHeader`, `PanelHeading`, `Dialog`, `Empty` and `PLACES` their headings without a full stop: `<Headline>` adds the dot, and leaves a question alone.
+- The same look goes past the pages. A window (`Dialog`) and the chat open on a blue strip (`WindowHeader`). A page with nothing on it is an `Empty`. A page that breaks is `app/(app)/error.tsx`, or `Broken` when the menu is gone too, and neither ever shows what broke. The tab and phone icons (`app/icon.svg`, `favicon.ico`, `apple-icon.png`) are `BrandMark`, so redraw all of them together.
+- Full strength is for the opening blue, the main button (`primary`) and `danger` (the unread count, confirming a removal). Everything else is a light tint with coloured icons and text (`-soft`, `-wash`, `-ink`), because the owner found strong colours too dark. The bright strength (`bg-red`) is only for bars, dots and switches. Icons stay small: 28px squares in rows, 36px beside a change. Tokens are in `app/globals.css`, each written once as `light-dark(light, dark)`. The owner picks light, dark or automatic on Account (`theme-choice.tsx`). Alert emails repeat the colours in `lib/notify/email.ts`.
+- **Every colour has a job**, listed in `components/ui/hue.ts`: red is high or removed, amber medium or "not yet", green low, good news or starting a check, purple written by AI, blue the ordinary next step. The other five only tell pages, competitors and kinds of change apart, so never use them for how serious something is. Pick a colour by name (`tone="green"`, `hue="teal"`), never with a raw class. Text on every colour passes 4.5:1 in light and dark: check it again when changing one.
+- Icons are drawn in `components/ui/icon.tsx`. Each page's name, heading, line, icon and colour are in `components/places.ts`, which the menu and `PageHeader` both read.
+- The homepage is `app/welcome/page.tsx`, with its parts in `components/home/`. It may only claim what the app does today, so change both together. Its example stores are made up and say so (`examples.ts`). It leaves out prices, because none are set, and email and Slack alerts, until a real one has been sent.
+- Five places in the menu, the most a phone's bottom bar holds: Overview, Alerts, Competitors, Reports, Store setup (`components/app-nav.tsx`). On a computer it is a white bar that stays at the top, and its parts give way by the bar's own width when the chat narrows it. Account sits behind the initials, and the Launch Blueprint is a sixth on a computer and a link on the Overview on a phone. Before adding a page, look for one it belongs on.
 - Page layout comes from `components/page-header.tsx` (`PageHeader`, `PageBody`, `Panel`, `PanelHeading`).
 - The page area is a CSS container, because opening the chat narrows it but not the window. Lay out with `@2xl:`, `@3xl:` and `@5xl:` there, never `md:`, `lg:` or `xl:`.
 - A page that should keep itself up to date uses `components/live-refresh.tsx`. Never show "Live" without a subscription behind it.
 - Dates and prices go through `lib/format.ts`. `Intl`'s `formatRange` spaces text differently in Node and browsers, which breaks the page as it loads.
-- The Competitors screen is split by job in `components/competitors/`, and the worker's SQL by subject in `worker/db/`.
+- **Show little, and let the owner ask for more.** The Overview starts with four numbers that open the page behind them (`at-a-glance.tsx`) and ends with a four-step guide (`guide.tsx`). Between them it works in steps (`components/overview/changes.tsx`): competitors on the left, the open one's changes below it, and one reading on the right (in the list's place on a phone). It opens on the first change, so the right is never blank. `ChangeBrief` shows what was measured: one sentence, then two facts with the rest behind "Read more". Anything already answered or rarely needed is a `Fold` that says its state in a few words ("Automatic checks off"). Keep reading text to `max-w-2xl`, never the full page width. The model is held to 14 words a point (`ANALYSIS_SCHEMA`).
+- **Nothing AI-written appears until somebody picks it (ADR-0015).** Each change has one closed purple part, `AiInference` (`components/alerts/ai-inference.tsx`), with a choice of what to write. Before adding a model call anywhere, find the click that asks for it. No check, timer, page load, email or Slack message may start one or show its text.
+- One option at a time: `NextStep` (`components/alerts/next-step.tsx`) shows one and writes others only when "Show another option" is pressed. Proof and rating go in a `Fold` (`components/ui/fold.tsx`).
+- One change reads the same everywhere: `AlertReading` (`components/alerts/alert-reading.tsx`) is the right-hand side of both Overview and Alerts. The old Intelligence page is part of Alerts now.
+- What still waits for the owner is `needsAttention()` for a competitor in `followedBy()` (`lib/overview.ts`). The menu badge, the Overview and the "Important" tab all count with those, so they always agree. `tabOf()` there is the one rule for Important, Smaller and Earlier. Alerts of a store no longer followed are under "Earlier".
+- The first check of a store is not a change. Use `isFirstCheck()` before counting or listing alerts as moves.
+- `text-ink-muted` and `text-ink-faint` are dark on purpose: owners found the paler greys hard to read. Do not fade text with `opacity`.
+- The Competitors screen is one card per store (`competitor-card.tsx`), with `competitor-settings.tsx` and the change history folded inside it. It is split by job in `components/competitors/`, and the worker's SQL by subject in `worker/db/`.
+- **A click must answer at once.** `app/(app)/loading.tsx` shows the page's heading and an outline while its data loads. A database question takes about 0.2 seconds from far away, so a page asks everything together after `requireUser()`, never one after another (`readReadings()` takes no alert ids for that reason).
 
 ### Next 16 conventions (differ from 14/15 — check before writing code)
 Read `node_modules/next/dist/docs/` for anything uncertain; `AGENTS.md` is
@@ -368,6 +388,7 @@ GEMINI_REASONING_MODEL   # optional — reasoning-tier model id
 APIFY_API_TOKEN          # worker service only
 APP_URL                  # worker service only — the WEB app's public URL, not the worker's
 META_ADS_ACTOR           # worker, optional — another Apify scraper for Meta's Ad Library
+SCRAPECREATORS_API_KEY   # worker, optional — Reddit and spoken video ads for review briefs
 LINK_SIGNING_SECRET      # both services, same value, 32+ characters — signs links in messages
 RESEND_API_KEY           # worker service only — email
 EMAIL_FROM               # worker service only — the sender, on a domain verified in Resend
@@ -417,10 +438,9 @@ Shopify store — proof the pipeline distinguishes a real scrape failure from
   `components/competitors/run-progress.tsx`, reading `scrape_runs` over
   Realtime) — running → processing → succeeded/failed, not just a click that
   might have done something.
-- Pause/resume is a one-click toggle directly on each competitor's card, not
-  just inside the detail panel.
-- A failing signal's `last_error` expands in place instead of only being
-  readable in a hover tooltip.
+- Pause is under Settings on each competitor's card, and Resume is on the card itself
+  while it is paused.
+- A failing signal's `last_error` is written on the card, never only in a hover tooltip.
 - Hard delete (`deleteCompetitor()`), two-click confirm, clears the schedule
   before the row delete.
 - Structured JSON logs (`console.error`/`log()`) added at every stage of
@@ -471,8 +491,8 @@ and sending through Resend and Slack. Check the first real result of each by han
 
 ### Handoff docs
 - `docs/pilot-guide.md` — adding, watching, changing and ending a pilot brand
-- `docs/n8n-claude-calls.md` — the Claude prompts and schemas, ported verbatim
-  into `lib/pipeline/interpretation-prompt.ts` and `lib/pipeline/digest-prompt.ts`
+- `docs/n8n-claude-calls.md` — the old Claude prompts and schemas. The briefing's is ported
+  verbatim into `lib/pipeline/digest-prompt.ts`. The alert one is no longer used
 - `docs/WF-03-handoff.md`, `docs/wiring-app-to-n8n.md` — written for the n8n
   session; historical only, since there is no more n8n session to hand off to
 

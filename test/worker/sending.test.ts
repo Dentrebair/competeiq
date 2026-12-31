@@ -10,7 +10,7 @@ vi.mock("@/worker/db/messages", () => ({
   ...db,
   channelsOf: (to: { email: string | null; slack_webhook: string | null }) => [...(to.email ? ["email"] : []), ...(to.slack_webhook ? ["slack"] : [])],
 }));
-const reviews = vi.hoisted(() => ({ requestDueBriefs: vi.fn(), getFreshBriefs: vi.fn() }));
+const reviews = vi.hoisted(() => ({ getFreshBriefs: vi.fn() }));
 vi.mock("@/worker/db/reviews", () => reviews);
 const queue = vi.hoisted(() => ({ enqueueFromWorker: vi.fn() }));
 vi.mock("@/worker/queue-client", () => queue);
@@ -48,7 +48,7 @@ beforeEach(() => {
   db.getDestinations.mockResolvedValue([BOTH]);
   db.getAlerts.mockResolvedValue([alert(1), alert(2)]);
   db.claimDeliveries.mockImplementation(async (_b, channel, _k, items: { dedupeKey: string }[]) => items.map((m, i) => ({ id: `${channel}-${i}`, dedupe_key: m.dedupeKey })));
-  for (const read of [db.getAlertsToAskAbout, db.getAlertsActedOn, db.getAlertsBetween, reviews.requestDueBriefs, reviews.getFreshBriefs]) read.mockResolvedValue([]);
+  for (const read of [db.getAlertsToAskAbout, db.getAlertsActedOn, db.getAlertsBetween, reviews.getFreshBriefs]) read.mockResolvedValue([]);
   db.askedRecently.mockResolvedValue(false);
   answer(() => 200);
 });
@@ -161,9 +161,8 @@ describe("the hourly follow-ups", () => {
     expect(db.markAsked).toHaveBeenCalledExactlyOnceWith("b2", [5]);
   });
 
-  it("queues the review briefs that are due, and never a check of a store", async () => {
-    reviews.requestDueBriefs.mockResolvedValue(["r1"]);
+  it("starts nothing: no check of a store, and nothing for AI to write", async () => {
     await sendFollowUps([], tuesday);
-    expect(queue.enqueueFromWorker.mock.calls).toEqual([["build_review_brief", { briefId: "r1" }, { singletonKey: "r1" }]]);
+    expect(queue.enqueueFromWorker).not.toHaveBeenCalled();
   });
 });

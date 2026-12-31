@@ -53,7 +53,7 @@ describe("useAnalysis", () => {
     const onAnalysed = vi.fn();
     const { result } = renderHook(() => useAnalysis(7, onAnalysed));
 
-    act(() => result.current.start());
+    act(() => result.current.start("meaning"));
     expect(result.current.status).toBe("running");
     expect(result.current.startedAt).not.toBeNull();
 
@@ -77,7 +77,7 @@ describe("useAnalysis", () => {
 
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("/api/analysis");
-    expect(JSON.parse(init.body)).toEqual({ alertId: 7 });
+    expect(JSON.parse(init.body)).toEqual({ alertId: 7, part: "meaning" });
   });
 
   it("does not list the same step twice in a row", async () => {
@@ -85,7 +85,7 @@ describe("useAnalysis", () => {
     fetchMock.mockResolvedValue(live.response);
     const { result } = renderHook(() => useAnalysis(7, vi.fn()));
 
-    act(() => result.current.start());
+    act(() => result.current.start("meaning"));
     act(() => {
       live.send({ type: "phase", title: "Analyzing the Deal" });
       live.send({ type: "phase", title: "Analyzing the Deal" });
@@ -101,7 +101,7 @@ describe("useAnalysis", () => {
     const onAnalysed = vi.fn();
     const { result } = renderHook(() => useAnalysis(7, onAnalysed));
 
-    act(() => result.current.start());
+    act(() => result.current.start("meaning"));
     const line = `${JSON.stringify({ type: "done", analysis: ANALYSIS })}\n`;
     act(() => {
       live.sendRaw(line.slice(0, 15));
@@ -118,7 +118,7 @@ describe("useAnalysis", () => {
     const onAnalysed = vi.fn();
     const { result } = renderHook(() => useAnalysis(7, onAnalysed));
 
-    act(() => result.current.start());
+    act(() => result.current.start("meaning"));
     act(() => {
       live.send({ type: "error", message: "Gemini stopped the reply: quota exceeded" });
       live.close();
@@ -131,7 +131,7 @@ describe("useAnalysis", () => {
     // Trying again clears the old error and runs again.
     const second = liveResponse();
     fetchMock.mockResolvedValue(second.response);
-    act(() => result.current.start());
+    act(() => result.current.start("meaning"));
     expect(result.current.error).toBeNull();
     expect(result.current.status).toBe("running");
     act(() => second.close());
@@ -144,13 +144,13 @@ describe("useAnalysis", () => {
     const onAnalysed = vi.fn();
     const { result } = renderHook(() => useAnalysis(7, onAnalysed));
 
-    act(() => result.current.start());
+    act(() => result.current.start("meaning"));
     act(() => {
       live.send({ type: "phase", title: "Analyzing the Deal" });
       live.close();
     });
 
-    await waitFor(() => expect(result.current.error).toMatch(/ended unexpectedly/));
+    await waitFor(() => expect(result.current.error).toMatch(/stopped before it was finished/));
     expect(onAnalysed).not.toHaveBeenCalled();
   });
 
@@ -160,7 +160,7 @@ describe("useAnalysis", () => {
     );
     const { result } = renderHook(() => useAnalysis(7, vi.fn()));
 
-    act(() => result.current.start());
+    act(() => result.current.start("meaning"));
 
     await waitFor(() => expect(result.current.error).toContain("GEMINI_API_KEY"));
     expect(result.current.status).toBe("idle");
@@ -170,16 +170,16 @@ describe("useAnalysis", () => {
     fetchMock.mockResolvedValue(new Response("<html>bad gateway</html>", { status: 502 }));
     const { result } = renderHook(() => useAnalysis(7, vi.fn()));
 
-    act(() => result.current.start());
+    act(() => result.current.start("meaning"));
 
-    await waitFor(() => expect(result.current.error).toBe("The analysis failed (502)."));
+    await waitFor(() => expect(result.current.error).toBe("That didn't work (502)."));
   });
 
   it("reports a network failure", async () => {
     fetchMock.mockRejectedValue(new Error("Failed to fetch"));
     const { result } = renderHook(() => useAnalysis(7, vi.fn()));
 
-    act(() => result.current.start());
+    act(() => result.current.start("meaning"));
 
     await waitFor(() => expect(result.current.error).toBe("Failed to fetch"));
     expect(result.current.status).toBe("idle");
@@ -191,9 +191,9 @@ describe("useAnalysis", () => {
     const { result } = renderHook(() => useAnalysis(7, vi.fn()));
 
     act(() => {
-      result.current.start();
-      result.current.start();
-      result.current.start();
+      result.current.start("meaning");
+      result.current.start("meaning");
+      result.current.start("meaning");
     });
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -210,7 +210,7 @@ describe("useAnalysis", () => {
     });
     const { result, unmount } = renderHook(() => useAnalysis(7, vi.fn()));
 
-    act(() => result.current.start());
+    act(() => result.current.start("meaning"));
     await waitFor(() => expect(signal).toBeDefined());
     unmount();
 
@@ -225,7 +225,7 @@ describe("useAnalysis", () => {
     hold.wait = () => new Promise<void>((resolve) => (release = resolve));
     const { result } = renderHook(() => useAnalysis(7, onAnalysed));
 
-    act(() => result.current.start());
+    act(() => result.current.start("meaning"));
     await waitFor(() => expect(result.current.status).toBe("running"));
     live.send({ type: "done", analysis: ANALYSIS });
     live.close();
@@ -249,7 +249,7 @@ describe("useAnalysis", () => {
     const onAnalysed = vi.fn();
     const { result } = renderHook(() => useAnalysis(7, onAnalysed));
 
-    act(() => result.current.start());
+    act(() => result.current.start("meaning"));
     await waitFor(() => expect(signal).toBeDefined());
     act(() => result.current.stop());
 
@@ -259,7 +259,7 @@ describe("useAnalysis", () => {
 
     // And it can be started again afterwards.
     fetchMock.mockImplementation(async () => liveResponse().response);
-    act(() => result.current.start());
+    act(() => result.current.start("meaning"));
     await waitFor(() => expect(result.current.status).toBe("running"));
   });
 
@@ -270,7 +270,7 @@ describe("useAnalysis", () => {
     const second = vi.fn();
     const { result, rerender } = renderHook(({ cb }) => useAnalysis(7, cb), { initialProps: { cb: first } });
 
-    act(() => result.current.start());
+    act(() => result.current.start("meaning"));
     rerender({ cb: second });
     act(() => {
       live.send({ type: "done", analysis: ANALYSIS });

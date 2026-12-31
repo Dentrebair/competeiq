@@ -7,7 +7,7 @@ import type { FeedbackReason, FeedbackVerdict } from "@/lib/types/database";
  */
 
 /** Something an owner chose to do. Merely opening an email is never one: mail apps fake that. */
-export const ALERT_ACTIONS = ["copy_draft", "open_channel", "rival_link", "ad_link"] as const;
+export const ALERT_ACTIONS = ["copy_draft", "open_channel", "rival_link", "ad_link", "open_calculator"] as const;
 export type AlertAction = (typeof ALERT_ACTIONS)[number];
 export const isAlertAction = (value: unknown): value is AlertAction => (ALERT_ACTIONS as readonly unknown[]).includes(value);
 
@@ -16,7 +16,7 @@ export type FollowUpQuestion = "how" | "result";
 export type FollowUpAnswer = "acted_on" | "no_time" | "not_relevant" | "drove_results" | "no_results";
 
 export const FOLLOW_UP: Record<FollowUpQuestion, { question: string; answers: FollowUpAnswer[] }> = {
-  how: { question: "Did you use this suggestion?", answers: ["acted_on", "no_time", "not_relevant"] },
+  how: { question: "Did you act on this?", answers: ["acted_on", "no_time", "not_relevant"] },
   result: { question: "Did it work?", answers: ["drove_results", "no_results"] },
 };
 

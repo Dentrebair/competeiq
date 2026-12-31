@@ -1,6 +1,9 @@
-import { adBadge, eventBadge, factLines, moveChannelLabel } from "@/lib/alert-events";
+import { adBadge, eventBadge, factLines } from "@/lib/alert-events";
+import { whatChanged } from "@/lib/alert-facts";
 import { alertMovement, alertTitle } from "@/lib/alert-title";
-import { isSalesChannel } from "@/lib/merchant-profile";
+import { startFor } from "@/lib/calculator/start";
+import type { HeroProduct } from "@/lib/merchant-profile";
+import { offerTags } from "@/lib/offer-facts";
 import type { Alert } from "@/lib/types/database";
 import { webAddress } from "@/lib/web-address";
 import type { WeeklyDigest } from "@/lib/weekly-digest";
@@ -19,7 +22,7 @@ export interface MessageContext {
 }
 
 const app = ({ appUrl }: MessageContext, path: string) => `${appUrl}${path}`;
-const signed = (ctx: MessageContext, claim: LinkClaim) => `${ctx.appUrl}/go#${linkToken(claim, ctx.secret)}`;
+const signed = (ctx: MessageContext, claim: LinkClaim) => `${ctx.appUrl}${claim.act === "calculate" ? "/calculator" : "/go"}#${linkToken(claim, ctx.secret)}`;
 
 const footer = (ctx: MessageContext, text: string): Message["footer"] => ({
   text,
@@ -32,20 +35,18 @@ const SEVERITY: Record<string, { label: string; tone: Tone }> = {
   medium: { label: "Medium priority", tone: "plain" },
 };
 
-/** The most urgent first: how severe it is, then ads wasted on a dead page, then how much it touches them. */
+/** The most urgent first: how severe it is, then ads wasted on a dead page. */
 export function mostUrgentFirst(alerts: Alert[]): Alert[] {
   const rank = (alert: Alert) => (["critical", "high"].includes(alert.severity) ? 2 : alert.severity === "medium" ? 1 : 0);
   return [...alerts].sort(
     (a, b) =>
       rank(b) - rank(a) ||
       Number(Boolean(b.facts?.ads?.dead_end)) - Number(Boolean(a.facts?.ads?.dead_end)) ||
-      (b.impact_score ?? -1) - (a.impact_score ?? -1) ||
       a.id - b.id,
   );
 }
 
-const openAlert = (ctx: MessageContext, alert: Alert, channel?: string) =>
-  app(ctx, `/alerts?alert=${alert.id}${channel ? `&channel=${channel}` : ""}`);
+const openAlert = (ctx: MessageContext, alert: Alert) => app(ctx, `/alerts?alert=${alert.id}`);
 
 function rivalLinks(ctx: MessageContext, alert: Alert): MessageLink[] {
   const claim = { brandId: ctx.brandId, alertId: alert.id, source: ctx.source, act: "open" as const };
@@ -57,37 +58,34 @@ function rivalLinks(ctx: MessageContext, alert: Alert): MessageLink[] {
   ];
 }
 
-const draftChannel = (alert: Alert) => (isSalesChannel(alert.move_channel) ? alert.move_channel : undefined);
+/** What the calculator may open with: names and prices anyone can see in their store. */
+export type PublicProfile = { hero_products?: HeroProduct[] | null; currency?: string | null };
+
+/** Their sale in the profit calculator, without a login. The owner's costs are never in it. */
+function calculatorLink(ctx: MessageContext, alert: Alert, profile: PublicProfile | null): MessageLink[] {
+  const start = startFor(alert, profile);
+  return start ? [{ label: "Check my profit", href: signed(ctx, { brandId: ctx.brandId, alertId: alert.id, source: ctx.source, act: "calculate", start }) }] : [];
+}
 
 /**
- * One check, one message: the most urgent change in full, any others in a line each. Three
- * parts, always in this order: what changed, what it means for them, one thing to do.
+ * One check, one message: the most urgent change in full, any others in a line each. Only what
+ * was measured. What it means and what to do are written in the app, when they ask (ADR-0015).
  */
-export function alertMessage(ctx: MessageContext, alerts: Alert[]): Message {
+export function alertMessage(ctx: MessageContext, alerts: Alert[], profile: PublicProfile | null = null): Message {
   const [top, ...others] = mostUrgentFirst(alerts);
   const ads = adBadge(top.facts);
   const event = eventBadge(top.event);
-  const where = moveChannelLabel(top.move_channel);
-  const channel = draftChannel(top);
-  const movement = alertMovement(top);
   const title = alertTitle(top);
+  const found = whatChanged(top) ?? top.summary;
 
   const blocks: Block[] = [
-    { kind: "section", label: "1. What changed", text: [movement ? `${movement}.` : null, top.summary].filter(Boolean).join(" "), notes: factLines(top) },
-    {
-      kind: "section",
-      label: "2. Impact on your store",
-      text: top.impact ?? (top.ai_available ? "Nothing specific to your store stood out." : "We couldn't write this part. The change itself is confirmed."),
-    },
-    top.recommended_action
-      ? { kind: "section", label: `3. One recommended move${where ? ` (${where}, about 15 minutes)` : " (about 15 minutes)"}`, text: top.recommended_action }
-      : { kind: "section", label: "3. One recommended move", text: "We have no move to suggest that fits the rules you set. Holding steady is fine." },
+    { kind: "section", label: "What changed", text: found, notes: factLines(top) },
     {
       kind: "links",
       links: [
+        ...calculatorLink(ctx, top, profile),
         ...rivalLinks(ctx, top),
-        ...(channel ? [{ label: `Write the ${where} draft`, href: openAlert(ctx, top, channel) }] : []),
-        { label: "Open in REAL-LEAD", href: openAlert(ctx, top) },
+        { label: "Decide what to do", href: openAlert(ctx, top) },
       ],
     },
   ];
@@ -105,11 +103,12 @@ export function alertMessage(ctx: MessageContext, alerts: Alert[]): Message {
 
   return {
     subject: `${top.competitor_name}: ${title}${others.length ? ` and ${others.length} more` : ""}`,
-    preview: top.recommended_action || top.summary,
+    preview: found,
     tags: [
       ...(SEVERITY[top.severity] ? [SEVERITY[top.severity]] : []),
       ...(event ? [{ label: event, tone: "plain" as const }] : []),
       ...(ads ? [{ label: ads.label, tone: ads.tone === "unknown" ? ("plain" as const) : ads.tone }] : []),
+      ...offerTags(top.facts),
     ],
     title,
     meta: top.competitor_name,
@@ -130,13 +129,12 @@ export function checkInMessage(ctx: MessageContext, alerts: Alert[]): Message {
     tags: [],
     title: one ? "How did it go?" : "How did these go?",
     blocks: [
-      { kind: "text", text: `You opened ${one ? "this alert" : "these alerts"} yesterday. Did you use the suggestion? "No time yet" is a fine answer and is never held against the advice.` },
+      { kind: "text", text: `You opened ${one ? "this alert" : "these alerts"} yesterday. Did you act on ${one ? "it" : "them"}? "No time yet" is a fine answer and is never held against anything.` },
       {
         kind: "list",
         label: one ? "The alert" : "The alerts",
         items: alerts.map((alert) => ({
           text: `${alert.competitor_name}: ${alertTitle(alert)}`,
-          detail: alert.recommended_action || undefined,
           links: [{ label: "Tell us how it went", href: answerLink(ctx, alert, "how") }, { label: "Open", href: openAlert(ctx, alert) }],
         })),
       },

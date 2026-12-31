@@ -5,7 +5,7 @@ import { useEffect, useId, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { ScrapeRun, SignalConfig } from "@/lib/types/database";
 
-/** Same caution as isRenderableAlert in alerts-table.tsx: Realtime can deliver a partial row. */
+/** Same caution as isRenderableAlert in use-live-alerts.ts: Realtime can deliver a partial row. */
 function isRenderableScrapeRun(row: unknown): row is ScrapeRun {
   if (!row || typeof row !== "object") return false;
   const candidate = row as Partial<ScrapeRun>;
@@ -40,12 +40,8 @@ export function isRunActive(run: ScrapeRun | null): boolean {
  * stale-run sweep, on a lost webhook) UPDATEs it as the run moves through
  * running -> processing -> succeeded/failed.
  *
- * Pulled out of RunProgress so the run's live status can drive more than one
- * piece of UI — the progress bar AND the Run Now button's disabled/spinner
- * state both need it. Before this split, the button only knew about a run it
- * had itself started this session (via local `runningId` state): a run
- * fired by the competitor's own cron schedule updated the bar correctly but
- * left the button looking idle and clickable the whole time.
+ * One place, because the progress line and the Run now button both depend on it: a check that
+ * started by itself has to disable the button too.
  */
 export function useLiveScrapeRun(competitorId: string, initial: ScrapeRun | null): ScrapeRun | null {
   // No effect syncs `initial` into state — callers pass key={competitorId} so
@@ -102,18 +98,8 @@ export function useLiveScrapeRun(competitorId: string, initial: ScrapeRun | null
 }
 
 /**
- * Live signal_configs for one competitor — same Realtime pattern as
- * RunProgress (supabase/15 adds this table to the publication). Without it,
- * "N signals tracked" only updated after a full Next.js revalidate: toggling
- * a signal in "Manage monitoring" left every other rendering of that count
- * stale until something forced the page to re-fetch.
- *
- * Unlike RunProgress, this DOES resync from `initial` on a competitorId
- * change — it's used both from a component keyed per-competitor (where a
- * remount already handles this) and from the page-level signals panel, which
- * stays mounted across competitor selection and would otherwise keep
- * showing the previously-selected competitor's configs until a Realtime
- * event happened to arrive for the new one.
+ * Live signal_configs for one competitor (supabase/15 adds the table to the publication), so
+ * the card's summary follows a switch at once. Starts again when the competitor changes.
  */
 export function useLiveSignalConfigs(competitorId: string, initial: SignalConfig[]): SignalConfig[] {
   const [configs, setConfigs] = useState<SignalConfig[]>(initial);
@@ -187,4 +173,34 @@ export function useNow(enabled: boolean): number | null {
     };
   }, [enabled]);
   return now;
+}
+
+/** A check that was accepted but has shown nothing for this long is not coming. */
+const STARTS_WITHIN_MS = 120_000;
+
+/**
+ * Whether a check has been asked for and its first row has not arrived yet, so the card can
+ * say so at once. A row with another id, running or refused, ends it.
+ */
+export function useStarting(run: ScrapeRun | null, addedAt: number | null) {
+  const runId = run?.run_id ?? null;
+  const [asked, setAsked] = useState<{ at: number; runId: string | null } | null>(null);
+  // Set while rendering: a competitor just added has its first check on the way already.
+  const [seen, setSeen] = useState<number | null>(null);
+  if (addedAt !== seen) {
+    setSeen(addedAt);
+    setAsked(addedAt === null ? null : { at: addedAt, runId });
+  }
+
+  useEffect(() => {
+    if (!asked) return;
+    const timer = setTimeout(() => setAsked(null), STARTS_WITHIN_MS);
+    return () => clearTimeout(timer);
+  }, [asked]);
+
+  return {
+    starting: asked !== null && !isRunActive(run) && runId === asked.runId,
+    begin: () => setAsked({ at: Date.now(), runId }),
+    cancel: () => setAsked(null),
+  };
 }

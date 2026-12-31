@@ -8,45 +8,25 @@ import { DiscoveryProgress } from "@/components/discovery/discovery-progress";
 import { useDiscovery } from "@/components/discovery/use-discovery";
 import { CompetitorPicker } from "@/components/store-setup/competitor-picker";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/field";
+import { Field, Input } from "@/components/ui/field";
 import { ErrorText } from "@/components/ui/notice";
 import { EMPTY_SCOPE_INPUT, type ScopeInput } from "@/lib/monitoring-scope";
 
+/** The form in the "Add a competitor" window. */
 export function AddCompetitor({
   onDone,
+  onClose,
   openSlots,
 }: {
   onDone: (state: CompetitorActionState) => void;
+  onClose: () => void;
   /** Slots left, so alternatives cannot be selected past the limit. */
   openSlots: number;
 }) {
-  const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
   const [state, setState] = useState<CompetitorActionState | null>(null);
   const [scope, setScope] = useState<ScopeInput>(EMPTY_SCOPE_INPUT);
   const alt = useDiscovery();
-
-  const reset = () => {
-    setState(null);
-  };
-  const close = () => {
-    reset();
-    setScope(EMPTY_SCOPE_INPUT);
-    setOpen(false);
-  };
-
-  if (!open) {
-    return (
-      <Button
-        onClick={() => {
-          reset();
-          setOpen(true);
-        }}
-      >
-        Add a competitor
-      </Button>
-    );
-  }
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-3">
@@ -57,7 +37,7 @@ export function AddCompetitor({
           event.preventDefault();
           const formData = new FormData(event.currentTarget);
           startTransition(async () => {
-            reset();
+            setState(null);
             const name = String(formData.get("name") ?? "").trim();
             const url = String(formData.get("url") ?? "").trim();
             const result = await addCompetitor(
@@ -67,7 +47,7 @@ export function AddCompetitor({
             setState(result);
             onDone(result);
             if (result.ok) {
-              close();
+              onClose();
               return;
             }
             // "Real site, wrong platform" gets a second chance: look for a
@@ -78,20 +58,24 @@ export function AddCompetitor({
             }
           });
         }}
-        className="flex flex-wrap items-center gap-2.5"
+        className="flex flex-col gap-5"
       >
-        <Input name="name" required aria-label="Name" placeholder="Name" className="w-full sm:w-44" />
-        <Input name="url" required aria-label="Store address" placeholder="https://store.com" className="w-full sm:w-64" />
-        <div className="w-full">
-          <ProductScopeFields value={scope} onChange={setScope} />
+        <Field id="competitor-name" label="Name">
+          <Input id="competitor-name" name="name" required autoComplete="off" className="w-full" />
+        </Field>
+        <Field id="competitor-url" label="Store address">
+          <Input id="competitor-url" name="url" required inputMode="url" autoComplete="off" placeholder="store.com" className="w-full" />
+        </Field>
+        <ProductScopeFields value={scope} onChange={setScope} />
+        <ErrorText>{state?.error}</ErrorText>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="soft" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={pending}>
+            {pending ? "Looking at the store…" : "Add and start first check"}
+          </Button>
         </div>
-        <Button type="submit" disabled={pending}>
-          {pending ? "Verifying store…" : "Add and start first check"}
-        </Button>
-        <Button variant="outline" onClick={close}>
-          Cancel
-        </Button>
-        <ErrorText className="w-full">{state?.error}</ErrorText>
       </form>
 
       {alt.state.status === "running" ? (
@@ -113,7 +97,7 @@ export function AddCompetitor({
                 alt.remove(ids);
                 if (outcome === "added") {
                   onDone({ ok: true, error: null, warning: null });
-                  setOpen(false);
+                  onClose();
                 }
               }}
             />

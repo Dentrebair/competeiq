@@ -52,11 +52,10 @@ describe("signed links", () => {
 });
 
 describe("an alert message", () => {
-  it("has the three parts in order, with the ad's state in its label", () => {
+  it("says what changed with the ad's state in its label, and nothing AI wrote, even on an older alert", () => {
     const message = alertMessage(ctx(), [alert()]);
-    expect(message.blocks.flatMap((b) => (b.kind === "section" ? [b.label] : []))).toEqual([
-      "1. What changed", "2. Impact on your store", "3. One recommended move (Google Shopping and Search ads, about 15 minutes)",
-    ]);
+    expect(message.blocks.flatMap((b) => (b.kind === "section" ? [[b.label, b.text]] : []))).toEqual([["What changed", "Creatine Gummies is sold out."]]);
+    for (const sent of [renderEmail(message).text, renderEmail(message).html, JSON.stringify(renderSlack(message))]) expect(sent).not.toMatch(/closest alternative|Raise your bid/);
     expect(message.tags.map((tag) => tag.label)).toEqual(["High priority", "Stockout arbitrage", "Ads to a sold-out page"]);
     expect(message.subject).toBe("PeakNutri: Sold out: Creatine Gummies");
   });
@@ -70,11 +69,10 @@ describe("an alert message", () => {
     expect(message.subject).toMatch(/and 2 more$/);
   });
 
-  it("offers a draft only for one of their channels, and says so when no move fits their rules", () => {
+  it("links to where they can ask for ideas, and to nothing already written", () => {
     const labels = (a: Alert) => alertMessage(ctx(), [a]).blocks.flatMap((b) => (b.kind === "links" ? b.links.map((l) => l.label) : []));
-    expect(labels(alert())).toContain("Write the Google Shopping and Search ads draft");
-    expect(labels(alert({ move_channel: "store", product_url: null, facts: {} }))).toEqual(["Open in REAL-LEAD"]);
-    expect(renderEmail(alertMessage(ctx(), [alert({ recommended_action: "", move_channel: null })])).text).toContain("Holding steady is fine");
+    expect(labels(alert({ product_url: null, facts: {} }))).toEqual(["Decide what to do"]);
+    expect(labels(alert()).join()).not.toMatch(/draft/i);
   });
 
   it("keeps the signed part of a link after the #, where servers never see it", () => {
@@ -113,7 +111,8 @@ describe("asking how it went", () => {
     const text = renderEmail(checkInMessage(ctx(), [alert(), alert({ id: 8 })])).text;
     const tokens = [...text.matchAll(/go#(\S+)/g)].map((m) => readLinkToken(m[1], SECRET)!);
     expect(tokens.map((t) => [t.act, t.alertId])).toEqual([["answer", 7], ["answer", 8]]);
-    expect(text).toContain("never held against the advice");
+    expect(text).toContain("never held against anything");
+    expect(text).not.toContain("Raise your bid");
   });
 });
 

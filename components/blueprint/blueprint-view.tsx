@@ -11,9 +11,12 @@ import { DraftTabs } from "@/components/channels/channel-drafts";
 import { useDraftStore } from "@/components/channels/use-channel-drafts";
 import { PageBody, Panel, PanelHeading } from "@/components/page-header";
 import { Button, textLink } from "@/components/ui/button";
+import { Fold } from "@/components/ui/fold";
+import type { Hue } from "@/components/ui/hue";
+import type { IconName } from "@/components/ui/icon";
 import { ErrorText } from "@/components/ui/notice";
 import type { BlueprintReport, RivalReport } from "@/lib/blueprint/report";
-import { formatDayKey, utcDayKey } from "@/lib/format";
+import { formatDayKey, listInWords, utcDayKey } from "@/lib/format";
 import { isSelling, type BusinessStage, type SalesChannel } from "@/lib/merchant-profile";
 import { createClient } from "@/lib/supabase/client";
 import type { Blueprint, ChannelDraft } from "@/lib/types/database";
@@ -80,12 +83,14 @@ export function BlueprintView({
     <PageBody>
       <Panel className="p-5 sm:p-6">
         <PanelHeading
-          eyebrow={ready?.generated_at ? `Built ${formatDayKey(utcDayKey(ready.generated_at))}` : "Launch Blueprint"}
+          icon="competitors"
+          hue="blue"
+          label="The comparison"
           title={ready ? "What was compared" : "Compare the stores you follow"}
-          description="Uses what each competitor's last check already read. Building it does not check their stores again."
+          description={`${ready?.generated_at ? `Built ${formatDayKey(utcDayKey(ready.generated_at))}. ` : ""}Uses what their last check already read, so their stores are not checked again.`}
           aside={
             checked.length ? (
-              <Button variant={ready ? "outline" : "solid"} onClick={build} disabled={busy}>
+              <Button variant={ready ? "soft" : "solid"} tone="blue" onClick={build} disabled={busy}>
                 {busy ? "Building…" : ready ? "Build again" : "Build my Blueprint"}
               </Button>
             ) : null
@@ -114,7 +119,7 @@ function BeforeBuilding({ competitors }: { competitors: BlueprintCompetitor[] })
   const small = competitors.filter((c) => c.products && c.products < ENOUGH_PRODUCTS);
   return (
     <div className="mt-4">
-      <ul className="divide-y divide-border rounded-lg border border-border text-base">
+      <ul className="divide-y divide-border rounded-xl bg-surface-sunken text-base">
         {competitors.map((c) => (
           <li key={c.id} className="flex flex-wrap justify-between gap-2 px-4 py-2.5">
             <span className="font-medium text-ink">{c.name}</span>
@@ -139,7 +144,7 @@ function Compared({ report }: { report: BlueprintReport }) {
     <>
       <ul className="mt-4 flex flex-wrap gap-2">
         {report.rivals.map((rival) => (
-          <li key={rival.id} className="rounded-lg border border-border bg-surface-sunken px-3 py-2 text-sm text-ink-muted">
+          <li key={rival.id} className="rounded-xl bg-surface-sunken px-4 py-2.5 text-sm text-ink-muted">
             <span className="block text-base font-semibold text-ink">{rival.name}</span>
             {rival.figures ? `${rival.figures.products} ${rival.figures.products === 1 ? "product" : "products"}, ` : ""}
             {STATE_TEXT[rival.state]}
@@ -147,7 +152,7 @@ function Compared({ report }: { report: BlueprintReport }) {
           </li>
         ))}
       </ul>
-      <div className="mt-4 rounded-lg border border-border bg-surface-sunken p-4">
+      <div className="mt-4 rounded-xl bg-amber-wash p-4">
         <h3 className="text-base font-semibold text-ink">What this can&apos;t tell you</h3>
         <ul className="mt-1.5 list-disc space-y-1 pl-5 text-base text-ink-muted">
           {report.caveats.map((caveat) => (
@@ -159,10 +164,10 @@ function Compared({ report }: { report: BlueprintReport }) {
   );
 }
 
-function Section({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
+function Section({ label, title, icon, hue, description, children }: { label: string; title: string; icon: IconName; hue: Hue; description?: string; children: ReactNode }) {
   return (
     <Panel className="p-5 sm:p-6">
-      <PanelHeading title={title} description={description} className="mb-4" />
+      <PanelHeading icon={icon} hue={hue} label={label} title={title} description={description} className="mb-4" />
       {children}
     </Panel>
   );
@@ -187,26 +192,34 @@ function Report({
   const watchable = report.rivals.filter((rival) => rival.figures).map((rival) => rival.name);
   return (
     <>
-      <Section title="Offers and prices" description="Prices are for each product's cheapest size.">
-        <OffersTable report={report} />
-        <OwnPositions report={report} />
-      </Section>
-
-      <Section title="Price map" description="How many products each store has at each price. Open means none of these stores had one there. That can be room, or a price nobody buys at.">
+      <Section icon="blueprint" hue="orange" label="Price map" title="Where there is room" description="How many products each store has at each price. Open means none had one there: that can be room, or a price nobody buys at.">
         {report.rows.length ? <PriceMapTable report={report} /> : <p className="text-base text-ink-muted">No prices could be grouped by category.</p>}
       </Section>
 
-      <Section title="Demand hints and websites" description="Hints, not sales figures. Not seen means it was not on the home page, not that the store never does it.">
-        <DemandTable report={report} />
-      </Section>
-
       <Section
+        icon="calendar"
+        hue="purple"
+        label="The plan"
         title={selling ? "Your next 30 days" : "Your first 30 days"}
         description={selling ? "One offer to improve, built around what you already sell." : "One clear offer to start with."}
       >
         <LaunchPlanSection blueprint={blueprint} selling={selling} />
-        <DraftTabs subject={{ blueprintId: blueprint.id }} profile={{ stage, active_channels: channels }} store={store} className="mt-6 border-t border-border pt-5" />
+        <div className="mt-6 border-t border-border pt-5">
+          <h3 className="mb-1 text-base font-semibold text-ink">Ready-to-use text</h3>
+          <DraftTabs subject={{ blueprintId: blueprint.id }} profile={{ stage, active_channels: channels }} store={store} />
+        </div>
       </Section>
+
+      <Fold card icon="bag" hue="pink" title="Offers and prices">
+        <p className="mb-4 text-base text-ink-muted">Prices are for each product&apos;s cheapest size.</p>
+        <OffersTable report={report} />
+        <OwnPositions report={report} />
+      </Fold>
+
+      <Fold card icon="eye" hue="teal" title="Demand hints and websites">
+        <p className="mb-4 text-base text-ink-muted">Hints, not sales figures. Not seen means it was not on the home page, not that the store never does it.</p>
+        <DemandTable report={report} />
+      </Fold>
 
       <KeepWatching blueprintId={blueprint.id} rivals={watchable} />
     </>
@@ -223,11 +236,11 @@ function KeepWatching({ blueprintId, rivals }: { blueprintId: string; rivals: st
   const [pending, startTransition] = useTransition();
   if (rivals.length === 0) return null;
 
-  const names = new Intl.ListFormat("en", { type: "conjunction" }).format(rivals);
+  const names = listInWords(rivals);
   const begin = () => startTransition(async () => setResult(await startMonitoringRivals(blueprintId)));
 
   return (
-    <Section title="Keep watching these stores" description="A Blueprint is one look. Automatic checks tell you when they change a price, run a sale or sell out.">
+    <Section icon="clock" hue="green" label="What comes next" title="Keep watching these stores" description="A Blueprint is one look. Automatic checks tell you when they change a price, run a sale or sell out.">
       {result?.ok ? (
         <div role="status" className="text-base text-ink">
           <p className="font-medium">Automatic checks are on. What has already been read is the starting point, so you will only hear about new changes.</p>
@@ -239,17 +252,17 @@ function KeepWatching({ blueprintId, rivals }: { blueprintId: string; rivals: st
             {names} will be checked once a day, at midnight UTC. Each check uses your Apify credit. You can switch it off again for any store on Competitors.
           </p>
           <div className="mt-4 flex flex-wrap gap-2">
-            <Button onClick={begin} disabled={pending}>
+            <Button tone="green" onClick={begin} disabled={pending}>
               {pending ? "Switching on…" : "Turn on daily checks"}
             </Button>
-            <Button variant="outline" onClick={() => setAsked(false)} disabled={pending}>
+            <Button variant="soft" onClick={() => setAsked(false)} disabled={pending}>
               Not now
             </Button>
           </div>
         </>
       ) : (
         <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-          <Button onClick={() => setAsked(true)}>Start monitoring these stores</Button>
+          <Button variant="soft" tone="green" icon="play" onClick={() => setAsked(true)}>Start monitoring these stores</Button>
           <Link href="/competitors" className={`text-base ${textLink}`}>
             Choose store by store
           </Link>

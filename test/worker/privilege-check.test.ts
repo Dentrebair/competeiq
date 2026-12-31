@@ -28,9 +28,9 @@ describe("missingPrivileges", () => {
 
   it("reports a migration whose column does not exist yet", async () => {
     const missing = await missingPrivileges(async (text, values) => {
-      if (values[1] === "impact_score") throw new Error('column "impact_score" of relation "alerts" does not exist');
+      if (values[1] === "event") throw new Error('column "event" of relation "alerts" does not exist');
       return { rows: [{ ok: true }] };
     });
-    expect(missing).toEqual([expect.objectContaining({ column: "impact_score", migration: "26-alert-impact-score.sql" })]);
+    expect(missing).toEqual([expect.objectContaining({ column: "event", migration: "33-growth-alerts.sql" })]);
   });
 });

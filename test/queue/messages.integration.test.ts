@@ -136,6 +136,11 @@ describe.skipIf(!WORKER_URL || !ADMIN_URL)("ads, messages and follow-ups", () =>
       expect(await messages.recordAction(brandId, 7, "rival_link", "email")).toBe(true);
       await messages.recordAction(brandId, 7, "ad_link", "slack");
       expect(await rows("select first_action, source from public.alert_follow_ups")).toEqual([{ first_action: "rival_link", source: "email" }]);
+      await admin.query("delete from public.alert_follow_ups");
+      await messages.recordAction(brandId, 7, "open_calculator", "slack");
+      expect(await rows("select first_action, source from public.alert_follow_ups")).toEqual([{ first_action: "open_calculator", source: "slack" }]);
+      await admin.query("delete from public.alert_follow_ups");
+      await messages.recordAction(brandId, 7, "rival_link", "email");
       for (const [hours, expected] of [[1, []], [23, []], [25, [7]], [71, [7]], [73, []]] as const) {
         await ago(hours);
         expect(await due(), `${hours} hours`).toEqual(expected);
@@ -200,29 +205,23 @@ describe.skipIf(!WORKER_URL || !ADMIN_URL)("ads, messages and follow-ups", () =>
   });
 
   describe("review briefs", () => {
-    it("are off until a limit is set, then one a month for each competitor", async () => {
-      await admin.query("update public.competitors set auto_check = true");
-      expect(await reviews.requestDueBriefs()).toEqual([]);
-      await admin.query("update public.brands set max_review_briefs_per_month = 3");
-      const [id] = await reviews.requestDueBriefs();
-      expect(await reviews.getBriefJob(id)).toMatchObject({ competitor_name: "Rival", url: "https://rival.example" });
-      expect(await reviews.requestDueBriefs()).toEqual([]);
+    const asked = async () => (await rows(`insert into public.review_briefs (brand_id, competitor_id) values ('${brandId}', '${competitorId}') returning id`))[0].id as string;
 
+    it("are read once, and paid for once", async () => {
+      const id = await asked();
+      expect(await reviews.getBriefJob(id)).toMatchObject({ competitor_name: "Rival", url: "https://rival.example", facebook_page_url: null });
       await reviews.saveBriefRun(id, "run-r");
       // A job that runs again after it was paid for stops there.
       expect(await reviews.getBriefJob(id)).toBeNull();
-      await reviews.finishBrief(id, { brief: { reviews_read: 9, oldest: null, newest: null, themes: [], hooks: [] } });
+      await reviews.finishBrief(id, { brief: { reviews_read: 9, reddit_read: 0, oldest: null, newest: null, themes: [], hooks: [] } });
       expect(await reviews.getFreshBriefs(brandId, new Date(Date.now() - 60_000))).toEqual([{ competitor_id: competitorId, competitor_name: "Rival" }]);
     });
 
-    it("are not started for a competitor without automatic checks, nor paid for again after a failure", async () => {
-      await admin.query("update public.brands set max_review_briefs_per_month = 3");
-      expect(await reviews.requestDueBriefs()).toEqual([]);
-      await admin.query("update public.competitors set auto_check = true");
-      const [id] = await reviews.requestDueBriefs();
+    it("say so when they could not be written", async () => {
+      const id = await asked();
       await reviews.finishBrief(id, { error: "No reviews." });
-      expect(await reviews.requestDueBriefs()).toEqual([]);
       expect(await rows("select status, error from public.review_briefs")).toEqual([{ status: "failed", error: "No reviews." }]);
+      expect(await reviews.getFreshBriefs(brandId, new Date(0))).toEqual([]);
     });
   });
 

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { markAlertRead, markAlertUnread } from "@/app/actions/alerts";
 import { connectionState, type Connection } from "@/lib/realtime";
 import { createClient } from "@/lib/supabase/client";
-import type { Alert, SignalConfig } from "@/lib/types/database";
+import type { Alert } from "@/lib/types/database";
 
 /**
  * Whether a Realtime payload carries enough to render a row.
@@ -27,9 +27,8 @@ function isRenderableAlert(row: unknown): row is Alert {
 }
 
 /** The alerts on screen, kept up to date by Supabase, and marking one read. */
-export function useLiveAlerts(initialAlerts: Alert[], initialConfigs: SignalConfig[]) {
+export function useLiveAlerts(initialAlerts: Alert[]) {
   const [alerts, setAlerts] = useState<Alert[]>(initialAlerts);
-  const [configs, setConfigs] = useState<SignalConfig[]>(initialConfigs);
   const [connection, setConnection] = useState<Connection>("connecting");
   const [error, setError] = useState<string | null>(null);
   /** Live payloads we could not render. Surfaced, never silently dropped. */
@@ -39,7 +38,7 @@ export function useLiveAlerts(initialAlerts: Alert[], initialConfigs: SignalConf
     const supabase = createClient();
 
     const channel = supabase
-      .channel("alerts-table")
+      .channel("alerts-view")
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "alerts" }, (payload) => {
         if (!isRenderableAlert(payload.new)) {
           setMissedLive((n) => n + 1);
@@ -53,11 +52,6 @@ export function useLiveAlerts(initialAlerts: Alert[], initialConfigs: SignalConf
         if (!isRenderableAlert(payload.new)) return;
         const updated = payload.new;
         setAlerts((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
-      })
-      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "signal_configs" }, (payload) => {
-        if (!payload.new || typeof payload.new !== "object") return;
-        const updated = payload.new as Partial<SignalConfig>;
-        setConfigs((prev) => prev.map((c) => (c.id === updated.id ? { ...c, ...updated } : c)));
       })
       .subscribe((status) => setConnection((before) => connectionState(status) ?? before));
 
@@ -83,5 +77,5 @@ export function useLiveAlerts(initialAlerts: Alert[], initialConfigs: SignalConf
     }
   }, []);
 
-  return { alerts, configs, connection, error, missedLive, toggleRead };
+  return { alerts, connection, error, missedLive, toggleRead };
 }

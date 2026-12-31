@@ -3,22 +3,18 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
+import { ANSWER_HUE } from "@/components/ui/hue";
 import { Button, textLink } from "@/components/ui/button";
+import { CenteredHeading } from "@/components/ui/centered";
 import { ErrorText } from "@/components/ui/notice";
 import { ANSWER_LABEL, FOLLOW_UP, type FollowUpAnswer, type FollowUpQuestion } from "@/lib/follow-up";
+import { openSignedLink, takeToken } from "@/lib/go-client";
 
 type State =
   | { at: "loading" }
   | { at: "leaving"; href: string }
   | { at: "asking"; ask: FollowUpQuestion; title: string }
   | { at: "problem"; message: string };
-
-async function post(body: object): Promise<Record<string, unknown>> {
-  const response = await fetch("/api/go", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  const result = (await response.json().catch(() => null)) as Record<string, unknown> | null;
-  if (!response.ok || !result) throw new Error(typeof result?.error === "string" ? result.error : "Something went wrong. Try the link again in a moment.");
-  return result;
-}
 
 const messageOf = (error: unknown) => (error instanceof Error && error.name === "Error" ? error.message : "Couldn't reach REAL-LEAD. Check your connection and try again.");
 
@@ -33,9 +29,8 @@ export function GoLink() {
   useEffect(() => {
     // React runs this twice in development. The link is read once and then taken out of the address bar.
     if (token.current !== null) return;
-    token.current = window.location.hash.slice(1);
-    window.history.replaceState(null, "", window.location.pathname);
-    const read = token.current ? post({ token: token.current }) : Promise.reject(new Error("This link isn't complete. Open it from the message again."));
+    token.current = takeToken();
+    const read = token.current ? openSignedLink({ token: token.current }) : Promise.reject(new Error("This link isn't complete. Open it from the message again."));
     read
       .then((result) => {
         if (typeof result.href === "string") {
@@ -50,7 +45,7 @@ export function GoLink() {
     setSaving(choice);
     setError(null);
     try {
-      await post({ token: token.current, answer: choice });
+      await openSignedLink({ token: token.current, answer: choice });
       setAnswered(choice);
     } catch (caught) {
       setError(messageOf(caught));
@@ -62,7 +57,7 @@ export function GoLink() {
   if (state.at === "loading" || state.at === "leaving") {
     return (
       <div aria-live="polite">
-        <h1 className="text-xl font-bold tracking-tight text-ink">One moment</h1>
+        <CenteredHeading label="Your link">One moment</CenteredHeading>
         <p className="mt-2 text-base text-ink-muted">
           {state.at === "leaving" ? (
             <>
@@ -83,7 +78,7 @@ export function GoLink() {
   if (state.at === "problem") {
     return (
       <>
-        <h1 className="text-xl font-bold tracking-tight text-ink">We couldn&apos;t open that link</h1>
+        <CenteredHeading label="Your link">{"We couldn't open that link"}</CenteredHeading>
         <ErrorText className="mt-2">{state.message}</ErrorText>
         <Link href="/alerts" className={`mt-5 inline-block text-base ${textLink}`}>
           Go to your alerts
@@ -95,11 +90,11 @@ export function GoLink() {
   const { question, answers } = FOLLOW_UP[state.ask];
   return (
     <>
-      <p className="text-base text-ink-muted">{state.title}</p>
-      <h1 className="mt-1 text-2xl font-bold tracking-tight text-ink">{question}</h1>
+      <CenteredHeading label="Your turn">{question}</CenteredHeading>
+      <p className="mt-2 text-base text-ink-muted">{state.title}</p>
       <div className="mt-5 flex flex-col gap-2.5" role="group" aria-label={question}>
         {answers.map((choice) => (
-          <Button key={choice} variant={answered === choice ? "accent" : "outline"} aria-pressed={answered === choice} disabled={saving !== null} onClick={() => void answer(choice)}>
+          <Button key={choice} variant={answered === choice ? "solid" : "soft"} tone={ANSWER_HUE[choice]} aria-pressed={answered === choice} disabled={saving !== null} onClick={() => void answer(choice)}>
             {saving === choice ? "Saving…" : ANSWER_LABEL[choice]}
           </Button>
         ))}

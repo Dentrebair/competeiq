@@ -3,8 +3,8 @@ import type { ComponentProps, ReactNode } from "react";
 /** Text boxes, dropdowns and switches, so every form looks and behaves the same. */
 
 const BOX =
-  "rounded-lg border border-border bg-surface text-base text-ink transition-colors placeholder:text-ink-faint hover:border-border-strong " +
-  "focus:border-accent focus:outline-2 focus:outline-offset-0 focus:outline-accent disabled:cursor-not-allowed disabled:bg-surface-sunken disabled:opacity-60";
+  "rounded-lg border border-border-strong bg-surface text-base text-ink transition-colors placeholder:text-ink-faint " +
+  "focus:border-accent focus:outline-3 focus:outline-offset-0 focus:outline-accent/35 disabled:cursor-not-allowed disabled:bg-surface-sunken disabled:opacity-60";
 
 export const Input = ({ className = "", ...props }: ComponentProps<"input">) => (
   <input className={`min-h-11 min-w-0 px-3.5 py-2 ${BOX} ${className}`} {...props} />
@@ -53,8 +53,8 @@ export function Switch({ checked, disabled, onChange, label }: { checked: boolea
     <label className={`relative inline-flex shrink-0 ${disabled ? "" : "cursor-pointer"}`}>
       <span className="sr-only">{label}</span>
       <input type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} className="peer sr-only" />
-      <span className="block h-7 w-12 rounded-full bg-border-strong shadow-inner transition-colors peer-checked:bg-accent peer-disabled:opacity-40 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent" />
-      <span className="pointer-events-none absolute left-1 top-1 size-5 rounded-full bg-surface shadow-sm transition-transform peer-checked:translate-x-5 peer-disabled:opacity-60" />
+      <span className="block h-7 w-12 rounded-full bg-border-strong transition-colors peer-checked:bg-green peer-disabled:opacity-40 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent" />
+      <span className="pointer-events-none absolute left-1 top-1 size-5 rounded-full bg-white shadow-sm transition-transform peer-checked:translate-x-5 peer-disabled:opacity-60" />
     </label>
   );
 }

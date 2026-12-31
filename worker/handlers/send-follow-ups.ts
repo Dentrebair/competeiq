@@ -2,17 +2,15 @@ import { checkInMessage, weeklyMessage } from "@/lib/notify/messages";
 import { WEEK_MS, weekStart, weeklyDigest } from "@/lib/weekly-digest";
 
 import { deliver, type SendOutcome } from "../deliver";
-import { log, logError } from "../log";
+import { logError } from "../log";
 import { askedRecently, channelsOf, getAlertsActedOn, getAlertsBetween, getAlertsToAskAbout, getDestinations, markAsked, type Destination } from "../db/messages";
-import { enqueueFromWorker } from "../queue-client";
-import { getFreshBriefs, requestDueBriefs } from "../db/reviews";
+import { getFreshBriefs } from "../db/reviews";
 
 /**
- * Once an hour: ask how alerts went, send Monday's summary, and start the review briefs that
- * are due. It reads and sends what is already saved, and never starts a check of a store.
+ * Once an hour: ask how alerts went, and send Monday's summary. It reads and sends what is
+ * already saved. It never starts a check of a store, and never has AI write anything.
  */
 export async function sendFollowUps(_jobs: unknown, now = new Date()): Promise<void> {
-  await startReviewBriefs();
   for (const to of await getDestinations()) {
     // One brand's trouble must not keep the others waiting.
     try {
@@ -56,14 +54,4 @@ async function weekly(to: Destination, now: Date): Promise<void> {
   if (digest.sections.length === 0 && acted.length === 0 && briefs.length === 0) return;
   const items = [{ dedupeKey: `weekly:${new Date(thisWeek).toISOString().slice(0, 10)}` }];
   await everywhere(to, (channel) => deliver(to, channel, "weekly", items, (context) => weeklyMessage(context, { digest, acted, briefs })));
-}
-
-async function startReviewBriefs(): Promise<void> {
-  try {
-    const due = await requestDueBriefs();
-    for (const briefId of due) await enqueueFromWorker("build_review_brief", { briefId }, { singletonKey: briefId });
-    if (due.length) log("review_briefs_started", { count: due.length });
-  } catch (error) {
-    logError("review_briefs_not_started", error);
-  }
 }

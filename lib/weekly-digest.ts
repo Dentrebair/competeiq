@@ -1,4 +1,4 @@
-import { alertSurface } from "@/lib/alert-events";
+import { alertSurface, isFirstCheck } from "@/lib/alert-events";
 import type { Alert } from "@/lib/types/database";
 
 /**
@@ -41,14 +41,14 @@ const SECTIONS: { title: string; note: string; has: (alert: Alert) => boolean }[
   { title: "New products", note: "What they are adding, and at what price.", has: (a) => a.event === "launch" },
   { title: "No longer sold", note: "Missing in checks at least 48 hours apart.", has: (a) => a.event === "removal" },
   { title: "Back in stock", note: "Customers can buy these there again.", has: (a) => a.event === "back_in_stock" },
-  { title: "Other small changes", note: "Below the level that needs attention.", has: (a) => a.event !== "first_check" },
+  { title: "Other small changes", note: "Below the level that needs attention.", has: () => true },
 ];
 
 /** Each alert appears once, under the first heading that fits. */
 export function weeklyDigest(alerts: Alert[], start: number): WeeklyDigest {
   const week = alerts.filter((alert) => {
     const at = Date.parse(alert.created_at);
-    return at >= start && at < start + WEEK_MS;
+    return at >= start && at < start + WEEK_MS && !isFirstCheck(alert);
   });
   const sections: DigestSection[] = SECTIONS.map(({ title, note }) => ({ title, note, alerts: [] }));
   let important = 0;

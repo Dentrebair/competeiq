@@ -161,7 +161,6 @@ export function ProductScopeEditor({
           onSaved(result);
         });
       }}
-      className="rounded-xl border border-border p-5"
     >
       <ProductScopeFields
         value={value}
@@ -175,7 +174,7 @@ export function ProductScopeEditor({
       />
       <ErrorText className="mt-2">{error}</ErrorText>
       <div className="mt-3 flex flex-wrap items-center gap-3">
-        <Button type="submit" variant={sameNumber ? "outline" : "solid"} disabled={pending || nothingToSave || saved}>
+        <Button type="submit" variant={sameNumber ? "soft" : "solid"} tone="blue" disabled={pending || nothingToSave || saved}>
           {pending ? "Saving…" : sameNumber && !saved ? "Pick the newest again" : "Save"}
         </Button>
         {saved ? (

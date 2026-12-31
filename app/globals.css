@@ -1,294 +1,118 @@
 @import "tailwindcss";
 
 /* ---------------------------------------------------------------------------
-   REAL-LEAD — decision console
+   REAL-LEAD, the look.
 
-   Two grounds, not one. The rail is a fixed dark field that never changes with
-   the theme; the workspace beside it is a warm off-white that does. That split
-   is the whole visual argument: navigation is furniture and should recede,
-   while the evidence you are reading sits on paper.
+   Every page opens on electric blue with a small capital label, a heavy heading that ends in
+   a yellow dot, one line and what to do next. White cards with a hairline round them overlap
+   its lower edge, on a warm off-white page. Corners are nearly square.
 
-   Three colour families, kept apart on purpose:
+   Besides that blue there are ten colours, each in four strengths:
 
-     --brand   lime. Identity only — the mark and the active-nav indicator.
-               Never used for state, never for a button that does something.
-     --accent  teal. Interaction: links, selected surfaces, the discuss affordance.
-     --sev-*   the severity ramp. Deliberately NOT derived from either of the
-               above, because urgency has to read on its own terms. A "critical"
-               rendered in a shade of the brand competes with every other
-               accented thing on the page and stops meaning anything.
+     bg-red                    clear and bright. Bars, dots and switches. Never behind text.
+     bg-red-soft text-red-ink  light. The square behind an icon, a label, a picked choice, a button.
+     bg-red-wash               lighter still. A box, or a choice not picked yet.
+     text-red-ink              the same colour as text, on white or on either of the light ones.
 
-   `--sev-unclassified` is a fourth thing again, and violet rather than a step on
-   the ramp: an alert the model failed to classify is *ungraded*, not low priority,
-   and putting it anywhere on a low→high scale asserts a judgement nothing made.
+   Three things take white text: `hero`, the blue a page opens on, `primary`, the main button
+   on a screen, and `danger`, for a count of unread alerts and for confirming a removal.
+
+   components/ui/hue.ts says what each colour is for. The ones that carry a meaning keep it
+   everywhere: red is high, amber is medium, green is low or good news, purple is written by AI.
+
+   Every colour is written once with its dark partner: light-dark(light, dark). `color-scheme`
+   picks the side, following the system until the owner chooses a theme. Each ink on its soft
+   and wash, and white on hero, primary and danger, is at least 4.5:1 in both.
    --------------------------------------------------------------------------- */
 
 :root {
-  /* Workspace */
-  --ground: #f4f4f1;
-  --surface: #ffffff;
-  --surface-sunken: #fafaf8;
-  --surface-raised: #ffffff;
-  --border: #e5e5df;
-  --border-strong: #d2d2c9;
+  color-scheme: light dark;
 
-  --ink: #15201c;
-  --ink-muted: #5b6862;
-  /* WCAG AA requires 4.5:1 for normal text. The original #8a938e measured
-     ~3.1:1 on --surface/--surface-sunken — this darkened value clears 4.5:1
-     while staying visually the "faintest" tier below --ink-muted. */
-  --ink-faint: #6f7873;
+  --ground: light-dark(#f5f5f1, #0b0e26);
+  --surface: light-dark(#ffffff, #151938);
+  /* A box inside a card, and a row under the pointer. */
+  --surface-sunken: light-dark(#f5f5f1, #1c2147);
+  /* Quiet buttons and unpressed choices. */
+  --fill: light-dark(#e9e9e3, #282e5c);
+  --fill-hover: light-dark(#dbdcd5, #323970);
+  /* The view on show, lifted off the row it sits in. */
+  --raised: light-dark(#ffffff, #3b4380);
+  --border: light-dark(#e3e4de, #282e5c);
+  --border-strong: light-dark(#bfc0b9, #4b5390);
 
-  /* Identity */
-  --brand: #c2ef4b;
-  --brand-ink: #12241a;
+  /* The palest is still well past the 4.5:1 small text needs. Owners found paler greys hard to read. */
+  --ink: light-dark(#0b0c14, #f5f6ff);
+  --ink-muted: light-dark(#3d3f4c, #cfd2e6);
+  --ink-faint: light-dark(#5f616c, #aeb2cf);
 
-  /* Interaction */
-  --accent: #0f7360;
-  --accent-hover: #0b5a4a;
-  --accent-contrast: #ffffff;
-  --accent-wash: #e9f5f0;
-  --accent-line: #b7dbcf;
+  /* Links, and whatever has the keyboard. */
+  --accent: light-dark(#1019ec, #aab0ff);
+  --accent-hover: light-dark(#000c88, #d0d3ff);
 
-  /* Primary buttons are near-black, not accent — the accent is for links, and a
-     page with six teal buttons has no primary action at all. */
-  --solid: #16211d;
-  --solid-hover: #0d1613;
-  --solid-ink: #ffffff;
+  /* What a page opens on. The same in both themes, so what sits on it is too. */
+  --hero: #1019ec;
+  --hero-deep: #0c15cf;
+  --on-solid: #ffffff;
+  --on-solid-muted: #dfe1ff;
+  /* The dot that ends a heading. */
+  --sun: #ffd924;
 
-  /* The rail. Fixed across themes. */
-  --rail: #0c1a16;
-  --rail-raised: #142621;
-  --rail-border: #21332d;
-  --rail-ink: #eef2ef;
-  --rail-ink-muted: #93a49d;
+  --primary: light-dark(#1019ec, #3f47ff);
+  --danger: #d92f3a;
 
-  /* Severity */
-  --sev-critical: #c0362a;
-  --sev-critical-wash: #fdeeec;
-  --sev-high: #b45309;
-  --sev-high-wash: #fdf3e7;
-  /* Original #9c7c07 measured 3.96:1 on white, under the 4.5:1 AA minimum
-     for normal text — darkened while keeping the same amber hue. */
-  --sev-medium: #8a6d06;
-  --sev-medium-wash: #fbf5e3;
-  --sev-low: #12795c;
-  --sev-low-wash: #e7f4ee;
-  --sev-unclassified: #6d4fc4;
-  --sev-unclassified-wash: #f2eefc;
+  --blue: #4d55f7;
+  --blue-soft: light-dark(#dfe1ff, #2a30a0);
+  --blue-wash: light-dark(#eeefff, #1c2163);
+  --blue-ink: light-dark(#1019ec, #c3c7ff);
 
-  /* Section colours for the Intelligence detail: one bright hue per kind of content,
-     so a person can find "the numbers" or "ask a question" by colour before reading. */
-  --sec-evidence: #2563eb;
-  --sec-evidence-wash: #eaf1ff;
-  --sec-insight: #d97706;
-  --sec-insight-wash: #fff4de;
-  --sec-action: #059669;
-  --sec-action-wash: #e3f6ee;
-  --sec-deeper: #7c3aed;
-  --sec-deeper-wash: #f1eafe;
-  --sec-ask: #db2777;
-  --sec-ask-wash: #fdeaf3;
+  --sky: #1c9ae0;
+  --sky-soft: light-dark(#cdeafc, #164d70);
+  --sky-wash: light-dark(#e8f6fe, #13344d);
+  --sky-ink: light-dark(#075a8d, #a9dcfb);
 
-  /* Heatmap fills. Separate tokens from the chips: a cell is a large flat area
-     and needs a lighter tint than a 12px label sitting on the same colour. */
-  --cell-low: #d9efe3;
-  --cell-low-ink: #0f5f47;
-  --cell-medium: #fbeec4;
-  --cell-medium-ink: #7a5a0d;
-  --cell-high: #fbd9d4;
-  --cell-high-ink: #9c2b20;
-  --cell-none: #f2f2ee;
-  --cell-review: #e8e8e3;
-  --cell-review-ink: #63706a;
+  --purple: #b25cf0;
+  --purple-soft: light-dark(#f0dcff, #532a78);
+  --purple-wash: light-dark(#f9f0ff, #38204f);
+  --purple-ink: light-dark(#7a22b8, #e4c3ff);
 
+  --pink: #f0579a;
+  --pink-soft: light-dark(#ffd9e8, #6b2a4c);
+  --pink-wash: light-dark(#fff0f6, #472035);
+  --pink-ink: light-dark(#a81858, #ffb9d7);
 
-  /* Signal identity.
-     One hue per signal so price / promo / catalogue separate peripherally,
-     before the label is read. Distinct from severity on purpose: a signal's
-     colour says WHAT KIND of move it is and never how urgent — the two are
-     independent, and a blue "critical" must still read as critical. */
-  --sig-price: #2563a8;
-  --sig-price-wash: #e8f0fa;
-  --sig-promo: #4d7c14;
-  --sig-promo-wash: #eef7e0;
-  --sig-catalog: #a1660a;
-  --sig-catalog-wash: #fdf3e0;
-  --sig-website: #0f7d78;
-  --sig-website-wash: #e4f5f3;
-  --sig-ads: #b45309;
-  --sig-ads-wash: #fdf1e3;
-  --sig-reviews: #b03060;
-  --sig-reviews-wash: #fceef3;
-  --sig-newsletter: #4a4fbd;
-  --sig-newsletter-wash: #ecedfb;
-  --sig-unknown: #64726c;
-  --sig-unknown-wash: #f0f2f0;
+  --red: #f4585c;
+  --red-soft: light-dark(#ffd9d7, #6f2a31);
+  --red-wash: light-dark(#fff0ef, #4a2028);
+  --red-ink: light-dark(#b3161f, #ffbab5);
 
-  --radius: 10px;
-  --shadow-card: 0 1px 2px rgba(21, 32, 28, 0.04);
-  --shadow-raised: 0 1px 2px rgba(21, 32, 28, 0.05), 0 12px 28px -20px rgba(21, 32, 28, 0.35);
+  --orange: #f57c2c;
+  --orange-soft: light-dark(#ffdfc9, #683a1d);
+  --orange-wash: light-dark(#fff2e8, #452b1d);
+  --orange-ink: light-dark(#963d06, #ffc89f);
+
+  --amber: #ffd924;
+  --amber-soft: light-dark(#ffe874, #5d4d10);
+  --amber-wash: light-dark(#fff8d6, #3f3615);
+  --amber-ink: light-dark(#5c4500, #ffe27a);
+
+  --green: #1fa965;
+  --green-soft: light-dark(#c9f2d9, #1c5a3a);
+  --green-wash: light-dark(#eafaf1, #153d2c);
+  --green-ink: light-dark(#0e6237, #9feabb);
+
+  --teal: #0fa1ae;
+  --teal-soft: light-dark(#c6eff2, #185560);
+  --teal-wash: light-dark(#e7f9fa, #143c46);
+  --teal-ink: light-dark(#0a5d67, #9be4ec);
+
+  --slate: #7b7d86;
+  --slate-soft: light-dark(#e9e9e3, #3a3e63);
+  --slate-wash: light-dark(#f5f5f1, #262a4a);
+  --slate-ink: light-dark(#484a54, #d0d3e6);
 }
 
-/* System-default dark, guarded so an explicit light choice still wins. */
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --ground: #0e1512;
-    --surface: #151e1a;
-    --surface-sunken: #111a16;
-    --surface-raised: #1a2521;
-    --border: #253029;
-    --border-strong: #35443c;
-
-    --ink: #e9efeb;
-    --ink-muted: #9aa8a1;
-    /* darkened original #71807a measured ~4.1:1 on dark --surface, under the 4.5:1 AA minimum */
-    --ink-faint: #7b8a83;
-
-    --brand: #c2ef4b;
-    --brand-ink: #12241a;
-
-    --accent: #3fbf9e;
-    --accent-hover: #62d3b6;
-    --accent-contrast: #06201a;
-    --accent-wash: #10332a;
-    --accent-line: #1d4c40;
-
-    --solid: #e9efeb;
-    --solid-hover: #ffffff;
-    --solid-ink: #10201b;
-
-    --sev-critical: #ff8071;
-    --sev-critical-wash: #2e1512;
-    --sev-high: #eba85a;
-    --sev-high-wash: #2c2009;
-    --sev-medium: #d9bd63;
-    --sev-medium-wash: #272108;
-    --sev-low: #4cc39b;
-    --sev-low-wash: #0f2a22;
-    --sev-unclassified: #a992ec;
-    --sev-unclassified-wash: #211a38;
-
-    --sec-evidence: #7fb0ff;
-    --sec-evidence-wash: #14233f;
-    --sec-insight: #f5b84a;
-    --sec-insight-wash: #2c2108;
-    --sec-action: #45d3a0;
-    --sec-action-wash: #0f2a22;
-    --sec-deeper: #b99bff;
-    --sec-deeper-wash: #251a42;
-    --sec-ask: #ff8cc0;
-    --sec-ask-wash: #381528;
-
-
-    --sig-price: #7db4ea;
-    --sig-price-wash: #142334;
-    --sig-promo: #a8d95f;
-    --sig-promo-wash: #1b2a12;
-    --sig-catalog: #e0b45f;
-    --sig-catalog-wash: #2c2210;
-    --sig-website: #4fc6bd;
-    --sig-website-wash: #102c2a;
-    --sig-ads: #eba85a;
-    --sig-ads-wash: #2c2009;
-    --sig-reviews: #ef86ae;
-    --sig-reviews-wash: #2e1520;
-    --sig-newsletter: #9a9ef0;
-    --sig-newsletter-wash: #1c1d38;
-    --sig-unknown: #93a29b;
-    --sig-unknown-wash: #1a211e;
-
-    --cell-low: #16382d;
-    --cell-low-ink: #7fdcbb;
-    --cell-medium: #362c10;
-    --cell-medium-ink: #e0c579;
-    --cell-high: #3a1c18;
-    --cell-high-ink: #ff9e91;
-    --cell-none: #141c19;
-    --cell-review: #1e2723;
-    --cell-review-ink: #93a29b;
-
-    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4);
-    --shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.5), 0 12px 28px -20px rgba(0, 0, 0, 0.9);
-  }
-}
-
-/* Explicit dark, so the sidebar toggle beats a light OS setting. */
-:root[data-theme="dark"] {
-  --ground: #0e1512;
-  --surface: #151e1a;
-  --surface-sunken: #111a16;
-  --surface-raised: #1a2521;
-  --border: #253029;
-  --border-strong: #35443c;
-
-  --ink: #e9efeb;
-  --ink-muted: #9aa8a1;
-  /* Same AA fix as the media-query dark block above. */
-  --ink-faint: #7b8a83;
-
-  --accent: #3fbf9e;
-  --accent-hover: #62d3b6;
-  --accent-contrast: #06201a;
-  --accent-wash: #10332a;
-  --accent-line: #1d4c40;
-
-  --solid: #e9efeb;
-  --solid-hover: #ffffff;
-  --solid-ink: #10201b;
-
-  --sev-critical: #ff8071;
-  --sev-critical-wash: #2e1512;
-  --sev-high: #eba85a;
-  --sev-high-wash: #2c2009;
-  --sev-medium: #d9bd63;
-  --sev-medium-wash: #272108;
-  --sev-low: #4cc39b;
-  --sev-low-wash: #0f2a22;
-  --sev-unclassified: #a992ec;
-  --sev-unclassified-wash: #211a38;
-  --sec-evidence: #7fb0ff;
-  --sec-evidence-wash: #14233f;
-  --sec-insight: #f5b84a;
-  --sec-insight-wash: #2c2108;
-  --sec-action: #45d3a0;
-  --sec-action-wash: #0f2a22;
-  --sec-deeper: #b99bff;
-  --sec-deeper-wash: #251a42;
-  --sec-ask: #ff8cc0;
-  --sec-ask-wash: #381528;
-
-
-  --sig-price: #7db4ea;
-  --sig-price-wash: #142334;
-  --sig-promo: #a8d95f;
-  --sig-promo-wash: #1b2a12;
-  --sig-catalog: #e0b45f;
-  --sig-catalog-wash: #2c2210;
-  --sig-website: #4fc6bd;
-  --sig-website-wash: #102c2a;
-  --sig-ads: #eba85a;
-  --sig-ads-wash: #2c2009;
-  --sig-reviews: #ef86ae;
-  --sig-reviews-wash: #2e1520;
-  --sig-newsletter: #9a9ef0;
-  --sig-newsletter-wash: #1c1d38;
-  --sig-unknown: #93a29b;
-  --sig-unknown-wash: #1a211e;
-
-  --cell-low: #16382d;
-  --cell-low-ink: #7fdcbb;
-  --cell-medium: #362c10;
-  --cell-medium-ink: #e0c579;
-  --cell-high: #3a1c18;
-  --cell-high-ink: #ff9e91;
-  --cell-none: #141c19;
-  --cell-review: #1e2723;
-  --cell-review-ink: #93a29b;
-
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.5), 0 12px 28px -20px rgba(0, 0, 0, 0.9);
-}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
 
 /* Tailwind v4 is CSS-first: this block is what generates bg-surface,
    text-ink-muted, border-border and the rest. There is no tailwind.config.ts. */
@@ -296,7 +120,9 @@
   --color-ground: var(--ground);
   --color-surface: var(--surface);
   --color-surface-sunken: var(--surface-sunken);
-  --color-surface-raised: var(--surface-raised);
+  --color-fill: var(--fill);
+  --color-fill-hover: var(--fill-hover);
+  --color-raised: var(--raised);
   --color-border: var(--border);
   --color-border-strong: var(--border-strong);
 
@@ -304,75 +130,74 @@
   --color-ink-muted: var(--ink-muted);
   --color-ink-faint: var(--ink-faint);
 
-  --color-brand: var(--brand);
-  --color-brand-ink: var(--brand-ink);
-
   --color-accent: var(--accent);
   --color-accent-hover: var(--accent-hover);
-  --color-accent-contrast: var(--accent-contrast);
-  --color-accent-wash: var(--accent-wash);
-  --color-accent-line: var(--accent-line);
 
-  --color-solid: var(--solid);
-  --color-solid-hover: var(--solid-hover);
-  --color-solid-ink: var(--solid-ink);
+  --color-hero: var(--hero);
+  --color-hero-deep: var(--hero-deep);
+  --color-on-solid: var(--on-solid);
+  --color-on-solid-muted: var(--on-solid-muted);
+  --color-sun: var(--sun);
+  --color-primary: var(--primary);
+  --color-danger: var(--danger);
+  --color-blue: var(--blue);
+  --color-blue-soft: var(--blue-soft);
+  --color-blue-wash: var(--blue-wash);
+  --color-blue-ink: var(--blue-ink);
+  --color-sky: var(--sky);
+  --color-sky-soft: var(--sky-soft);
+  --color-sky-wash: var(--sky-wash);
+  --color-sky-ink: var(--sky-ink);
+  --color-purple: var(--purple);
+  --color-purple-soft: var(--purple-soft);
+  --color-purple-wash: var(--purple-wash);
+  --color-purple-ink: var(--purple-ink);
+  --color-pink: var(--pink);
+  --color-pink-soft: var(--pink-soft);
+  --color-pink-wash: var(--pink-wash);
+  --color-pink-ink: var(--pink-ink);
+  --color-red: var(--red);
+  --color-red-soft: var(--red-soft);
+  --color-red-wash: var(--red-wash);
+  --color-red-ink: var(--red-ink);
+  --color-orange: var(--orange);
+  --color-orange-soft: var(--orange-soft);
+  --color-orange-wash: var(--orange-wash);
+  --color-orange-ink: var(--orange-ink);
+  --color-amber: var(--amber);
+  --color-amber-soft: var(--amber-soft);
+  --color-amber-wash: var(--amber-wash);
+  --color-amber-ink: var(--amber-ink);
+  --color-green: var(--green);
+  --color-green-soft: var(--green-soft);
+  --color-green-wash: var(--green-wash);
+  --color-green-ink: var(--green-ink);
+  --color-teal: var(--teal);
+  --color-teal-soft: var(--teal-soft);
+  --color-teal-wash: var(--teal-wash);
+  --color-teal-ink: var(--teal-ink);
+  --color-slate: var(--slate);
+  --color-slate-soft: var(--slate-soft);
+  --color-slate-wash: var(--slate-wash);
+  --color-slate-ink: var(--slate-ink);
 
-  --color-rail: var(--rail);
-  --color-rail-raised: var(--rail-raised);
-  --color-rail-border: var(--rail-border);
-  --color-rail-ink: var(--rail-ink);
-  --color-rail-ink-muted: var(--rail-ink-muted);
+  --radius-sm: 3px;
+  --radius-md: 4px;
+  --radius-lg: 6px;
+  --radius-xl: 8px;
+  --radius-2xl: 10px;
+  --radius-3xl: 28px;
 
-  --color-sev-critical: var(--sev-critical);
-  --color-sev-critical-wash: var(--sev-critical-wash);
-  --color-sev-high: var(--sev-high);
-  --color-sev-high-wash: var(--sev-high-wash);
-  --color-sev-medium: var(--sev-medium);
-  --color-sev-medium-wash: var(--sev-medium-wash);
-  --color-sev-low: var(--sev-low);
-  --color-sev-low-wash: var(--sev-low-wash);
-  --color-sev-unclassified: var(--sev-unclassified);
-  --color-sev-unclassified-wash: var(--sev-unclassified-wash);
-  --color-sec-evidence: var(--sec-evidence);
-  --color-sec-evidence-wash: var(--sec-evidence-wash);
-  --color-sec-insight: var(--sec-insight);
-  --color-sec-insight-wash: var(--sec-insight-wash);
-  --color-sec-action: var(--sec-action);
-  --color-sec-action-wash: var(--sec-action-wash);
-  --color-sec-deeper: var(--sec-deeper);
-  --color-sec-deeper-wash: var(--sec-deeper-wash);
-  --color-sec-ask: var(--sec-ask);
-  --color-sec-ask-wash: var(--sec-ask-wash);
+  /* Both are served from our own address: next/font fetches them while building (app/layout.tsx). */
+  --font-sans: var(--font-inter), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-display: var(--font-outfit), var(--font-inter), -apple-system, "Segoe UI", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
-  --color-cell-low: var(--cell-low);
-  --color-cell-low-ink: var(--cell-low-ink);
-  --color-cell-medium: var(--cell-medium);
-  --color-cell-medium-ink: var(--cell-medium-ink);
-  --color-cell-high: var(--cell-high);
-  --color-cell-high-ink: var(--cell-high-ink);
-  --color-cell-none: var(--cell-none);
-  --color-cell-review: var(--cell-review);
-  --color-cell-review-ink: var(--cell-review-ink);
+  --animate-appear: appear 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
 
-  --color-sig-price: var(--sig-price);
-  --color-sig-price-wash: var(--sig-price-wash);
-  --color-sig-promo: var(--sig-promo);
-  --color-sig-promo-wash: var(--sig-promo-wash);
-  --color-sig-catalog: var(--sig-catalog);
-  --color-sig-catalog-wash: var(--sig-catalog-wash);
-  --color-sig-website: var(--sig-website);
-  --color-sig-website-wash: var(--sig-website-wash);
-  --color-sig-ads: var(--sig-ads);
-  --color-sig-ads-wash: var(--sig-ads-wash);
-  --color-sig-reviews: var(--sig-reviews);
-  --color-sig-reviews-wash: var(--sig-reviews-wash);
-  --color-sig-newsletter: var(--sig-newsletter);
-  --color-sig-newsletter-wash: var(--sig-newsletter-wash);
-  --color-sig-unknown: var(--sig-unknown);
-  --color-sig-unknown-wash: var(--sig-unknown-wash);
-
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+@keyframes appear {
+  from { opacity: 0; transform: translateY(6px); }
 }
 
 body {
@@ -380,66 +205,69 @@ body {
   color: var(--ink);
 }
 
-/* Figures that sit in columns — prices, percentages, counts — have to line up
-   vertically or the eye cannot compare them down the page. */
+@layer base {
+  h1, h2 {
+    font-family: var(--font-display);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  h1, h2, h3 { text-wrap: balance; }
+}
+
+/* Prices, percentages and counts line up under each other. */
 .tabular {
   font-variant-numeric: tabular-nums;
 }
 
-/* Section eyebrows. Repeated on every screen, so it earns a class.
-   
-   The colour is wrapped in :where() on purpose. This block sits after
-   `@import "tailwindcss"`, so a plain `.eyebrow { color: ... }` has the same
-   specificity as a `text-*` utility and wins on source order — which silently
-   swallowed every per-section heading colour. `:where()` has zero specificity,
-   so it supplies the default and any utility overrides it. */
-.eyebrow {
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+/* The small capital label above a heading, a value or a block. */
+@layer components {
+  .eyebrow {
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
 }
 
-:where(.eyebrow) {
-  color: var(--ink-faint);
-}
-
-/* "Not collected in this version" surfaces. Hatching says *deliberately absent*
-   in a way greying-out does not — grey reads as "broken" or "loading", and the
-   difference matters when half the signal grid is not wired up yet. */
+/* A signal nobody collects. Hatching says "left out on purpose", where grey reads as broken. */
 .hatched {
   background-image: repeating-linear-gradient(
     45deg,
-    color-mix(in oklab, var(--border) 55%, transparent) 0 1px,
+    color-mix(in oklab, var(--border) 60%, transparent) 0 1px,
     transparent 1px 7px
   );
 }
 
-/* Theme-conditional visibility.
-   The theme toggle needs to show a moon in light mode and a sun in dark. Doing
-   that with state means reading localStorage, which is unreadable during SSR —
-   so the label would either flash or force a setState inside an effect. CSS
-   already knows which theme is active, so let it decide and keep the component
-   pure. Mirrors the same three states as the palette above. */
-.theme-dark-only { display: none; }
-.theme-light-only { display: inline-flex; }
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .theme-dark-only { display: inline-flex; }
-  :root:not([data-theme="light"]) .theme-light-only { display: none; }
-}
-
-:root[data-theme="dark"] .theme-dark-only { display: inline-flex; }
-:root[data-theme="dark"] .theme-light-only { display: none; }
-
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 3px solid color-mix(in oklab, var(--accent) 75%, transparent);
   outline-offset: 2px;
 }
+
+.on-blue :focus-visible { outline-color: var(--sun); }
 
 /* A page that scrolls behind an open window reads as broken. */
 html:has(dialog[open]) {
   overflow: hidden;
+}
+
+/* The menu covers the top edge on a wide screen and the bottom edge on a narrow one, so what
+   is scrolled to stops clear of it. */
+html { scroll-padding-top: 6rem; }
+@media (width < 64rem) {
+  html { scroll-padding-block: 1rem 6rem; }
+}
+
+/* Folded parts slide open where the browser can do it. Elsewhere they just open. */
+@media (prefers-reduced-motion: no-preference) {
+  :root { interpolate-size: allow-keywords; }
+  details::details-content {
+    block-size: 0;
+    overflow-y: clip;
+    transition: block-size 0.25s ease, content-visibility 0.25s allow-discrete;
+  }
+  details[open]::details-content { block-size: auto; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -450,4 +278,22 @@ html:has(dialog[open]) {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* Printing with a window open prints what is in the window, and nothing behind it. */
+@media print {
+  /* Paper is white, whichever theme is on. */
+  :root, :root[data-theme] { color-scheme: light; }
+  body:has(dialog[open]) *:not(:has(dialog[open]), dialog[open], dialog[open] *) {
+    display: none;
+  }
+  dialog[open] {
+    position: static;
+    width: 100%;
+    max-width: none;
+    max-height: none;
+    overflow: visible;
+    box-shadow: none;
+  }
+  dialog[open]::backdrop { display: none; }
 }

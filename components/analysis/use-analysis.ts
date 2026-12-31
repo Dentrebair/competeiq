@@ -2,23 +2,24 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import type { AnalysisFrame } from "@/lib/analysis";
+import type { AnalysisFrame, AnalysisPart } from "@/lib/analysis";
 import { readNdjson } from "@/lib/ndjson";
 import { holdAtComplete } from "@/lib/progress-color";
 import type { AlertAnalysis } from "@/lib/types/database";
 
 /**
- * Run the deeper analysis for one alert and report how far along it is.
+ * Have one thing about one alert written, and report how far along it is.
  *
  * Reads the stream from /api/analysis: the reasoning steps arrive by title as the
- * model reaches them, so progress shown is progress made. Replaces three copies of
- * the same "pending / error / generate" logic (briefing, alerts, intelligence).
+ * model reaches them, so progress shown is progress made.
  *
  * Leaving the page aborts the request, which stops the upstream spend.
  */
 
 export interface AnalysisRun {
   status: "idle" | "running";
+  /** What was asked for last, so a screen with several choices knows which one this is about. */
+  part: AnalysisPart | null;
   /** The reasoning steps reached so far, in order. */
   phases: string[];
   /** The analysis is saved and the ring is resting at 100% before the result replaces it. */
@@ -28,13 +29,14 @@ export interface AnalysisRun {
   /** When this run began, for the elapsed clock. */
   startedAt: number | null;
   error: string | null;
-  start: () => void;
+  start: (part: AnalysisPart) => void;
   /** Stop the analysis. Nothing is saved, and the model stops being paid for. */
   stop: () => void;
 }
 
 export function useAnalysis(alertId: number, onAnalysed: (analysis: AlertAnalysis) => void): AnalysisRun {
   const [status, setStatus] = useState<"idle" | "running">("idle");
+  const [part, setPart] = useState<AnalysisPart | null>(null);
   const [phases, setPhases] = useState<string[]>([]);
   const [writing, setWriting] = useState(false);
   const [completing, setCompleting] = useState(false);
@@ -50,13 +52,14 @@ export function useAnalysis(alertId: number, onAnalysed: (analysis: AlertAnalysi
 
   useEffect(() => () => controller.current?.abort(), []);
 
-  const start = useCallback(() => {
+  const start = useCallback((asked: AnalysisPart) => {
     if (running.current) return;
     running.current = true;
 
     const abort = new AbortController();
     controller.current = abort;
     setStatus("running");
+    setPart(asked);
     setPhases([]);
     setWriting(false);
     setCompleting(false);
@@ -69,13 +72,13 @@ export function useAnalysis(alertId: number, onAnalysed: (analysis: AlertAnalysi
         const response = await fetch("/api/analysis", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ alertId }),
+          body: JSON.stringify({ alertId, part: asked }),
           signal: abort.signal,
         });
 
         if (!response.ok || !response.body) {
           const detail = await response.json().catch(() => null);
-          throw new Error(detail?.error ?? `The analysis failed (${response.status}).`);
+          throw new Error(detail?.error ?? `That didn't work (${response.status}).`);
         }
 
         for await (const raw of readNdjson(response.body)) {
@@ -98,10 +101,10 @@ export function useAnalysis(alertId: number, onAnalysed: (analysis: AlertAnalysi
         }
 
         // A stream that closed without saying how it went is a failure, not a success.
-        if (!finished) setError("The analysis ended unexpectedly. Try again.");
+        if (!finished) setError("It stopped before it was finished. Try again.");
       } catch (caught) {
         if (abort.signal.aborted) return;
-        setError(caught instanceof Error ? caught.message : "The analysis failed.");
+        setError(caught instanceof Error ? caught.message : "That didn't work. Try again.");
       } finally {
         running.current = false;
         if (!abort.signal.aborted) setStatus("idle");
@@ -119,5 +122,5 @@ export function useAnalysis(alertId: number, onAnalysed: (analysis: AlertAnalysi
     setCompleting(false);
   }, []);
 
-  return { status, phases, writing, completing, startedAt, error, start, stop };
+  return { status, part, phases, writing, completing, startedAt, error, start, stop };
 }

@@ -81,10 +81,14 @@ export const getBrand = cache(async (): Promise<Brand | null> => {
  * caller — no need to branch on the result at call sites.
  */
 export async function requireUser(): Promise<User> {
-  const user = await getUser();
-  if (!user) redirect("/login");
-  if (!(await getBrand())) redirect("/no-brand");
-  return user;
+  // Asked together to save a wait on every page. Nobody signed in gets no brand from the
+  // database either way, and that answer is only looked at once there is a user.
+  const [user, brand] = await Promise.allSettled([getUser(), getBrand()]);
+  if (user.status === "rejected") throw user.reason;
+  if (!user.value) redirect("/login");
+  if (brand.status === "rejected") throw brand.reason;
+  if (!brand.value) redirect("/no-brand");
+  return user.value;
 }
 
 /**

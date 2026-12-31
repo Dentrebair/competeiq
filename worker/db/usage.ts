@@ -27,7 +27,7 @@ export async function recordLookupCost(brandId: string, purpose: string, runId: 
   );
 }
 
-export type WorkerAiPurpose = "alert_summary" | "briefing" | "review_brief";
+export type WorkerAiPurpose = "briefing" | "review_brief";
 
 /** What the worker's own AI calls cost a brand. */
 export async function recordWorkerAiUse(

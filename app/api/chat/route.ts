@@ -2,7 +2,8 @@ import { factLines } from "@/lib/alert-events";
 import { untrusted } from "@/lib/agent/prompt";
 import { planLines } from "@/lib/blueprint/plan";
 import { ownFacts, reportFacts } from "@/lib/blueprint/report";
-import { brandContextBlock } from "@/lib/brand-profile";
+import { limitNote } from "@/lib/calculator/start";
+import { brandContextBlock, readBrandProfile } from "@/lib/brand-profile";
 import { CHANNEL_LABEL } from "@/lib/merchant-profile";
 import { requireUserOrRespond } from "@/lib/dal";
 import { isGeminiConfigured } from "@/lib/gemini";
@@ -307,7 +308,7 @@ export async function POST(request: Request) {
 
   let evidence = "";
   if (conversation.alert_id !== null) {
-    const [alertResult, analysisResult, draftResult] = await Promise.all([
+    const [alertResult, analysisResult, draftResult, profile] = await Promise.all([
       supabase.from("alerts").select("*").eq("id", conversation.alert_id).maybeSingle(),
       supabase
         .from("alert_analyses")
@@ -320,13 +321,16 @@ export async function POST(request: Request) {
         .eq("alert_id", conversation.alert_id)
         .order("created_at", { ascending: false })
         .limit(MAX_DRAFTS),
+      readBrandProfile(),
     ]);
     if (alertResult.data) {
-      evidence = alertContext(
-        alertResult.data as Alert,
-        (analysisResult.data as AlertAnalysis | null) ?? null,
-        (draftResult.data as ChannelDraft[] | null) ?? [],
-      );
+      const alert = alertResult.data as Alert;
+      evidence = [
+        alertContext(alert, (analysisResult.data as AlertAnalysis | null) ?? null, (draftResult.data as ChannelDraft[] | null) ?? []),
+        limitNote(profile, alert),
+      ]
+        .filter(Boolean)
+        .join("\n\n");
     }
   } else if (conversation.digest_id) {
     const { data } = await supabase

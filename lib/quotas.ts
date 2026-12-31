@@ -31,6 +31,24 @@ export const REVIEW_BRIEF = {
   refreshDays: 30,
 } as const;
 
+/** Reddit and video ads for a review brief, read through ScrapeCreators. */
+export const SOCIAL = {
+  /** One brief needs seven: two for Reddit, two to find their ads, one for each video. */
+  maxCredits: 10,
+  /** $47 for 25,000 (checked 2026-12-31). */
+  usdPerCredit: 0.00188,
+  maxVideos: 3,
+  /** They stop a request at 30 seconds themselves. */
+  timeoutSeconds: 35,
+  /** For all of them together, so there is time left in the job for the reviews and the AI. */
+  totalSeconds: 150,
+  retryAfterMs: 2_000,
+  /** A transcript read this recently is handed back for nothing. */
+  cache: "14d",
+  /** With fewer people than this on Reddit, their own reviews are read as well. */
+  minPeople: 5,
+} as const;
+
 /** Asking an owner how an alert went: once, a day after they did something with it. */
 export const CHECK_IN = {
   afterHours: 24,

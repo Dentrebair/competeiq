@@ -25,7 +25,7 @@ export function LoginForm({ next }: { next: string }) {
 
       <ErrorText>{state.error}</ErrorText>
 
-      <Button type="submit" variant="accent" disabled={isPending}>
+      <Button type="submit" disabled={isPending}>
         {isPending ? "Signing in…" : "Sign in"}
       </Button>
     </form>

@@ -3,6 +3,8 @@
 import { useId, useState, useTransition } from "react";
 
 import { listOwnProducts, saveMerchantProfile, type OwnProductsResult } from "@/app/actions/onboarding";
+import { ProductCostsFields } from "@/components/store-setup/product-costs";
+import { SetupSection } from "@/components/store-setup/section";
 import { Button, quietLink } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/field";
 import { ErrorText } from "@/components/ui/notice";
@@ -30,25 +32,16 @@ const LABEL = "block text-sm font-semibold text-ink";
 const keys = <T extends string>(options: Record<T, unknown>) => Object.keys(options) as T[];
 
 /** The first question: everything after it depends on the answer, so nothing is chosen for them. */
-export function StageChoice({
-  value,
-  onChange,
-}: {
-  value: BusinessStage | null;
-  onChange: (stage: BusinessStage) => void;
-}) {
+export function StageChoice({ value, onChange }: { value: BusinessStage | null; onChange: (stage: BusinessStage) => void }) {
   return (
-    <fieldset className="min-w-0 rounded-xl border border-border bg-surface p-5 shadow-[var(--shadow-card)] sm:p-6">
-      <legend className="sr-only">Where is your business today?</legend>
-      <h2 aria-hidden className="text-xl font-bold tracking-tight text-ink">
-        Where is your business today?
-      </h2>
-      <div className="mt-4 grid gap-3">
+    <SetupSection icon="flag" hue="sky" title="Where is your business today?" answer={value && STAGE_OPTIONS[value].label}>
+      <fieldset className="grid min-w-0 gap-3">
+        <legend className="sr-only">Where is your business today?</legend>
         {keys(STAGE_OPTIONS).map((stage) => (
           <label
             key={stage}
-            className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition-colors ${
-              value === stage ? "border-accent bg-accent-wash/40" : "border-border hover:border-border-strong"
+            className={`flex cursor-pointer items-start gap-3 rounded-xl p-4 transition-colors ${
+              value === stage ? "bg-blue-wash ring-2 ring-accent" : "bg-surface-sunken hover:bg-fill"
             }`}
           >
             <input
@@ -65,8 +58,8 @@ export function StageChoice({
             </span>
           </label>
         ))}
-      </div>
-    </fieldset>
+      </fieldset>
+    </SetupSection>
   );
 }
 
@@ -118,114 +111,112 @@ export function BusinessProfileForm({
     });
 
   return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        save();
-      }}
-      className="rounded-xl border border-border bg-surface p-5 shadow-[var(--shadow-card)] sm:p-6"
-    >
-      <h2 className="text-xl font-bold tracking-tight text-ink">{prelaunch ? "What you're planning" : "How you sell"}</h2>
-      <p className="mt-1.5 text-base text-ink-muted">
-        The AI is told these answers whenever it writes advice for you. You can change them at any time.
-      </p>
-
-      <label htmlFor={`${id}-niche`} className={`mt-5 ${LABEL}`}>
-        {prelaunch ? "What do you plan to sell?" : "What do you sell? (optional)"}
-      </label>
-      <Input
-        id={`${id}-niche`}
-        value={niche}
-        required={prelaunch}
-        maxLength={MAX_NICHE_CHARS}
-        onChange={(event) => setNiche(event.target.value)}
-        placeholder="For example: single-origin coffee, cold brew concentrate"
-        className="mt-2 w-full"
-      />
-
-      <Select
-        showLabel
-        label="How do you feel about discounts?"
-        value={posture}
-        required
-        onChange={(event) => setPosture(event.target.value as PricingPosture)}
-        className="mt-5"
+    <SetupSection icon="bag" hue="pink" title={prelaunch ? "What you're planning" : "How you sell"} answer={profile.stage === stage && priority ? PRIORITY_LABEL[priority] : null}>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          save();
+        }}
       >
-        <option value="" disabled>
-          Choose…
-        </option>
-        {keys(POSTURE_LABEL).map((key) => (
-          <option key={key} value={key}>
-            {POSTURE_LABEL[key]}
-          </option>
-        ))}
-      </Select>
+        <p className="text-base text-ink-muted">All advice is based on these answers. Change them any time.</p>
 
-      <Select
-        showLabel
-        label="What is your main goal for the next 90 days?"
-        value={priority}
-        required
-        onChange={(event) => setPriority(event.target.value as Priority90d)}
-        className="mt-5"
-      >
-        <option value="" disabled>
-          Choose…
-        </option>
-        {priorities.map((key) => (
-          <option key={key} value={key}>
-            {PRIORITY_LABEL[key]}
-          </option>
-        ))}
-      </Select>
-
-      <fieldset className="mt-5">
-        <legend className={LABEL}>
-          {prelaunch
-            ? "Where do you plan to sell or advertise? (optional)"
-            : `Where do you sell or advertise?${stage === "growth" ? "" : " (optional)"}`}
-        </legend>
-        <div className="mt-2 grid gap-2 sm:grid-cols-2">
-          {keys(CHANNEL_LABEL).map((channel) => (
-            <label
-              key={channel}
-              className="flex cursor-pointer items-start gap-3 rounded-lg border border-border px-3 py-2.5 hover:bg-surface-sunken"
-            >
-              <input
-                type="checkbox"
-                checked={channels.includes(channel)}
-                onChange={() =>
-                  setChannels((now) => (now.includes(channel) ? now.filter((c) => c !== channel) : [...now, channel]))
-                }
-                className="mt-1 size-4 shrink-0 accent-accent"
-              />
-              <span className="text-base text-ink">{CHANNEL_LABEL[channel]}</span>
-            </label>
-          ))}
-        </div>
-      </fieldset>
-
-      {prelaunch ? null : (
-        <MainProducts
-          products={products}
-          onChange={setProducts}
-          currency={currency}
-          storeVerified={storeVerified}
-          optional={stage !== "growth"}
+        <label htmlFor={`${id}-niche`} className={`mt-5 ${LABEL}`}>
+          {prelaunch ? "What do you plan to sell?" : "What do you sell? (optional)"}
+        </label>
+        <Input
+          id={`${id}-niche`}
+          value={niche}
+          required={prelaunch}
+          maxLength={MAX_NICHE_CHARS}
+          onChange={(event) => setNiche(event.target.value)}
+          placeholder="For example: single-origin coffee, cold brew concentrate"
+          className="mt-2 w-full"
         />
-      )}
 
-      <div className="mt-6 flex flex-wrap items-center gap-3">
-        <Button type="submit" disabled={saving}>
-          {saving ? "Saving…" : "Save answers"}
-        </Button>
-        {status ? (
-          <p role={status.ok ? "status" : "alert"} className={`text-sm ${status.ok ? "text-ink-muted" : "text-sev-critical"}`}>
-            {status.text}
-          </p>
-        ) : null}
-      </div>
-    </form>
+        <Select
+          showLabel
+          label="How do you feel about discounts?"
+          value={posture}
+          required
+          onChange={(event) => setPosture(event.target.value as PricingPosture)}
+          className="mt-5"
+        >
+          <option value="" disabled>
+            Choose…
+          </option>
+          {keys(POSTURE_LABEL).map((key) => (
+            <option key={key} value={key}>
+              {POSTURE_LABEL[key]}
+            </option>
+          ))}
+        </Select>
+
+        <Select
+          showLabel
+          label="What is your main goal for the next 90 days?"
+          value={priority}
+          required
+          onChange={(event) => setPriority(event.target.value as Priority90d)}
+          className="mt-5"
+        >
+          <option value="" disabled>
+            Choose…
+          </option>
+          {priorities.map((key) => (
+            <option key={key} value={key}>
+              {PRIORITY_LABEL[key]}
+            </option>
+          ))}
+        </Select>
+
+        <fieldset className="mt-5">
+          <legend className={LABEL}>
+            {prelaunch
+              ? "Where do you plan to sell or advertise? (optional)"
+              : `Where do you sell or advertise?${stage === "growth" ? "" : " (optional)"}`}
+          </legend>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {keys(CHANNEL_LABEL).map((channel) => (
+              <label
+                key={channel}
+                className="inline-flex min-h-9 cursor-pointer items-center rounded-md bg-fill px-3.5 py-1 text-sm font-medium text-ink transition-colors hover:bg-fill-hover has-checked:bg-blue-soft has-checked:text-blue-ink has-checked:ring-2 has-checked:ring-inset has-checked:ring-current has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent pointer-coarse:min-h-11"
+              >
+                <input
+                  type="checkbox"
+                  checked={channels.includes(channel)}
+                  onChange={() =>
+                    setChannels((now) => (now.includes(channel) ? now.filter((c) => c !== channel) : [...now, channel]))
+                  }
+                  className="sr-only"
+                />
+                {CHANNEL_LABEL[channel]}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
+        {prelaunch ? null : (
+          <MainProducts
+            products={products}
+            onChange={setProducts}
+            currency={currency}
+            storeVerified={storeVerified}
+            optional={stage !== "growth"}
+          />
+        )}
+
+        <div className="mt-6 flex flex-wrap items-center gap-3">
+          <Button type="submit" disabled={saving}>
+            {saving ? "Saving…" : "Save answers"}
+          </Button>
+          {status ? (
+            <p role={status.ok ? "status" : "alert"} className={`text-sm ${status.ok ? "text-ink-muted" : "text-red-ink"}`}>
+              {status.text}
+            </p>
+          ) : null}
+        </div>
+      </form>
+    </SetupSection>
   );
 }
 
@@ -252,6 +243,7 @@ function MainProducts({
   const full = products.length >= MAX_HERO_PRODUCTS;
   const money = (value: number) => `${currency ? `${currency} ` : ""}${value.toFixed(2)}`;
   const has = (product: Pick<HeroProduct, "handle" | "title">) => products.some((p) => sameProduct(p, product));
+  const change = (product: HeroProduct, patch: Partial<HeroProduct>) => onChange(products.map((p) => (p === product ? { ...p, ...patch } : p)));
   const remove = (product: Pick<HeroProduct, "handle" | "title">) =>
     onChange(products.filter((p) => !sameProduct(p, product)));
 
@@ -278,8 +270,7 @@ function MainProducts({
     <fieldset className="mt-5">
       <legend className={LABEL}>Your main products{optional ? " (optional)" : ""}</legend>
       <p className="mt-1 text-sm text-ink-muted">
-        The ones that matter most to you, from 1 to {MAX_HERO_PRODUCTS}. The AI uses them to say what a
-        competitor&apos;s change means for you.
+        Pick 1 to {MAX_HERO_PRODUCTS}. They are used to say what a competitor&apos;s change means for you.
       </p>
 
       {products.length ? (
@@ -287,7 +278,7 @@ function MainProducts({
           {products.map((product) => (
             <li
               key={product.handle ?? product.title}
-              className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border px-3 py-2"
+              className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-surface-sunken px-4 py-2.5"
             >
               <span className="min-w-0 flex-1 basis-40 text-base text-ink">
                 {product.title}
@@ -298,13 +289,7 @@ function MainProducts({
               <Select
                 label={`Margin on ${product.title}`}
                 value={product.margin_tier ?? ""}
-                onChange={(event) =>
-                  onChange(
-                    products.map((p) =>
-                      p === product ? { ...p, margin_tier: (event.target.value || null) as MarginTier | null } : p,
-                    ),
-                  )
-                }
+                onChange={(event) => change(product, { margin_tier: (event.target.value || null) as MarginTier | null })}
               >
                 <option value="">Margin not given</option>
                 {keys(MARGIN_LABEL).map((tier) => (
@@ -321,6 +306,7 @@ function MainProducts({
               >
                 Remove
               </button>
+              <ProductCostsFields product={product} onChange={(costs) => change(product, { costs })} />
             </li>
           ))}
         </ul>
@@ -328,7 +314,8 @@ function MainProducts({
 
       {storeVerified && !store?.ok ? (
         <Button
-          variant="outline"
+          variant="soft"
+          tone="blue"
           disabled={loading}
           onClick={() => startLoading(async () => setStore(await listOwnProducts()))}
           className="mt-3"
@@ -339,7 +326,7 @@ function MainProducts({
       <ErrorText className="mt-2">{store && !store.ok ? store.error : null}</ErrorText>
 
       {store?.ok ? (
-        <div className="mt-3 rounded-lg border border-border p-3">
+        <div className="mt-3 rounded-xl bg-surface-sunken p-3">
           <Input
             type="search"
             aria-label="Search your products"
@@ -354,7 +341,7 @@ function MainProducts({
           <ul className="mt-2 max-h-64 overflow-y-auto">
             {shown.map((product) => (
               <li key={product.handle}>
-                <label className="flex cursor-pointer items-start gap-3 rounded-md px-2 py-1.5 hover:bg-surface-sunken">
+                <label className="flex cursor-pointer items-start gap-3 rounded-md px-2 py-1.5 hover:bg-fill">
                   <input
                     type="checkbox"
                     checked={has(product)}
@@ -415,7 +402,7 @@ function MainProducts({
           }}
           className="w-28"
         />
-        <Button variant="outline" onClick={add} disabled={!canAdd}>
+        <Button variant="soft" tone="blue" icon="plus" onClick={add} disabled={!canAdd}>
           Add
         </Button>
       </div>

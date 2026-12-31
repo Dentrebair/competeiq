@@ -5,14 +5,15 @@ import type { Block, Message, MessageLink, Tone } from "./message";
 const escape = (text: string) =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
-const INK = "#1a1d21";
-const MUTED = "#5b636e";
-const LINE = "#e3e6ea";
-const LINK = "#1f5fbf";
+// The same colours as the app (app/globals.css). Mail apps cannot read those, so they are written out.
+const INK = "#0b0c14";
+const MUTED = "#5f616c";
+const LINE = "#e3e4de";
+const LINK = "#1019ec";
 const TAG: Record<Tone, string> = {
-  alert: "background:#fdecea;color:#a3261b",
-  calm: "background:#e8f4ec;color:#1f6b3a",
-  plain: "background:#eef0f3;color:#434a54",
+  alert: "background:#ffd9d7;color:#b3161f",
+  calm: "background:#c9f2d9;color:#0e6237",
+  plain: "background:#e9e9e3;color:#484a54",
 };
 const FONT = "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif";
 
@@ -64,16 +65,16 @@ function plain(block: Block): string {
 export function renderEmail(message: Message): { subject: string; html: string; text: string } {
   const { subject, preview, tags, title, meta, blocks, footer } = message;
   const tagRow = tags
-    .map((tag) => `<span style="display:inline-block;margin:0 6px 6px 0;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:700;${TAG[tag.tone]}">${escape(tag.label)}</span>`)
+    .map((tag) => `<span style="display:inline-block;margin:0 6px 6px 0;padding:3px 9px;border-radius:3px;font-size:12px;font-weight:700;${TAG[tag.tone]}">${escape(tag.label)}</span>`)
     .join("");
   return {
     // A line break in a subject would start a new mail header.
     subject: subject.replace(/\s+/g, " ").trim().slice(0, 150),
     html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${escape(subject)}</title></head>
-<body style="margin:0;padding:24px 12px;background:#f4f5f7;${FONT};color:${INK}">
+<body style="margin:0;padding:24px 12px;background:#f5f5f1;${FONT};color:${INK}">
 <div style="display:none;max-height:0;overflow:hidden">${escape(preview)}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border:1px solid ${LINE};border-radius:12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border:1px solid ${LINE};border-radius:10px">
 <tr><td style="padding:24px 24px 8px">${tagRow ? `<div>${tagRow}</div>` : ""}<h1 style="margin:4px 0;font-size:20px;line-height:1.3">${escape(title)}</h1>${
       meta ? `<p style="margin:0;font-size:14px;color:${MUTED}">${escape(meta)}</p>` : ""
     }</td></tr>

@@ -1,17 +1,18 @@
 import type { ComponentProps } from "react";
 
-const TONE = {
-  on: "border-accent bg-accent-wash text-accent",
-  off: "border-border text-ink-muted hover:border-border-strong hover:text-ink",
-};
+import { SOFT, TINT, type Hue } from "@/components/ui/hue";
 
-/** One of a few answers or filters. Pressed is announced as well as coloured. */
-export function ChoiceChip({ on, className = "", ...props }: { on: boolean } & Omit<ComponentProps<"button">, "aria-pressed">) {
+/**
+ * One of a few answers or filters. Pressed is announced as well as coloured. Give it a `tone`
+ * where the answers mean different things, such as useful and not useful.
+ */
+export function ChoiceChip({ on, tone, className = "", ...props }: { on: boolean; tone?: Hue } & Omit<ComponentProps<"button">, "aria-pressed">) {
+  const off = tone ? `${TINT[tone]} hover:brightness-95` : "bg-fill text-ink hover:bg-fill-hover";
   return (
     <button
       type="button"
       aria-pressed={on}
-      className={`rounded-full border px-3 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${on ? TONE.on : TONE.off} ${className}`}
+      className={`min-h-9 rounded-md px-3.5 py-1 text-sm font-semibold transition pointer-coarse:min-h-11 disabled:cursor-not-allowed disabled:opacity-50 ${on ? `${SOFT[tone ?? "blue"]} ring-2 ring-inset ring-current` : off} ${className}`}
       {...props}
     />
   );

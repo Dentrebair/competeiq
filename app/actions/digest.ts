@@ -75,18 +75,6 @@ async function latestReadyDigest(supabase: Client): Promise<Digest | null> {
 }
 
 /**
- * Read the current digest without triggering anything.
- *
- * Used by the dashboard's server render, so the operator sees this morning's
- * briefing on first paint rather than a spinner that resolves into it.
- */
-export async function readLatestDigest(): Promise<Digest | null> {
-  await requireUser();
-  const supabase = await createClient();
-  return latestDigest(supabase);
-}
-
-/**
  * Ask for a digest, generating one only if it is genuinely due.
  *
  * `force` skips the staleness check but not the lock — an operator hammering

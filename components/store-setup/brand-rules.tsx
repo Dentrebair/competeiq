@@ -3,9 +3,9 @@
 import { useState, useTransition, type FormEvent } from "react";
 
 import { addBrandRule, removeBrandRule } from "@/app/actions/brand-rules";
-import { SetupSection } from "@/components/store-setup/section";
 import { Button, quietLink } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/field";
+import { Fold } from "@/components/ui/fold";
 import { ErrorText } from "@/components/ui/notice";
 import { CHANNEL_LABEL, MAX_RULES, MAX_RULE_CHARS, isSalesChannel, type SalesChannel } from "@/lib/merchant-profile";
 import type { BrandRule } from "@/lib/types/database";
@@ -39,13 +39,10 @@ export function BrandRules({ initial }: { initial: BrandRule[] }) {
   };
 
   return (
-    <SetupSection
-      title="Your rules (optional)"
-      description="Things the AI must always follow when it suggests something or writes for you. It is told every rule, but check its work: only your answer about discounts is also enforced automatically."
-    >
-
+    <Fold card icon="rules" hue="purple" title="Your rules" hint={rules.length ? `${rules.length} ${rules.length === 1 ? "rule" : "rules"}` : "Optional"}>
+      <p className="text-base text-ink-muted">What the AI must always follow when it writes for you. Still check its work: only your answer about discounts is also enforced automatically.</p>
       {rules.length ? (
-        <ul className="mt-4 divide-y divide-border rounded-lg border border-border">
+        <ul className="mt-4 divide-y divide-border rounded-xl bg-surface-sunken">
           {rules.map((rule) => (
             <li key={rule.id} className="flex items-start justify-between gap-3 px-4 py-3">
               <span className="min-w-0 break-words text-base text-ink">
@@ -96,6 +93,6 @@ export function BrandRules({ initial }: { initial: BrandRule[] }) {
         <p className="mt-3 text-sm text-ink-muted">That is the most rules you can have. Remove one to add another.</p>
       )}
       <ErrorText className="mt-3">{error}</ErrorText>
-    </SetupSection>
+    </Fold>
   );
 }

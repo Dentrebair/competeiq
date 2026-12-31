@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { TAG } from "@/components/ui/tag";
 import type { StoreFigures } from "@/lib/blueprint/catalogue";
 import type { PriceRow, RowStatus } from "@/lib/blueprint/price-map";
 import { STATUS_LABEL, rangeLabel, type BlueprintReport } from "@/lib/blueprint/report";
@@ -30,7 +31,7 @@ const NONE = <span className="text-ink-faint">Not shown</span>;
 function Table({ label, head, children }: { label: string; head: ReactNode[]; children: ReactNode }) {
   return (
     // Scrolls inside its own card, so a phone never scrolls the page sideways.
-    <div role="region" aria-label={label} tabIndex={0} className="overflow-x-auto rounded-lg border border-border">
+    <div role="region" aria-label={label} tabIndex={0} className="overflow-x-auto rounded-xl border border-border">
       <table className="w-full min-w-max border-collapse text-base text-ink">
         <thead className="bg-surface-sunken text-sm text-ink-muted">
           <tr>
@@ -106,15 +107,15 @@ export function DemandTable({ report }: { report: BlueprintReport }) {
 }
 
 const STATUS_STYLE: Record<RowStatus, string> = {
-  open: "bg-accent-wash text-accent",
-  light: "bg-sec-evidence-wash text-sec-evidence",
-  shared: "bg-surface-sunken text-ink-muted",
-  single: "bg-sec-evidence-wash text-sec-evidence",
-  crowded: "bg-sev-high-wash text-sev-high",
+  open: "bg-green-soft text-green-ink",
+  light: "bg-green-wash text-green-ink",
+  shared: "bg-amber-soft text-amber-ink",
+  single: "bg-fill text-ink",
+  crowded: "bg-red-soft text-red-ink",
 };
 
 export function StatusTag({ status }: { status: RowStatus }) {
-  return <span className={`inline-block whitespace-nowrap rounded px-2 py-0.5 text-sm font-medium ${STATUS_STYLE[status]}`}>{STATUS_LABEL[status]}</span>;
+  return <span className={`${TAG} ${STATUS_STYLE[status]}`}>{STATUS_LABEL[status]}</span>;
 }
 
 export function PriceMapTable({ report }: { report: BlueprintReport }) {

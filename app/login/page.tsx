@@ -1,3 +1,8 @@
+import Link from "next/link";
+
+import { Headline } from "@/components/ui/brand";
+import { Centered } from "@/components/ui/centered";
+
 import { LoginForm } from "./login-form";
 
 /**
@@ -11,23 +16,25 @@ export default async function LoginPage(props: PageProps<"/login">) {
   const next = typeof raw === "string" ? raw : "/";
 
   return (
-    <main className="flex min-h-dvh items-center justify-center px-6 py-12">
-      <div className="w-full max-w-sm">
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold tracking-tight text-ink">REAL-LEAD</h1>
-          <p className="mt-2 text-base text-ink-muted">
-            Sign in to see what your competitors changed.
-          </p>
+    <Centered
+      above={
+        <div className="mb-8 text-center">
+          <h1 className="text-[34px] font-extrabold leading-[1.08] tracking-[-0.025em]">
+            <Headline>Know when a rival moves</Headline>
+          </h1>
+          <p className="mt-3 text-base">Sign in to see what your competitors changed.</p>
         </div>
-
-        <div className="rounded-2xl border border-border bg-surface p-7 shadow-sm">
-          <LoginForm next={next} />
+      }
+      below={
+        <div className="on-blue mt-6 text-center text-sm text-on-solid">
+          <p>By invitation. Can&rsquo;t sign in? Ask the person who invited you.</p>
+          <Link href="/welcome" className="mt-1 inline-flex min-h-11 items-center font-medium underline decoration-1 underline-offset-4">
+            New here? See what it does
+          </Link>
         </div>
-
-        <p className="mt-6 text-sm text-ink-faint">
-          REAL-LEAD is by invitation. Ask the person who invited you if you can&rsquo;t sign in.
-        </p>
-      </div>
-    </main>
+      }
+    >
+      <LoginForm next={next} />
+    </Centered>
   );
 }

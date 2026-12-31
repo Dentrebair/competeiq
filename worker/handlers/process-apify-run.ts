@@ -1,41 +1,32 @@
 import type { Job } from "pg-boss";
 
 import type { JobData } from "@/lib/queue/jobs";
-import {
-  firstRunSummary,
-  interpretationRequest,
-  interpretationSchema,
-  parseInterpretation,
-  alertRow,
-  baselineRows,
-} from "@/lib/pipeline/signal-evaluation";
+import { alertRow, baselineRows, firstRunSummary, type ApifyProduct } from "@/lib/pipeline/signal-evaluation";
 import { confirmRemovals, deadAdRemoval, evaluateGrowth } from "@/lib/pipeline/growth-rules";
-import type { ApifyProduct, Interpretation, DetectedChange } from "@/lib/pipeline/signal-evaluation";
 import type { SignalType } from "@/lib/signals";
 import { baselineHistoryRows } from "@/lib/pipeline/baseline-history";
 import { normalizeProducts } from "@/lib/pipeline/scraper-shapes";
 import { observationRows } from "@/lib/pipeline/product-observations";
 import { applyScope } from "@/lib/pipeline/run-scope";
 import { summarizeRun } from "@/lib/pipeline/run-summary";
-import { adClaimIn, priceCutIn, withoutAdClaims } from "@/lib/agent/guardrails";
-import { GeminiError, geminiJsonWithUsage, isGeminiConfigured, modelFor } from "@/lib/gemini";
-import { addUse, modelUse, type ModelUse } from "@/lib/model-cost";
+import { severityWithHistory } from "@/lib/pipeline/sale-history";
 import { getItems, getRun } from "../apify";
 import { addUnitsLeft, checkAds, confirmStock, stillOpen } from "../evidence";
 import { log, logError } from "../log";
+import { addSaleHistory, addShipping } from "../offers";
 import { enqueueFromWorker } from "../queue-client";
-import { saveAiUse, saveRunCost } from "../spend";
+import { saveRunCost } from "../spend";
 import {
   getCompetitorForRun,
   getBaseline,
   getHeldCuts,
   getRivalPromos,
+  getSaleChecks,
   getSellouts,
   getUnitsLeft,
   persistProcessedRun,
   recordRunError,
   updateScrapeRunStatus,
-  getBrandProfile,
   recordRunCollected,
 } from "../db";
 
@@ -44,10 +35,13 @@ import {
  *
  * 1. Fetch the run and dataset from Apify API
  * 2. Find what changed and how much it matters (growth-rules.ts)
- * 3. Open the pages of what looks sold out or gone, and look for ads (evidence.ts)
- * 4. Have the model interpret each change (with retries)
- * 5. Persist in one transaction: alerts + baseline updates
- * 6. Realtime shows them in the browser, and send_message emails or posts them
+ * 3. Open the pages of what looks sold out or gone, look for ads (evidence.ts), and put
+ *    sales in proportion: how usual, what shipping adds (offers.ts)
+ * 4. Persist in one transaction: alerts + baseline updates
+ * 5. Realtime shows them in the browser, and send_message emails or posts them
+ *
+ * No model is called. What a change means and what to do about it are written only when the
+ * owner asks (app/api/analysis, ADR-0015).
  */
 export async function processApifyRun(jobs: Job<JobData["process_apify_run"]>[]): Promise<void> {
   for (const job of jobs) {
@@ -75,8 +69,8 @@ async function processRun(job: Job<JobData["process_apify_run"]>): Promise<void>
 
   // Set once Apify's run is fetched, so a failure caught below can record
   // what Apify actually said (FAILED/TIMED_OUT/ABORTED) — distinct from a
-  // failure that happens after Apify succeeded (empty dataset, model
-  // errors), where this stays "SUCCEEDED" and the fault is ours.
+  // failure that happens after Apify succeeded (empty dataset, a
+  // database error), where this stays "SUCCEEDED" and the fault is ours.
   let apifyStatus: string | undefined;
 
   try {
@@ -149,15 +143,16 @@ async function processRun(job: Job<JobData["process_apify_run"]>): Promise<void>
     const stock = await confirmStock(await addUnitsLeft(found, products, () => getUnitsLeft(competitor.id, runId)));
     const reportsCatalog = !reported || reported.includes("catalog_change");
     const known = new Map(baseline.map((row) => [row.product_handle, row]));
-    const { changes, deadAds } = await checkAds(
+    const { changes: withAds, deadAds } = await checkAds(
       competitor,
-      stock.changes,
+      await addSaleHistory(stock.changes, (handles) => getSaleChecks(competitor.id, runId, handles), now),
       (reportsCatalog ? missing.newlyMissing : []).map((handle) => ({
         handle,
         title: known.get(handle)?.product_title || handle,
         url: known.get(handle)?.product_url ?? null,
       })),
     );
+    const changes = (await addShipping(withAds, competitor.url)).map((change) => ({ ...change, severity: severityWithHistory(change) }));
     changes.push(...deadAds.map(({ ads, ...product }) => deadAdRemoval(competitor, product, { ads }, now)));
     const removed = [...confirmed, ...deadAds.map(({ handle }) => handle)];
 
@@ -176,27 +171,7 @@ async function processRun(job: Job<JobData["process_apify_run"]>): Promise<void>
       requestedSignals: competitor.requestedSignals ?? "all enabled",
     });
 
-    // The brand profile only sharpens the wording. If it cannot be read (a grant not
-    // yet applied, a blip), the changes are still worth recording, so carry on
-    // generalised rather than failing the whole run over it.
-    const brand = changes.length
-      ? await getBrandProfile(competitor.brandId).catch((error: unknown) => {
-          logError("brand_profile_unreadable", error, { runId });
-          return null;
-        })
-      : null;
-    let spent: ModelUse | null = null;
-    const interpretations = await Promise.all(
-      changes.map((change) => interpretWithRetry(change, brand, (use) => { spent = addUse(spent, use); })),
-    );
-    await saveAiUse(competitor.brandId, "alert_summary", spent);
-    const alerts = changes.map((change, i) => ({
-      ...alertRow(change, interpretations[i], runId),
-      // The first look at a store records its catalogue; nothing has changed yet, so there is
-      // no move to rate.
-      impact_score: change.event === "first_check" ? null : (interpretations[i]?.impact_score ?? null),
-    }));
-
+    const alerts = changes.map((change) => alertRow(change, runId));
     const added = await persistProcessedRun({
       runId,
       competitorId: competitor.id,
@@ -247,92 +222,4 @@ async function tellOwner(brandId: string, runId: string, alertIds: string[]): Pr
   } catch (error) {
     logError("alerts_not_queued_to_send", error, { runId });
   }
-}
-
-let warnedUnconfigured = false;
-
-const plainSummary = (change: DetectedChange) => `${change.competitor_name}: ${change.product_title ?? "something in their store"} changed.`;
-
-/**
- * The words for one change, or null when the model could not provide them — in
- * which case the alert is still written, marked unclassified, rather than lost.
- */
-async function interpretWithRetry(
-  change: Parameters<typeof interpretationRequest>[0],
-  brand: Awaited<ReturnType<typeof getBrandProfile>>,
-  onSpend: (use: ModelUse) => void,
-  maxRetries: number = 3,
-): Promise<Interpretation | null> {
-  // No key is not a transient failure. Retrying with backoff would only delay
-  // every alert by three seconds to arrive at the same answer.
-  if (!isGeminiConfigured()) {
-    if (!warnedUnconfigured) {
-      warnedUnconfigured = true;
-      logError("interpretation_not_configured", new Error("GEMINI_API_KEY is not set"), {
-        effect: "alerts are saved unclassified",
-      });
-    }
-    return null;
-  }
-
-  const { system, messages } = interpretationRequest(change, brand);
-  let correction = "";
-
-  for (let attempt = 0; attempt < maxRetries; attempt++) {
-    try {
-      // Low thinking: this is a two-sentence read of a figure that is already
-      // known, run on every change, and the budget includes thinking tokens.
-      const { data: reply, usage, model } = await geminiJsonWithUsage<unknown>(
-        messages[0].content + correction,
-        interpretationSchema(brand),
-        {
-          system,
-          thinking: "low",
-          maxOutputTokens: 4000,
-        },
-      );
-      onSpend(modelUse(model, usage));
-      const parsed = parseInterpretation(JSON.stringify(reply), brand);
-      // Without a business profile there is nothing to score against.
-      const reading = brand ? parsed : { ...parsed, impact_score: null };
-
-      const last = correction !== "" || attempt === maxRetries - 1;
-      const { ads } = change.facts;
-      const rival = change.competitor_name;
-      const cut = priceCutIn(reading.recommended_action, brand?.pricing_posture, rival);
-      const claim = adClaimIn([reading.summary, reading.impact, reading.recommended_action].join("\n"), ads, rival);
-      if (!cut && !claim) return reading;
-      if (last) {
-        // Asked for once more, then shown without the part that is wrong: no advice beats advice
-        // they have ruled out, and no claim beats one nobody can back up.
-        log("recommendation_withheld", { change: change.product_title, competitor: rival, reason: cut ?? claim });
-        const action = cut ? "" : withoutAdClaims(reading.recommended_action, ads, rival);
-        return {
-          ...reading,
-          summary: withoutAdClaims(reading.summary, ads, rival) || plainSummary(change),
-          impact: reading.impact && (withoutAdClaims(reading.impact, ads, rival) || null),
-          recommended_action: action,
-          move_channel: action ? reading.move_channel : null,
-        };
-      }
-      correction = [
-        "\n",
-        cut ? `Your last answer recommended "${cut}". The owner has ruled out price cuts. Recommend something else.` : "",
-        claim ? `Your last answer said "${claim}". Nobody has seen an ad of theirs for this. Do not say they are advertising.` : "",
-      ].filter(Boolean).join("\n");
-    } catch (error) {
-      if (error instanceof GeminiError && error.usage) onSpend(modelUse(modelFor("standard"), error.usage));
-      if (attempt === maxRetries - 1) {
-        logError("interpretation_call_exhausted", error, {
-          change: change.product_title,
-          competitor: change.competitor_name,
-        });
-        return null;
-      }
-      const delay = Math.pow(2, attempt) * 1000;
-      await new Promise((resolve) => setTimeout(resolve, delay));
-    }
-  }
-
-  return null;
 }

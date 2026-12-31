@@ -8,7 +8,9 @@ import { noteAction } from "@/app/actions/follow-ups";
 import { AnalysisProgress } from "@/components/analysis/analysis-progress";
 import { useAgentRun, type DraftStore, type DraftSubject } from "@/components/channels/use-channel-drafts";
 import { Button, textLink } from "@/components/ui/button";
+import { CopyBlock } from "@/components/ui/copy-block";
 import { ChoiceChip, ChoiceGroup } from "@/components/ui/choice-chip";
+import { ANSWER_HUE } from "@/components/ui/hue";
 import { ErrorText } from "@/components/ui/notice";
 import { DRAFT_FEEDBACK_LABEL, DRAFT_SOURCE_LABEL, type DraftFeedback, type FallbackNote } from "@/lib/agent/draft";
 import type { DecisionProfile } from "@/lib/decision-context";
@@ -86,18 +88,18 @@ export function DraftTabs({
 
   return (
     <section aria-label="Channel drafts" className={className}>
-      <p className="eyebrow">Ready-to-use drafts</p>
-      <p className="mt-1 text-sm text-ink-muted">Choose a channel and AI writes a draft for it. Each new draft uses a little AI credit.</p>
+      <p className="text-base text-ink-muted">Choose a channel and AI writes it for you. Each new one uses a little AI credit.</p>
       <ChoiceGroup label="Channel" className="mt-2.5">
         {offered.map((channel) => (
           <ChoiceChip
             key={channel}
+            tone="blue"
             on={open === channel}
             disabled={Boolean(run) && run?.key !== channel && !drafts.has(channel)}
             onClick={() => choose(channel)}
           >
             {CHANNEL_LABEL[channel]}
-            {drafts.has(channel) ? <span className="font-normal text-ink-faint"> · saved</span> : null}
+            {drafts.has(channel) ? <span className="font-normal"> · saved</span> : null}
           </ChoiceChip>
         ))}
       </ChoiceGroup>
@@ -128,7 +130,7 @@ export function DraftTabs({
             Write another version
           </button>
         ) : (
-          <Button variant="outline" onClick={() => void start(open)} className="mt-3">
+          <Button tone="purple" icon="sparkles" onClick={() => void start(open)} className="mt-3">
             {problem ? "Try again" : "Write the draft"}
           </Button>
         )
@@ -139,7 +141,7 @@ export function DraftTabs({
 
 export function Fallback({ note, title = "No draft for this one" }: { note: FallbackNote; title?: string }) {
   return (
-    <div role="status" className="rounded-xl border border-border bg-surface-sunken p-4">
+    <div role="status" className="rounded-xl bg-surface-sunken p-4">
       <p className="text-base font-semibold text-ink">{title}</p>
       <p className="mt-1 text-sm text-ink-muted">
         {note.reason === "checks"
@@ -158,21 +160,9 @@ export function Fallback({ note, title = "No draft for this one" }: { note: Fall
 
 function Draft({ draft: row, onAnswer, onCopy }: { draft: ChannelDraft; onAnswer: DraftStore["answer"]; onCopy: () => void }) {
   const { draft } = row;
-  const [copied, setCopied] = useState<"yes" | "no" | null>(null);
-  const text = tidyText(draft.asset.content);
-
-  const copy = async () => {
-    onCopy();
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied("yes");
-    } catch {
-      setCopied("no");
-    }
-  };
 
   return (
-    <div className="mt-3 rounded-xl border border-border bg-surface p-4">
+    <div className="mt-4">
       <p className="text-base text-ink-muted">{tidyText(draft.diagnosis)}</p>
       <p className="mt-2 text-base font-semibold leading-relaxed text-ink">{tidyText(draft.recommended_move)}</p>
       <ol className="mt-2 list-decimal space-y-1 pl-5 text-base text-ink">
@@ -181,16 +171,7 @@ function Draft({ draft: row, onAnswer, onCopy }: { draft: ChannelDraft; onAnswer
         ))}
       </ol>
 
-      <div className="mt-4 rounded-lg border border-border bg-surface-sunken p-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-sm font-semibold text-ink">{tidyText(draft.asset.type)}</p>
-          <Button variant="outline" size="sm" onClick={() => void copy()}>
-            {copied === "yes" ? "Copied" : "Copy"}
-          </Button>
-        </div>
-        <p className="mt-2 whitespace-pre-wrap break-words text-base leading-relaxed text-ink">{text}</p>
-        {copied === "no" ? <p className="mt-2 text-sm text-sev-critical">Couldn&apos;t copy. Select the text and copy it yourself.</p> : null}
-      </div>
+      <CopyBlock className="mt-4" label={tidyText(draft.asset.type)} text={tidyText(draft.asset.content)} onCopy={onCopy} />
 
       <p className="mt-3 text-sm text-ink-faint">
         {draft.sources.length ? `Based on: ${draft.sources.map((source) => DRAFT_SOURCE_LABEL[source]).join(", ")}. ` : ""}
@@ -238,7 +219,7 @@ export function AdviceFeedback({
       <p className="text-sm font-medium text-ink-muted">{question}</p>
       <ChoiceGroup label="What you did with it" className="mt-2">
         {(Object.keys(DRAFT_FEEDBACK_LABEL) as DraftFeedback[]).map((key) => (
-          <ChoiceChip key={key} on={current === key} disabled={saving} onClick={() => answer(key)}>
+          <ChoiceChip key={key} tone={ANSWER_HUE[key]} on={current === key} disabled={saving} onClick={() => answer(key)}>
             {DRAFT_FEEDBACK_LABEL[key]}
           </ChoiceChip>
         ))}

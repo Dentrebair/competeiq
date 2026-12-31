@@ -38,11 +38,6 @@ export interface JobData {
   /** Fill in the digest row the app locked. */
   generate_digest: { digestId: string };
   /**
-   * Once a day, set up by the worker itself. Writes a briefing only while a competitor
-   * has automatic checks on and something important changed; otherwise does nothing.
-   */
-  daily_briefing: Record<string, never>;
-  /**
    * The backstop for a lost completion webhook. Fixed, always-on (scheduled
    * once at worker startup, not per-competitor, never enqueued by the app) —
    * catches any scrape_runs row stuck in running/processing well past how
@@ -103,10 +98,6 @@ export const JOBS = {
   generate_digest: {
     queue: { policy: "exclusive", retryLimit: 2, retryDelay: 60, expireInSeconds: 1200 },
     work: { batchSize: 1, pollingIntervalSeconds: 10 },
-  },
-  daily_briefing: {
-    queue: { policy: "exclusive", retryLimit: 2, retryDelay: 300, expireInSeconds: 120 },
-    work: { batchSize: 1, pollingIntervalSeconds: 60 },
   },
   sweep_stale_runs: {
     // No retry: the next scheduled tick, one minute later, is already a retry.

@@ -1,12 +1,12 @@
 "use client";
 
-import { useState, useTransition, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, useTransition, type FormEvent, type ReactNode } from "react";
 
 import { connectSlack, disconnectSlack, sendTest, setDelivery, type DeliveryResult } from "@/app/actions/delivery";
-import { SetupSection } from "@/components/store-setup/section";
 import { TimeAgo } from "@/components/time-ago";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Switch } from "@/components/ui/field";
+import { Fold } from "@/components/ui/fold";
 import { Notice } from "@/components/ui/notice";
 import type { BrandDelivery, Delivery } from "@/lib/types/database";
 
@@ -15,6 +15,8 @@ type Channel = Delivery["channel"];
 export type LastSent = Partial<Record<Channel, Pick<Delivery, "status" | "error" | "created_at">>>;
 
 const NONE: Pick<BrandDelivery, "email_on" | "slack_connected" | "weekly_on"> = { email_on: false, slack_connected: false, weekly_on: true };
+
+const ID = "alerts";
 
 /** Where alerts are sent. Nothing is, until one of these is switched on. */
 export function AlertDelivery({ email, settings, last }: { email: string; settings: BrandDelivery | null; last: LastSent }) {
@@ -47,15 +49,19 @@ export function AlertDelivery({ email, settings, last }: { email: string; settin
   };
   // An address is saved with the switch, so switching back on after a login change uses the new one.
   const to = settings?.email && settings.email_on ? settings.email : email;
-  const sending = now.email_on || now.slack_connected;
+  const places = [now.email_on ? "Email" : "", now.slack_connected ? "Slack" : ""].filter(Boolean);
+  const sending = places.length > 0;
+
+  // Messages link here to change where they go, so arriving that way finds it open.
+  useEffect(() => {
+    const panel = document.getElementById(ID);
+    if (window.location.hash === `#${ID}` && panel instanceof HTMLDetailsElement) panel.open = true;
+  }, []);
 
   return (
-    <SetupSection
-      id="alerts"
-      title="Where to send your alerts"
-      description="One short message when something important changes, with one thing to do about it. Smaller changes wait for Monday's summary."
-    >
-      <div className="mt-4 divide-y divide-border border-t border-border">
+    <Fold card id={ID} icon="alerts" hue="red" title="Where to send your alerts" hint={sending ? places.join(" and ") : "Not sent anywhere yet"}>
+      <p className="text-base text-ink-muted">One short message when something important changes. Smaller changes wait for Monday&apos;s summary.</p>
+      <div className="mt-2 divide-y divide-border">
         <Row
           title="Email"
           detail={`To ${to}, the address you log in with.`}
@@ -63,7 +69,7 @@ export function AlertDelivery({ email, settings, last }: { email: string; settin
           control={<Switch label="Send alerts by email" checked={now.email_on} disabled={pending} onChange={(on) => run(() => setDelivery("email_on", on), { email_on: on })} />}
         >
           {now.email_on ? (
-            <Button variant="outline" size="sm" disabled={pending} onClick={() => run(() => sendTest("email"))}>
+            <Button variant="soft" tone="blue" size="sm" disabled={pending} onClick={() => run(() => sendTest("email"))}>
               Send a test email
             </Button>
           ) : null}
@@ -76,10 +82,10 @@ export function AlertDelivery({ email, settings, last }: { email: string; settin
         >
           {now.slack_connected ? (
             <div className="flex flex-wrap gap-2">
-              <Button variant="outline" size="sm" disabled={pending} onClick={() => run(() => sendTest("slack"))}>
+              <Button variant="soft" tone="blue" size="sm" disabled={pending} onClick={() => run(() => sendTest("slack"))}>
                 Send a test to Slack
               </Button>
-              <Button variant="outline" size="sm" disabled={pending} onClick={() => run(disconnectSlack, { slack_connected: false }, "Slack is disconnected.")}>
+              <Button variant="soft" tone="red" size="sm" disabled={pending} onClick={() => run(disconnectSlack, { slack_connected: false }, "Slack is disconnected.")}>
                 Disconnect
               </Button>
             </div>
@@ -101,7 +107,7 @@ export function AlertDelivery({ email, settings, last }: { email: string; settin
                     placeholder="https://hooks.slack.com/services/…"
                     className="flex-1 basis-60"
                   />
-                  <Button type="submit" variant="outline" disabled={pending || !address.trim()}>
+                  <Button type="submit" variant="soft" tone="blue" disabled={pending || !address.trim()}>
                     Connect
                   </Button>
                 </div>
@@ -128,7 +134,7 @@ export function AlertDelivery({ email, settings, last }: { email: string; settin
           {message.text}
         </Notice>
       ) : null}
-    </SetupSection>
+    </Fold>
   );
 }
 

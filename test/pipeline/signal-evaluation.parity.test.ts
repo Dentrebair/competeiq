@@ -5,8 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   alertRow,
   baselineRows,
-  interpretationRequest,
-  parseInterpretation,
   productHandle,
   type ApifyProduct,
   type BaselineEntry,
@@ -18,8 +16,8 @@ import { runWf02Reference } from "../reference/wf02-reference";
 
 /**
  * Parity with WF-02's own code, for what is still meant to match it: the plain price
- * rule, the request sent to the model without a business profile, how a reply is read,
- * the Alert row and the price Baseline.
+ * rule, the measured half of the Alert row and the price Baseline. The words on an alert are
+ * written by code now (ADR-0015, test/lib/alert-facts.test.ts).
  *
  * Promotions, stock and the catalogue follow ADR-0008 instead, and are covered by
  * growth-rules.test.ts. The products here are therefore at full price and unchanged.
@@ -158,18 +156,10 @@ describe("Signal Evaluation matches WF-02", () => {
 
     // What WF-02 had no notion of is compared elsewhere.
     expect(changes.map((change) => without(change, ["event", "severity", "facts"]))).toEqual(reference.changes);
-    // The prompt text is what is pinned. The reference also records the Claude model
-    // and token limit n8n used; those are not part of the product any more.
-    expect(changes.map((change) => interpretationRequest(change))).toEqual(
-      reference.prompts.map(({ system, messages }) => ({ system, messages })),
+    const words = ["summary", "impact", "recommended_action", "ai_available"];
+    expect(changes.map((change) => without(alertRow(change, RUN_ID), ["event", "facts", "matched_product", "move_channel", ...words]))).toEqual(
+      reference.alerts.map((alert) => without(alert, words)),
     );
-    expect(
-      changes.map((change, index) => {
-        const reply = scenario.reply(index);
-        const row = alertRow(change, reply === null ? null : parseInterpretation(reply), RUN_ID);
-        return without(row, ["event", "facts", "matched_product", "move_channel"]);
-      }),
-    ).toEqual(reference.alerts);
 
     // last_in_stock has no WF-02 equivalent — added after the port, and not
     // part of the parity surface (supabase/12). Stripped

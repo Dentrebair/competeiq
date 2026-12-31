@@ -16,9 +16,11 @@ import {
   VERDICT_LABEL,
   type ContextSuggestion,
 } from "@/lib/feedback";
+import { CARD, PanelHeading } from "@/components/page-header";
 import { Button, quietLink } from "@/components/ui/button";
 import { ChoiceChip, ChoiceGroup } from "@/components/ui/choice-chip";
 import { Input } from "@/components/ui/field";
+import { ANSWER_HUE } from "@/components/ui/hue";
 import { ErrorText } from "@/components/ui/notice";
 import type { FeedbackReason, FeedbackVerdict, OptionFeedback, RecommendationFeedback } from "@/lib/types/database";
 
@@ -69,6 +71,7 @@ export function RecommendationFeedbackControl({
     verdicts.map((verdict) => (
       <ChoiceChip
         key={verdict}
+        tone={ANSWER_HUE[verdict]}
         on={current?.verdict === verdict || (verdict === "acted_on" && Boolean(result))}
         disabled={pending}
         onClick={() => save(verdict, verdict === "not_useful" ? (current?.reason ?? null) : null)}
@@ -131,12 +134,15 @@ export function ContextQuestions({
   if (open.length === 0) return null;
 
   return (
-    <section aria-label="Questions to improve recommendations" className="border-b border-border bg-surface-sunken px-5 py-4">
-      <p className="text-base font-semibold text-ink">A few optional questions</p>
-      <p className="mt-0.5 text-sm text-ink-muted">
-        You marked several recommendations as missing something. Your answers are saved to Store Setup, where you can edit them, and
-        are used as context in future readings. They do not change how REAL-LEAD is instructed.
-      </p>
+    <section aria-label="Questions to improve recommendations" className={`p-5 sm:p-6 ${CARD}`}>
+      <PanelHeading
+        small
+        icon="pencil"
+        hue="orange"
+        label="Better advice"
+        title="A few optional questions"
+        description="You said some suggestions missed something. Your answers are used from now on, and you can edit them in Store setup."
+      />
       <div className="mt-3 flex flex-col gap-4">
         {open.map((suggestion) => (
           <QuestionRow
@@ -254,11 +260,12 @@ export function OptionFeedbackControl({
     current && run({ ...current, outcome }, () => submitOptionOutcome(alertId, approach, outcome));
 
   return (
-    <div className="mt-3 border-t border-border pt-3">
+    <div className="mt-4">
       <ChoiceGroup label="What you did with this option">
         {OPTION_CHOICES.map((choice) => (
           <ChoiceChip
             key={choice}
+            tone={ANSWER_HUE[choice]}
             on={current?.choice === choice}
             disabled={pending}
             onClick={() => choose(choice, choice === "rejected" ? (current?.reason ?? null) : null)}
@@ -288,7 +295,7 @@ export function OptionFeedbackControl({
           </p>
           <ChoiceGroup label="Did it help" className="mt-1.5">
             {OPTION_OUTCOMES.map((outcome) => (
-              <ChoiceChip key={outcome} on={current.outcome === outcome} disabled={pending} onClick={() => answer(outcome)}>
+              <ChoiceChip key={outcome} tone={ANSWER_HUE[outcome]} on={current.outcome === outcome} disabled={pending} onClick={() => answer(outcome)}>
                 {OUTCOME_LABEL[outcome]}
               </ChoiceChip>
             ))}

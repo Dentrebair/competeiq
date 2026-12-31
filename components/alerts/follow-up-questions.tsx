@@ -3,14 +3,16 @@
 import { useState } from "react";
 
 import { submitFeedback } from "@/app/actions/feedback";
+import { PanelHeading } from "@/components/page-header";
 import { ChoiceChip, ChoiceGroup } from "@/components/ui/choice-chip";
+import { ANSWER_HUE } from "@/components/ui/hue";
 import { ErrorText } from "@/components/ui/notice";
 import { ANSWER_LABEL, FOLLOW_UP, answerAsFeedback, type FollowUpAnswer, type FollowUpQuestion } from "@/lib/follow-up";
 
 export type FollowUpItem = { alertId: number; ask: FollowUpQuestion; title: string };
 
 /**
- * "Did you use this suggestion?" and "Did it work?", asked in the app about alerts they did
+ * "Did you act on this?" and "Did it work?", asked in the app about alerts they did
  * something with. The answers stay on screen until the page is reloaded, so one can be changed.
  */
 export function FollowUpQuestions({
@@ -27,10 +29,14 @@ export function FollowUpQuestions({
   if (items.length === 0) return null;
   return (
     <section aria-label={heading} className={className}>
-      <h2 className="text-base font-semibold text-ink">{heading}</h2>
-      <p className="mt-0.5 text-sm text-ink-muted">
-        One tap each.{items.some(({ ask }) => ask === "how") ? <> &ldquo;No time yet&rdquo; is never held against a suggestion.</> : null}
-      </p>
+      <PanelHeading
+        small
+        icon="check"
+        hue="green"
+        label="Your turn"
+        title={heading}
+        description={`One tap each.${items.some(({ ask }) => ask === "how") ? " “No time yet” is a fine answer." : ""}`}
+      />
       <ul className="-mb-3 mt-3 divide-y divide-border">
         {items.map((item) => (
           <Question key={`${item.alertId}-${item.ask}`} item={item} onAnswered={onAnswered} />
@@ -67,7 +73,7 @@ function Question({ item, onAnswered }: { item: FollowUpItem; onAnswered?: Param
       </div>
       <ChoiceGroup label={question}>
         {answers.map((choice) => (
-          <ChoiceChip key={choice} on={given === choice} disabled={saving} onClick={() => void answer(choice)}>
+          <ChoiceChip key={choice} tone={ANSWER_HUE[choice]} on={given === choice} disabled={saving} onClick={() => void answer(choice)}>
             {ANSWER_LABEL[choice]}
           </ChoiceChip>
         ))}

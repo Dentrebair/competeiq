@@ -12,6 +12,7 @@ import { CompetitorPicker } from "@/components/store-setup/competitor-picker";
 import { SetupSection } from "@/components/store-setup/section";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
+import { Fold } from "@/components/ui/fold";
 import { ErrorText } from "@/components/ui/notice";
 import { EMPTY_MERCHANT_PROFILE, isSelling, type BusinessStage } from "@/lib/merchant-profile";
 import { MAX_DESCRIPTION_CHARS } from "@/lib/store-input";
@@ -99,19 +100,19 @@ export function StoreSetup({
       const result = await saveBusinessContext(formData);
       setContextStatus(
         result.ok
-          ? { ok: true, text: "Business context saved. AI recommendations will use it." }
-          : { ok: false, text: result.error ?? "Could not save business context." },
+          ? { ok: true, text: "Saved. New advice will use it." }
+          : { ok: false, text: result.error ?? "Your answers couldn't be saved. Try again." },
       );
     });
   };
 
   return (
-    <PageBody className="max-w-3xl">
+    <PageBody>
       <StageChoice value={stage} onChange={setStage} />
 
       {selling ? (
-        <SetupSection title="Your store">
-          <Field id="url" label="Your store URL" className="mt-4">
+        <SetupSection icon="competitors" hue="green" title="Your store" answer={verified ? url.replace(/^https?:\/\//, "").replace(/\/$/, "") : null}>
+          <Field id="url" label="Your store URL" hint={verified ? undefined : "We read its public pages. AI notes what you sell and to whom, only to find closer rivals."}>
             <div className="flex flex-wrap gap-2">
               <Input
                 id="url"
@@ -127,10 +128,10 @@ export function StoreSetup({
               />
               {verified ? (
                 <>
-                  <span role="status" className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-sev-low-wash px-4 text-base font-medium text-sev-low">
+                  <span role="status" className="inline-flex min-h-11 items-center gap-1.5 rounded-md bg-green-wash px-4 text-base font-medium text-green-ink">
                     <span aria-hidden>✓</span> Verified
                   </span>
-                  <Button variant="outline" onClick={() => setVerified(false)}>
+                  <Button variant="soft" tone="blue" onClick={() => setVerified(false)}>
                     Change
                   </Button>
                 </>
@@ -155,11 +156,11 @@ export function StoreSetup({
         />
       ) : null}
 
-      {stage ? (
-        <SetupSection title="Find your competitors">
+      {stage || state.suggestions.length ? (
+        <SetupSection icon="target" hue="blue" title="Find competitors" answer={openSlots === 0 ? "None left to add" : null}>
           {selling ? (
-            <p className="mt-1.5 text-base text-ink-muted">
-              {verified ? "We search the web for stores that sell similar products to similar customers." : "Verify your store address above first."}
+            <p className="text-base text-ink-muted">
+              {verified ? "We search the web for stores like yours. It takes one to three minutes." : "Verify your store address above first."}
             </p>
           ) : (
             <>
@@ -167,7 +168,6 @@ export function StoreSetup({
                 id="description"
                 label="Describe your idea (optional)"
                 hint="More detail finds closer matches: what you'll sell, to whom, and what sets it apart."
-                className="mt-4"
               >
                 <Textarea
                   id="description"
@@ -185,35 +185,31 @@ export function StoreSetup({
               ) : null}
             </>
           )}
-          <Button onClick={discover} disabled={running || !canDiscover} className="mt-4">
+          <Button tone="purple" icon="sparkles" onClick={discover} disabled={running || !canDiscover} className="mt-4">
             {running ? "Finding competitors…" : "Find competitors"}
           </Button>
           <ErrorText className="mt-3">{state.error}</ErrorText>
+          {running ? <DiscoveryProgress state={state} onStop={stop} className="mt-4" /> : null}
+          <CompetitorPicker
+            suggestions={state.suggestions}
+            rejected={state.rejected}
+            belowThreshold={state.belowThreshold}
+            strongMatches={state.strongMatches}
+            hasSearched={state.hasSearched && !running}
+            openSlots={openSlots}
+            onSearchAgain={running ? undefined : runDiscovery}
+            onResolved={(ids) => remove(ids)}
+          />
         </SetupSection>
       ) : null}
-
-      {running ? <DiscoveryProgress state={state} onStop={stop} /> : null}
-
-      <CompetitorPicker
-        suggestions={state.suggestions}
-        rejected={state.rejected}
-        belowThreshold={state.belowThreshold}
-        strongMatches={state.strongMatches}
-        hasSearched={state.hasSearched && !running}
-        openSlots={openSlots}
-        onSearchAgain={running ? undefined : runDiscovery}
-        onResolved={(ids) => remove(ids)}
-      />
 
       {delivery}
 
       <BrandRules initial={initialRules} />
 
-      <SetupSection
-        title="Anything else we should know? (optional)"
-        description="Used to tailor competitor searches, alerts, briefings and deeper analysis. Leave any of it blank."
-      >
-        <form onSubmit={saveContext} className="mt-1">
+      <Fold card icon="pencil" hue="teal" title="More about your business" hint="Optional">
+        <p className="text-base text-ink-muted">Anything here is told to the AI as you write it. Leave out what you like.</p>
+        <form onSubmit={saveContext}>
           {CONTEXT_FIELDS.map(({ name, label, placeholder, rows }) => {
             const id = `business-${name}`;
             const shared = { id, name, defaultValue: profile?.[name] ?? "", maxLength: MAX_BRAND_CONTEXT_CHARS, placeholder };
@@ -223,10 +219,9 @@ export function StoreSetup({
               </Field>
             );
           })}
-          <p className="mt-2 text-sm text-ink-muted">Up to {MAX_BRAND_CONTEXT_CHARS} characters each.</p>
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <Button type="submit" disabled={savingContext}>
-              {savingContext ? "Saving…" : "Save business context"}
+              {savingContext ? "Saving…" : "Save"}
             </Button>
             {contextStatus?.ok ? (
               <p role="status" className="text-base text-ink-muted">
@@ -237,7 +232,7 @@ export function StoreSetup({
             )}
           </div>
         </form>
-      </SetupSection>
+      </Fold>
     </PageBody>
   );
 }

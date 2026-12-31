@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: accepted, partly replaced by ADR-0015 (AI writes only when asked)
 ---
 
 # Fixed rules decide what is news and how much it matters; the model writes the words

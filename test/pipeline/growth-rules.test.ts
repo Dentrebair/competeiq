@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 
+import { factLines } from "@/lib/alert-events";
 import { confirmRemovals, evaluateGrowth, sameCategory, type GrowthInput } from "@/lib/pipeline/growth-rules";
 import type { RunScope } from "@/lib/pipeline/run-scope";
 import {
   alertRow,
   baselineRows,
-  interpretationRequest,
   type ApifyProduct,
   type BaselineEntry,
 } from "@/lib/pipeline/signal-evaluation";
@@ -85,7 +85,7 @@ describe("prices", () => {
     it("is reported once ever, tied to the original cut", () => {
       const [change] = at(16);
       expect(change).toMatchObject({ event: "price_cut_held", delta_pct: -20, facts: { held_since: "2026-12-10T00:00:00.000Z" } });
-      expect(alertRow(change, null, "run-1").dedupe_key).toBe("held:7");
+      expect(alertRow(change, "run-1").dedupe_key).toBe("held:7");
     });
 
     it("is not reported when the price went back up", () => {
@@ -139,7 +139,7 @@ describe("promotions", () => {
   it("says when a sale was already running at the first check", () => {
     const [change] = evaluateGrowth({ products: sale([30, 30, 30]), baseline: [], competitor: COMPETITOR, scope: LARGE, catalog: null });
     expect(change.facts.already_running).toBe(true);
-    expect(interpretationRequest(change).messages[0].content).toContain("when the sale began is unknown");
+    expect(factLines(change).join(" ")).toContain("we don't know when the sale started");
   });
 });
 
@@ -212,7 +212,7 @@ describe("the catalogue", () => {
 
   it("gives launches and removals in one run different keys, so neither is dropped as a duplicate", () => {
     const changes = check(known, [launched("x"), launched("y")], { catalog, removed: ["b", "c"] });
-    const keys = changes.map((change) => alertRow(change, null, "run").dedupe_key);
+    const keys = changes.map((change) => alertRow(change, "run").dedupe_key);
     expect(new Set(keys).size).toBe(2);
   });
 

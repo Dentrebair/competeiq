@@ -2,7 +2,7 @@ import type { BrandProfileInput, DigestAlertInput } from "@/lib/pipeline/digest-
 import type { DigestPattern, ModelUsage, PriorityAction } from "@/lib/types/database";
 import { getPipelineDb, warnIfNoRowMatched } from "./pool";
 
-/** The daily briefing and the owner's profile it is written for. */
+/** The briefing and the owner's profile it is written for. */
 
 export interface DigestLockRow {
   id: string;
@@ -19,58 +19,23 @@ export async function getDigestLock(digestId: string): Promise<DigestLockRow | n
   return rows[0] ?? null;
 }
 
-export interface BriefingNewsRow {
-  brand_id: string;
-  important: number;
-}
-
 /**
- * The brands a briefing may be written for without anyone asking: those with a competitor
- * on automatic checks. `important` counts what needs attention and arrived in the last day
- * and after that brand's last briefing. Automatic checks are off by default, so by default
- * there are none.
+ * What a briefing is written from: changes the brand has not read, at stores still on its list.
+ * The same rule as the tabs on Alerts (`tabOf` in lib/overview.ts), so a store that was removed
+ * and the first look at a new one are left out here too.
  */
-export async function getBriefingNews(): Promise<BriefingNewsRow[]> {
-  const db = getPipelineDb();
-  const { rows } = await db.query<BriefingNewsRow>(
-    `select b.id as brand_id,
-            (select count(*)::int from public.alerts a
-              where a.brand_id = b.id and not a.is_read and a.event is distinct from 'price_cut_held'
-                and (lower(a.severity) in ('critical', 'high', 'medium') or not a.ai_available)
-                and a.created_at > greatest(
-                  now() - interval '24 hours',
-                  (select max(d.generated_at) from public.digests d where d.brand_id = b.id and d.status = 'ready'))) as important
-       from public.brands b
-      where b.active
-        and exists (select 1 from public.competitors c where c.brand_id = b.id and c.active and c.auto_check)
-      order by b.id`,
-  );
-  return rows;
-}
-
-/** Take a brand's one-briefing-at-a-time lock. Null when its briefing is already being written. */
-export async function takeDigestLock(brandId: string): Promise<string | null> {
-  const db = getPipelineDb();
-  await db.query("select public.reap_stale_digests()");
-  const { rows } = await db.query<{ id: string }>(
-    // The unique index covers only rows in 'generating', so its predicate has to be named.
-    `insert into public.digests (status, brand_id) values ('generating', $1)
-     on conflict (brand_id) where status = 'generating' do nothing
-     returning id`,
-    [brandId],
-  );
-  return rows[0]?.id ?? null;
-}
-
-/** Every alert the brand has not read — WF-03 never filtered by a time window either (docs/n8n-claude-calls.md § 2). */
 export async function getUnreadAlertsForDigest(brandId: string): Promise<DigestAlertInput[]> {
   const db = getPipelineDb();
   const { rows } = await db.query<DigestAlertInput>(
     `select id, competitor_name, signal_type, event, severity, summary, impact, recommended_action,
             matched_product, created_at
-       from public.alerts
-      where is_read = false and brand_id = $1
-      order by created_at desc`,
+       from public.alerts a
+      where a.is_read = false and a.brand_id = $1
+        and a.event is distinct from 'first_check'
+        and not (a.event is null and coalesce(a.product_title, '') like 'Baseline established%')
+        and exists (select 1 from public.competitors c
+                     where c.brand_id = a.brand_id and (c.id = a.competitor_id or c.name = a.competitor_name))
+      order by a.created_at desc`,
     [brandId],
   );
   return rows;

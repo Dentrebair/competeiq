@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: accepted, partly replaced by ADR-0015 (AI writes only when asked)
 ---
 
 # Alerts go to the owner, with proof, and we ask once how they went

@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  HIGH_IMPACT_SCORE,
   contextItems,
-  matchesPriority,
   profileChangedSince,
   type DecisionProfile,
 } from "@/lib/decision-context";
@@ -90,31 +88,5 @@ describe("profileChangedSince", () => {
     expect(profileChangedSince(profile(), { created_at: "2026-09-01T00:00:00Z" })).toBe(true);
     expect(profileChangedSince(profile(), { created_at: "2026-10-02T00:00:00Z" })).toBe(false);
     expect(profileChangedSince(null, { created_at: "2026-09-01T00:00:00Z" })).toBe(false);
-  });
-});
-
-describe("matchesPriority", () => {
-  const alert = (over: object) => ({ ai_available: true, severity: "medium", impact_score: null as number | null, ...over });
-
-  it("all matches everything", () => {
-    expect(matchesPriority(alert({ ai_available: false }), "all")).toBe(true);
-  });
-
-  it("severity filters on severity, not on the impact score", () => {
-    expect(matchesPriority(alert({ severity: "high", impact_score: 5 }), "severity")).toBe(true);
-    expect(matchesPriority(alert({ severity: "low", impact_score: 99 }), "severity")).toBe(false);
-  });
-
-  it("never treats an unclassified alert as high severity", () => {
-    expect(matchesPriority(alert({ severity: "critical", ai_available: false }), "severity")).toBe(false);
-  });
-
-  it("impact filters on the score, at the threshold and above", () => {
-    expect(matchesPriority(alert({ severity: "low", impact_score: HIGH_IMPACT_SCORE }), "impact")).toBe(true);
-    expect(matchesPriority(alert({ severity: "critical", impact_score: HIGH_IMPACT_SCORE - 1 }), "impact")).toBe(false);
-  });
-
-  it("never treats a missing score as high or low impact", () => {
-    expect(matchesPriority(alert({ impact_score: null }), "impact")).toBe(false);
   });
 });

@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 
 import { SeverityChip, SignalTag, signalTone } from "@/components/ui/chips";
 import { EvidenceBody } from "@/components/ui/insight-blocks";
-import { alertTitle, severityReason } from "@/lib/alert-title";
+import { alertTitle } from "@/lib/alert-title";
 import { formatDayKey, formatPrice } from "@/lib/format";
 import { SIGNAL_TYPES, signalTypeLabel } from "@/lib/signals";
 import {
@@ -18,7 +18,7 @@ import {
   type TimelineRange,
 } from "@/lib/timeline";
 import type { Alert } from "@/lib/types/database";
-import { quietLink } from "@/components/ui/button";
+import { quietLink, textLink } from "@/components/ui/button";
 import { ChoiceChip, ChoiceGroup } from "@/components/ui/choice-chip";
 
 /**
@@ -44,7 +44,7 @@ function Tooltip({ bucket, alerts, align }: { bucket: Bucket; alerts: Alert[]; a
   return (
     <div
       role="tooltip"
-      className={`pointer-events-none invisible absolute bottom-full z-20 mb-2 w-64 rounded-lg border border-border-strong bg-surface p-3 text-left text-sm opacity-0 shadow-lg
+      className={`pointer-events-none invisible absolute bottom-full z-20 mb-2 w-64 rounded-xl bg-surface p-3 text-left text-sm opacity-0 shadow-xl ring-1 ring-border
                   group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100 ${position}`}
     >
       <p className="font-semibold text-ink">{bucketLabel(bucket)}</p>
@@ -53,7 +53,7 @@ function Tooltip({ bucket, alerts, align }: { bucket: Bucket; alerts: Alert[]; a
       </p>
       <ul className="mt-2 flex flex-col gap-1">
         {SIGNAL_TYPES.filter((type) => bucket.bySignal[type]).map((type) => (
-          <li key={type} className={`flex items-center justify-between gap-3 ${signalTone(type).text}`}>
+          <li key={type} className={`flex items-center justify-between gap-3 ${signalTone(type)}`}>
             <span className="inline-flex items-center gap-1.5">
               <span aria-hidden className="size-2 rounded-sm bg-current" />
               <span className="text-ink-muted">{signalTypeLabel(type)}</span>
@@ -104,14 +104,11 @@ export function ActivityChart({
   const firstEver = alerts.map((a) => a.created_at).sort()[0] ?? null;
 
   return (
-    <section aria-label={`Recorded changes for ${competitor}`} className="mt-5 rounded-xl border border-border p-5">
+    <section aria-label={`Recorded changes for ${competitor}`} >
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="eyebrow">Change history</p>
-          <p className="mt-0.5 text-sm text-ink-muted">
-            {total} recorded {total === 1 ? "change" : "changes"}, shown per {unit}
-          </p>
-        </div>
+        <p className="text-sm text-ink-muted">
+          {total} {total === 1 ? "change" : "changes"}, shown per {unit}
+        </p>
         <ChoiceGroup label="Time range">
           {(Object.keys(RANGE_LABEL) as TimelineRange[]).map((key) => (
             <ChoiceChip
@@ -166,7 +163,7 @@ export function ActivityChart({
                     {SIGNAL_TYPES.filter((type) => bucket.bySignal[type]).map((type) => (
                       <span
                         key={type}
-                        className={`block w-full bg-current ${signalTone(type).text}`}
+                        className={`block w-full bg-current ${signalTone(type)}`}
                         style={{ height: `${((bucket.bySignal[type] ?? 0) / bucket.total) * 100}%` }}
                       />
                     ))}
@@ -184,7 +181,7 @@ export function ActivityChart({
           {present.length ? (
             <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
               {present.map((type) => (
-                <li key={type} className={`inline-flex items-center gap-1.5 ${signalTone(type).text}`}>
+                <li key={type} className={`inline-flex items-center gap-1.5 ${signalTone(type)}`}>
                   <span aria-hidden className="size-2.5 rounded-sm bg-current" />
                   <span className="text-ink-muted">{signalTypeLabel(type)}</span>
                 </li>
@@ -197,7 +194,7 @@ export function ActivityChart({
           ) : null}
 
           {open ? (
-            <div className="mt-4 rounded-xl border border-border bg-surface-sunken p-4" aria-live="polite">
+            <div className="mt-4 rounded-xl bg-surface-sunken p-4" aria-live="polite">
               <div className="flex items-center justify-between gap-3">
                 <p className="text-base font-semibold text-ink">
                   {bucketLabel(open)} <span className="font-normal text-ink-muted">· {open.total} recorded {open.total === 1 ? "change" : "changes"}</span>
@@ -208,21 +205,18 @@ export function ActivityChart({
               </div>
               <ul className="mt-3 flex flex-col gap-2">
                 {openAlerts.map((alert) => (
-                  <li key={alert.id} className="rounded-lg border border-border bg-surface p-3">
+                  <li key={alert.id} className="rounded-lg bg-surface p-4">
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                      <SignalTag type={alert.signal_type} badge className="text-sm" />
+                      <SignalTag type={alert.signal_type}className="text-sm" />
                       <span className="min-w-0 flex-1 text-base font-semibold text-ink">{alertTitle(alert)}</span>
-                      <SeverityChip severity={alert.severity} aiAvailable={alert.ai_available} reason={severityReason(alert)} />
+                      <SeverityChip severity={alert.severity} aiAvailable={alert.ai_available} />
                       <time dateTime={alert.created_at} className="tabular text-sm text-ink-faint">
                         {formatDayKey(alert.created_at.slice(0, 10))}, {alert.created_at.slice(11, 16)} UTC
                       </time>
                     </div>
                     <EvidenceBody alert={alert} className="mt-2" />
-                    <Link
-                      href={`/alerts?competitor=${encodeURIComponent(alert.competitor_name)}&signal=${alert.signal_type}`}
-                      className="mt-2 inline-block text-base font-medium text-accent underline-offset-4 hover:underline"
-                    >
-                      Open in Alerts for the analysis
+                    <Link href={`/alerts?alert=${alert.id}`} className={`mt-2 inline-block text-base ${textLink}`}>
+                      Open in Alerts
                     </Link>
                   </li>
                 ))}
@@ -231,9 +225,9 @@ export function ActivityChart({
           ) : null}
 
           <p className="mt-3 text-sm text-ink-faint">
-            {firstEver ? `Recorded since ${formatDayKey(firstEver.slice(0, 10))}. ` : ""}
-            Only changes REAL-LEAD recorded for the signals it monitors. A day with no bar means no recorded alert, which is not proof nothing changed.
-            {autoCheck ? "" : " Automatic checks are off, so this fills in only when you press Run now."}
+            {firstEver ? `First change recorded ${formatDayKey(firstEver.slice(0, 10))}. ` : ""}
+            A day with no bar means nothing was recorded, which is not proof nothing changed.
+            {autoCheck ? "" : " Automatic checks are off, so this grows only when you press Run now."}
             {range === "all" && data.length === MAX_WEEKS ? ` Showing the latest ${MAX_WEEKS} weeks.` : ""}
           </p>
         </>

@@ -11,7 +11,7 @@ import { applyScope, planRead, type ReadInput, type RunScope } from "@/lib/pipel
 import {
   baselineRows,
   firstRunSummary,
-  interpretationRequest,
+  alertRow,
   type ApifyProduct,
   type BaselineEntry,
 } from "@/lib/pipeline/signal-evaluation";
@@ -308,12 +308,11 @@ describe("runs recorded before the owner could choose", () => {
 });
 
 describe("the first run's summary", () => {
-  const detail = (full: boolean) =>
-    interpretationRequest(firstRunSummary(catalogue(10), COMPETITOR, full)[0]).messages[0].content;
+  const summary = (full: boolean) => alertRow(firstRunSummary(catalogue(10), COMPETITOR, full)[0], "run-1").summary;
 
   it("does not let the number chosen pass for the size of the store", () => {
-    expect(detail(false)).toContain("never give this as the size of its catalogue");
-    expect(detail(true)).not.toContain("operator chose");
+    expect(summary(false)).toMatch(/We saved 10 products\. The store may sell more\.$/);
+    expect(summary(true)).toMatch(/We saved 10 products\.$/);
   });
 });
 

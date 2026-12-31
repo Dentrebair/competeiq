@@ -1,7 +1,10 @@
 import Link from "next/link";
 
 import { BlueprintView, type BlueprintCompetitor } from "@/components/blueprint/blueprint-view";
-import { PageHeader, Panel } from "@/components/page-header";
+import { PageBody, PageHeader } from "@/components/page-header";
+import { buttonClass } from "@/components/ui/button";
+import { Empty } from "@/components/ui/empty";
+import { Notice } from "@/components/ui/notice";
 import { readBrandProfile } from "@/lib/brand-profile";
 import { requireUser } from "@/lib/dal";
 import { isEarlyStage } from "@/lib/merchant-profile";
@@ -20,20 +23,24 @@ export default async function BlueprintPage() {
 
   if (!profile || !stage || !isEarlyStage(stage)) {
     return (
-      <main className="pb-12">
+      <main>
         <Header />
-        <div className="px-4 sm:px-8">
-          <Panel className="p-6">
-            <p className="text-base text-ink">
-              {stage
-                ? "The Launch Blueprint is for stores that are new or under $1M a year. Your alerts and briefings already cover what your competitors change."
-                : "Tell us where your business is today, and the Blueprint can be built around it."}{" "}
-              <Link href={stage ? "/alerts" : "/store-setup"} className="font-medium text-accent underline-offset-4 hover:underline">
+        <PageBody>
+          <Empty
+            icon="blueprint"
+            hue="pink"
+            title={stage ? "You're past this step" : "Where is your business today?"}
+            action={
+              <Link href={stage ? "/alerts" : "/store-setup"} className={buttonClass()}>
                 {stage ? "Go to Alerts" : "Go to Store setup"}
               </Link>
-            </p>
-          </Panel>
-        </div>
+            }
+          >
+            {stage
+              ? "The Launch Blueprint is for stores that are new or under $1M a year. Your alerts and briefings already cover what your competitors change."
+              : "Answer that first, and the Blueprint can be built around it."}
+          </Empty>
+        </PageBody>
       </main>
     );
   }
@@ -54,12 +61,12 @@ export default async function BlueprintPage() {
   const readCount = (id: string) => (runs?.find((run) => run.competitor_id === id)?.collected as RunSummary | null | undefined)?.products ?? null;
 
   return (
-    <main className="pb-12">
+    <main>
       <Header />
       {error ? (
-        <p role="alert" className="px-4 sm:px-8 text-base text-sev-critical">
-          The Blueprint could not be loaded. Reload the page to try again.
-        </p>
+        <PageBody>
+          <Notice>The Blueprint could not be loaded. Reload the page to try again.</Notice>
+        </PageBody>
       ) : (
         <BlueprintView
           stage={stage}
@@ -75,4 +82,4 @@ export default async function BlueprintPage() {
   );
 }
 
-const Header = () => <PageHeader title="Launch Blueprint" subtitle="How your competitors price and sell, and where you could start" />;
+const Header = () => <PageHeader place="blueprint" />;

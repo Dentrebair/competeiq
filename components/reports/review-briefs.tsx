@@ -5,11 +5,14 @@ import { useEffect, useRef, useState, useTransition } from "react";
 
 import { requestReviewBrief } from "@/app/actions/review-briefs";
 import { Panel, PanelHeading } from "@/components/page-header";
-import { Button } from "@/components/ui/button";
+import { Button, textLink } from "@/components/ui/button";
 import { ChoiceChip, ChoiceGroup } from "@/components/ui/choice-chip";
+import { CopyBlock } from "@/components/ui/copy-block";
+import { Fold } from "@/components/ui/fold";
 import { ErrorText } from "@/components/ui/notice";
+import { Tag } from "@/components/ui/tag";
 import { formatDayKey, utcDayKey } from "@/lib/format";
-import type { ReviewBrief } from "@/lib/reviews/brief";
+import type { ReviewBrief, ReviewTheme } from "@/lib/reviews/brief";
 import { createClient } from "@/lib/supabase/client";
 import { tidyText } from "@/lib/tidy-text";
 import type { ReviewBriefRow } from "@/lib/types/database";
@@ -20,7 +23,23 @@ const FRESH_MS = 30 * DAY_MS;
 
 export type BriefCompetitor = { id: string; name: string };
 
-/** What each competitor's unhappy customers complain about, and how to answer it in an ad. Once a month at most. */
+const HEADING = {
+  icon: "chat",
+  hue: "pink",
+  label: "Real talk",
+  title: "What they promise, and what buyers say",
+  description: "Complaints that keep coming up, with words you could use in your next ad.",
+} as const;
+
+/** In place of the briefs while a brand has none to spend, so it is clear the part exists. */
+export const RealTalkOff = () => (
+  <Panel className="p-5 sm:p-6">
+    <PanelHeading {...HEADING} />
+    <p className="mt-4 text-base text-ink-muted">Not switched on for your account yet. Ask the person who invited you.</p>
+  </Panel>
+);
+
+/** What each competitor says in its ads, what its buyers complain about, and words to answer with. Once a month at most. */
 export function ReviewBriefs({
   competitors,
   briefs,
@@ -78,15 +97,13 @@ export function ReviewBriefs({
     });
 
   return (
-    <div ref={panel} className="scroll-mt-16 lg:scroll-mt-4">
+    <div ref={panel} className="scroll-mt-4">
       <Panel className="p-5 sm:p-6">
         <PanelHeading
-          eyebrow="Monthly creative sprint"
-          title="What their unhappy customers say"
-          description="Complaints that come up more than once in a competitor's 1 to 3 star reviews, with an angle you could use. For your next batch of ads, not for today."
+          {...HEADING}
           aside={
             fresh || working ? null : (
-              <Button onClick={ask}>{ready ? "Read their reviews again" : "Read their reviews"}</Button>
+              <Button tone="purple" icon="sparkles" onClick={ask}>{ready ? "Write a new brief" : "Write the brief"}</Button>
             )
           }
         />
@@ -107,7 +124,7 @@ export function ReviewBriefs({
           </ChoiceGroup>
         ) : null}
         <div aria-live="polite">
-          {working ? <p className="mt-4 text-base text-ink-muted">Reading {competitor.name}&apos;s recent reviews. This takes a few minutes, and the page updates by itself.</p> : null}
+          {working ? <p className="mt-4 text-base text-ink-muted">Reading what buyers say about {competitor.name}. This takes a few minutes, and the page updates by itself.</p> : null}
           {notice ? <p className="mt-2 text-base text-ink">{notice}</p> : null}
         </div>
         <ErrorText className="mt-4">{problem ?? (!working && newest?.status === "failed" ? newest.error : null)}</ErrorText>
@@ -121,49 +138,92 @@ export function ReviewBriefs({
   );
 }
 
+const many = (count: number, one: string, more: string) => `${count} ${count === 1 ? one : more}`;
+
+/** Where the words came from, leaving out a place nobody was heard. */
+const places = (reddit: number, reviews: number) =>
+  [reddit ? many(reddit, "person on Reddit", "people on Reddit") : null, reviews ? many(reviews, "unhappy review", "unhappy reviews") : null].filter(Boolean).join(" and ");
+
+const SourceLink = ({ href, children }: { href: string; children: string }) => (
+  <a href={href} target="_blank" rel="noopener noreferrer" className={`${textLink} whitespace-nowrap text-sm`}>
+    {children} ↗
+  </a>
+);
+
 function Brief({ name, brief, generatedAt }: { name: string; brief: ReviewBrief; generatedAt: string | null }) {
   const span = brief.oldest && brief.newest ? ` from ${formatDayKey(brief.oldest)} to ${formatDayKey(brief.newest)}` : "";
   return (
     <div className="mt-5">
-      <p className="text-sm text-ink-muted">
-        From {brief.reviews_read} unhappy {brief.reviews_read === 1 ? "review" : "reviews"}
-        {span}
-        {generatedAt ? `, read ${formatDayKey(utcDayKey(generatedAt))}` : ""}. Unhappy customers write more often than happy ones, so this is what goes wrong when it does, not how often.
-      </p>
-      <ol className="mt-4 grid gap-4 @3xl:grid-cols-3">
-        {brief.themes.map((theme) => (
-          <li key={theme.title} className="rounded-xl border border-border bg-surface-sunken p-4">
-            <h3 className="text-base font-semibold text-ink">{tidyText(theme.title)}</h3>
-            <p className="tabular text-sm text-ink-muted">
-              {theme.mentions} of {brief.reviews_read} reviews
-            </p>
-            {theme.quotes.map((quote) => (
-              <blockquote key={quote} className="mt-2 border-l-2 border-border-strong pl-3 text-base text-ink-muted">
-                &ldquo;{quote}&rdquo;
-              </blockquote>
-            ))}
-            {theme.angle ? (
-              <p className="mt-3 text-base text-ink">
-                <span className="font-semibold">Your angle: </span>
-                {tidyText(theme.angle)}
-              </p>
-            ) : (
-              <p className="mt-3 text-sm text-ink-muted">No angle here: what the AI wrote made a claim we could not back up.</p>
-            )}
-          </li>
-        ))}
-      </ol>
+      {brief.themes.map((theme, i) => (
+        <Fold key={theme.title} title={tidyText(theme.title)} hint={places(theme.sources.reddit, theme.sources.reviews)} defaultOpen={i === 0}>
+          <Theme theme={theme} />
+        </Fold>
+      ))}
       {brief.hooks.length ? (
-        <div className="mt-5">
-          <h3 className="text-base font-semibold text-ink">How their own ads open</h3>
-          <ul className="mt-1.5 list-disc space-y-1 pl-5 text-base text-ink-muted">
+        <Fold title="How their own ads open" hint="As written">
+          <ul className="list-disc space-y-1 pl-5 text-base text-ink-muted">
             {brief.hooks.map((hook) => (
               <li key={hook}>{hook}</li>
             ))}
           </ul>
-        </div>
+        </Fold>
       ) : null}
-      <p className="mt-4 text-sm text-ink-muted">Only use an angle that is true of your own product, and don&apos;t name {name} in an ad.</p>
+      <div className="border-t border-border pt-4">
+        <p className="max-w-2xl text-sm text-ink-muted">
+          Based on {places(brief.reddit_read, brief.reviews_read)}
+          {span}
+          {generatedAt ? `, read ${formatDayKey(utcDayKey(generatedAt))}` : ""}. Unhappy buyers write more often than happy ones, so this shows what goes wrong, not how often. Only say what is true of your own product, and don&apos;t name {name} in an ad.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/** What they promise, what buyers say, and one line to use. The other wording is there when wanted. */
+function Theme({ theme }: { theme: ReviewTheme }) {
+  const [first, ...rest] = [
+    { label: "Say this in your next video", text: theme.script },
+    { label: "Picture ad headline", text: theme.headline },
+    { label: "Answer for your product page", text: theme.faq },
+  ].flatMap(({ label, text }) => (text ? [{ label, text: tidyText(text) }] : []));
+  return (
+    <div className="grid gap-4 @3xl:grid-cols-2 @3xl:gap-6">
+      <div className="space-y-4">
+        {theme.promise ? (
+          <div>
+            <Tag hue="blue">Their ad says</Tag>
+            <p className="mt-2 text-base text-ink">
+              &ldquo;{theme.promise.line}&rdquo; <SourceLink href={theme.promise.url}>See the ad</SourceLink>
+            </p>
+          </div>
+        ) : null}
+        <div>
+          <Tag hue="pink">Buyers say</Tag>
+          <ul className="mt-2 space-y-2">
+            {theme.quotes.map(({ text, source, link }) => (
+              <li key={text} className="text-base text-ink">
+                &ldquo;{text}&rdquo; {link ? <SourceLink href={link}>Reddit</SourceLink> : <span className="whitespace-nowrap text-sm text-ink-muted">{source === "reddit" ? "Reddit" : "Review"}</span>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+      {first ? (
+        <div>
+          <CopyBlock label={first.label} text={first.text} />
+          {rest.length ? (
+            <Fold title="More wording" className="mt-2 border-t-0">
+              <div className="space-y-3">
+                {rest.map((piece) => (
+                  <CopyBlock key={piece.label} quiet {...piece} />
+                ))}
+              </div>
+            </Fold>
+          ) : null}
+        </div>
+      ) : (
+        <p className="text-sm text-ink-muted">No wording here: what the AI wrote made a claim we could not back up.</p>
+      )}
     </div>
   );
 }

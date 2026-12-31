@@ -4,7 +4,7 @@ import { useId, useState, type FormEvent } from "react";
 
 import { DiscoveryProgress } from "@/components/discovery/discovery-progress";
 import { useDiscovery } from "@/components/discovery/use-discovery";
-import { Panel } from "@/components/page-header";
+import { Panel, PanelHeading } from "@/components/page-header";
 import { Button, textLink } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
@@ -49,9 +49,8 @@ export function QuickCheck({
   const searchFromSavedStore = () => start({ mode: "profile" });
 
   return (
-    <Panel className="p-5">
-      <p className="eyebrow">Quick check</p>
-      <h2 className="mt-1.5 text-xl font-bold tracking-tight text-ink">Find competitors worth watching</h2>
+    <Panel className="p-5 sm:p-6">
+      <PanelHeading icon="target" label="Start here" title="Find competitors worth watching" />
 
       <form onSubmit={submit} className="mt-3">
         <label htmlFor={inputId} className="sr-only">
@@ -68,7 +67,7 @@ export function QuickCheck({
             placeholder="yourstore.com, or describe what you sell and to whom"
             className="flex-1"
           />
-          <Button type="submit" variant="accent" disabled={kind === "empty" || running}>
+          <Button type="submit" disabled={kind === "empty" || running}>
             {running ? "Checking…" : "Check"}
           </Button>
         </div>

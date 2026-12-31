@@ -35,8 +35,8 @@ export default async function StoreSetupPage() {
   const last: LastSent = { email: email ?? undefined, slack: slack ?? undefined };
 
   return (
-    <main className="pb-12">
-      <PageHeader title="Store setup" subtitle="Tell us what you sell, so the advice is about your business" />
+    <main>
+      <PageHeader place="setup" />
       <StoreSetup
         profile={(profile as BrandProfile | null) ?? null}
         initialSuggestions={(suggestions ?? []) as CompetitorSuggestion[]}

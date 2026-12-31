@@ -1,5 +1,6 @@
+import { listInWords } from "@/lib/format";
 import { AUTOMATIC_CHECK_HOURS } from "@/lib/quotas";
-import type { SignalType } from "@/lib/signals";
+import { SIGNAL_TYPE_LABELS, type SignalType } from "@/lib/signals";
 import type { CompatEvidence } from "@/lib/store-compat";
 import type { Alert, Competitor, ScrapeRun, SignalConfig } from "@/lib/types/database";
 
@@ -13,15 +14,22 @@ export interface CompetitorRow extends Competitor {
   evidence: CompatEvidence | null;
 }
 
-/** Grouped the way an owner thinks about them, not the way they are stored. */
-export const GROUPS: { label: string; signals: SignalType[] }[] = [
-  { label: "Commercial", signals: ["sku_price_change", "promo_discount", "inventory_status"] },
-  {
-    label: "Storefront",
-    signals: ["catalog_change", "website_change", "ad_creative"],
-  },
-  { label: "Audience", signals: ["review_sentiment", "newsletter"] },
-];
+const WATCHED: Partial<Record<SignalType, string>> = {
+  sku_price_change: "prices",
+  promo_discount: "sales",
+  inventory_status: "stock",
+  catalog_change: "new products",
+};
+
+/** "prices, sales and stock" */
+export const watchedInWords = (signals: SignalType[]): string =>
+  listInWords(signals.flatMap((signal) => WATCHED[signal] ?? []));
+
+/** The same words as the name of a switch: "Prices". */
+export const watchTitle = (signal: SignalType): string => {
+  const words = WATCHED[signal] ?? SIGNAL_TYPE_LABELS[signal];
+  return words[0].toUpperCase() + words.slice(1);
+};
 
 /** Nothing faster than a day: that is the limit on automatic checks (lib/quotas.ts). */
 export const CADENCE_CHOICES = [AUTOMATIC_CHECK_HOURS, 48, 168] as const;

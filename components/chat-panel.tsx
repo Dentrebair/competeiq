@@ -6,6 +6,7 @@ import type { ChatTarget } from "@/components/chat-provider";
 import { readNdjson } from "@/lib/ndjson";
 import { tidyText } from "@/lib/tidy-text";
 import { Button } from "@/components/ui/button";
+import { WindowHeader } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 
@@ -134,44 +135,26 @@ export function ChatPanel({ target, onClose }: { target: ChatTarget; onClose: ()
         type="button"
         aria-label="Close chat"
         onClick={onClose}
-        className="absolute inset-0 bg-ink/20 md:hidden"
+        className="absolute inset-0 bg-black/30 md:hidden"
       />
 
-      <aside className="relative flex h-full w-full flex-col border-l border-border bg-surface shadow-[var(--shadow-raised)] md:w-[420px]">
-        <header className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
-          <div className="min-w-0">
-            <p className="eyebrow">Discussing</p>
-            <p className="mt-1 truncate text-base font-semibold text-ink">{target.subject}</p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="grid size-11 shrink-0 place-items-center rounded-md text-ink-faint transition-colors hover:bg-surface-sunken hover:text-ink"
-          >
-            <svg aria-hidden viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
-              <path d="m4 4 8 8M12 4l-8 8" />
-            </svg>
-            <span className="sr-only">Close</span>
-          </button>
-        </header>
+      <aside className="relative flex h-full w-full flex-col bg-surface md:w-[420px] md:border-l md:border-border">
+        <WindowHeader label="Chat with AI" title="Ask about this" line={target.subject} onClose={onClose} />
 
         <div ref={scroller} className="flex-1 space-y-4 overflow-y-auto px-5 py-5">
           {turns.length === 0 ? (
             <div className="space-y-3">
               <p className="text-base text-ink-muted">
-                Ask about this change and what it means for your business. The alert, your
-                catalogue and the options on screen are already in context.
+                It already knows this change and your store. Ask anything about it.
               </p>
               {suggestions.length ? (
                 <div className="space-y-2">
-                  <p className="eyebrow">Try asking</p>
                   {suggestions.map((suggestion) => (
                     <button
                       key={suggestion}
                       type="button"
                       onClick={() => void send(suggestion)}
-                      className="block w-full rounded-lg border border-dashed border-border-strong px-3 py-2 text-left text-base
-                                 text-ink-muted transition-colors hover:border-accent hover:bg-accent-wash hover:text-ink"
+                      className="block w-full rounded-xl bg-blue-wash px-4 py-3 text-left text-base font-medium text-blue-ink transition hover:brightness-95"
                     >
                       {suggestion}
                     </button>
@@ -186,7 +169,7 @@ export function ChatPanel({ target, onClose }: { target: ChatTarget; onClose: ()
               key={index}
               className={
                 turn.role === "user"
-                  ? "ml-auto max-w-[85%] rounded-xl rounded-br-sm bg-accent-wash px-3.5 py-2.5 text-base text-ink"
+                  ? "ml-auto max-w-[85%] rounded-2xl rounded-br-md bg-blue-soft px-4 py-2.5 text-base text-ink"
                   : "max-w-full text-base leading-relaxed text-ink"
               }
             >
@@ -217,7 +200,7 @@ export function ChatPanel({ target, onClose }: { target: ChatTarget; onClose: ()
             event.preventDefault();
             void send(draft);
           }}
-          className="flex items-end gap-2 border-t border-border px-4 py-3"
+          className="flex items-end gap-2 border-t border-border px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
         >
           <Textarea
             aria-label="Your question"

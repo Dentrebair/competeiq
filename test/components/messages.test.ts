@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { createElement, type ComponentProps, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { Readings } from "@/lib/readings";
 import type { Alert, BrandDelivery } from "@/lib/types/database";
 
 import "./dialog-support";
@@ -11,7 +12,7 @@ const actions = vi.hoisted(() => ({ feedback: vi.fn(), set: vi.fn(), connect: vi
 vi.mock("@/app/actions/feedback", () => ({ submitFeedback: actions.feedback, submitDraftFeedback: vi.fn(), saveContextAnswer: vi.fn(), submitOptionChoice: vi.fn(), submitOptionOutcome: vi.fn() }));
 vi.mock("@/app/actions/delivery", () => ({ setDelivery: actions.set, connectSlack: actions.connect, disconnectSlack: actions.disconnect, sendTest: actions.test }));
 vi.mock("@/app/actions/follow-ups", () => ({ noteAction: actions.note }));
-vi.mock("@/app/actions/alerts", () => ({ markAlertRead: vi.fn(), markAlertUnread: vi.fn() }));
+vi.mock("@/app/actions/alerts", () => ({ markAlertRead: vi.fn().mockResolvedValue({ ok: true }), markAlertUnread: vi.fn().mockResolvedValue({ ok: true }) }));
 vi.mock("@/components/chat-provider", () => ({ useChat: () => ({ openChat: vi.fn() }) }));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: ReactNode }) => createElement("a", { href }, children) }));
 vi.mock("@/lib/supabase/client", () => {
@@ -19,7 +20,7 @@ vi.mock("@/lib/supabase/client", () => {
   return { createClient: () => ({ channel: () => channel, removeChannel: vi.fn() }) };
 });
 
-const { AlertsTable } = await import("@/components/alerts/alerts-table");
+const { AlertsView } = await import("@/components/alerts/alerts-view");
 const { FollowUpQuestions } = await import("@/components/alerts/follow-up-questions");
 const { AlertDelivery } = await import("@/components/store-setup/alert-delivery");
 const { GoLink } = await import("@/components/go/go-link");
@@ -45,32 +46,70 @@ const alert = (id: number, over: Partial<Alert> = {}) =>
     product_title: `Thing ${id}`, product_url: "https://rival.example/products/thing", impact: "i", recommended_action: "Feature yours.", created_at: "2026-12-29T00:00:00Z",
     is_read: false, ai_available: true, currency: "USD", previous_price: null, current_price: null, delta_pct: null, matched_product: null, move_channel: null, impact_score: null, workflow: "worker", ...over,
   }) as unknown as Alert;
-const profile = { stage: "growth", active_channels: ["seo", "email_sms_klaviyo"], hero_products: [], categories: [], priorities: null } as unknown as ComponentProps<typeof AlertsTable>["brandProfile"];
-const table = (over: Partial<ComponentProps<typeof AlertsTable>> = {}) =>
-  render(createElement(AlertsTable, { initialAlerts: [alert(1), alert(2, { severity: "low" })], initialAnalyses: [], initialConfigs: [], initialFeedback: [], initialOptionFeedback: [], initialDrafts: [], brandProfile: profile, ...over }));
+const profile = { stage: "growth", active_channels: ["seo", "email_sms_klaviyo"], hero_products: [], categories: [], priorities: null } as unknown as Readings["profile"];
+const view = (over: Partial<ComponentProps<typeof AlertsView>> = {}) =>
+  render(
+    createElement(AlertsView, {
+      initialAlerts: [alert(1), alert(2, { severity: "low" })],
+      competitors: [{ id: "c1", name: "Rival" }],
+      readings: { analyses: [], drafts: [], feedback: [], optionFeedback: [], profile },
+      ...over,
+    }),
+  );
+const opened = () => within(screen.getByRole("region", { name: "The alert you opened" }));
 
 describe("a link from a message", () => {
   it("opens its alert, on whichever tab it is, at the channel it named, and writes nothing by itself", () => {
-    table({ link: { alertId: 2, channel: "email_sms_klaviyo" } });
-    expect(button(/Smaller changes/).getAttribute("aria-pressed")).toBe("true");
+    view({ link: { alertId: 2, channel: "email_sms_klaviyo" } });
+    expect(button(/^Smaller/).getAttribute("aria-pressed")).toBe("true");
+    expect(opened().getByRole("heading", { name: /Thing 2/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Email and SMS/ }).getAttribute("aria-pressed")).toBe("true");
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("starts on what needs attention without one", () => {
-    table();
-    expect(button(/Needs attention/).getAttribute("aria-pressed")).toBe("true");
-    expect(screen.queryByText("Thing 2 sold out.")).toBeNull();
+  it("starts on what is important without one", () => {
+    view();
+    expect(button(/^Important/).getAttribute("aria-pressed")).toBe("true");
+    expect(opened().getByRole("heading", { name: /Thing 1/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Thing 2/ })).toBeNull();
   });
 
   it("notes that they went to look at the competitor, and never links to anything but the web", () => {
-    table({ link: { alertId: 1 } });
-    fireEvent.click(screen.getByRole("link", { name: /competitor|store|product/i }));
+    view({ link: { alertId: 1 } });
+    fireEvent.click(screen.getByRole("link", { name: "Open their product" }));
     expect(actions.note).toHaveBeenCalledWith(1, "rival_link");
     cleanup();
-    table({ initialAlerts: [alert(1, { product_url: "javascript:alert(1)" })], link: { alertId: 1 } });
+    view({ initialAlerts: [alert(1, { product_url: "javascript:alert(1)" })], link: { alertId: 1 } });
     expect(document.querySelector('a[href^="javascript"]')).toBeNull();
+  });
+});
+
+describe("the list of alerts", () => {
+  it("keeps the alert open after it is marked as read, and moves it to its own tab", () => {
+    view();
+    fireEvent.click(button("Mark as read"));
+    expect(opened().getByRole("heading", { name: /Thing 1/ })).toBeTruthy();
+    expect(button("Mark as unread")).toBeTruthy();
+    expect(button(/^Earlier 1/)).toBeTruthy();
+    expect(screen.getByText("You're all caught up.")).toBeTruthy();
+  });
+
+  it("asks nothing of a store they no longer follow, and keeps what it did", () => {
+    view({ initialAlerts: [alert(1), alert(4, { competitor_id: null, competitor_name: "Gone" })] });
+    expect(button(/^Important 1/)).toBeTruthy();
+    fireEvent.click(button(/^Earlier 1/));
+    expect(button(/Thing 4/)).toBeTruthy();
+  });
+
+  it("finds one by name, and says so when nothing matches", () => {
+    view({ initialAlerts: [alert(1), alert(3)] });
+    const search = screen.getByRole("searchbox", { name: "Search alerts" });
+    fireEvent.change(search, { target: { value: "thing 3" } });
+    expect(screen.queryByRole("button", { name: /Thing 1/ })).toBeNull();
+    fireEvent.change(search, { target: { value: "nothing like it" } });
+    fireEvent.click(button("Clear the search"));
+    expect(button(/Thing 1/)).toBeTruthy();
   });
 });
 
@@ -106,6 +145,18 @@ describe("where alerts go", () => {
   const show = (settings: Partial<BrandDelivery> | null = null, last = {}) =>
     render(createElement(AlertDelivery, { email: "me@shop.example", settings: settings && ({ email_on: false, slack_connected: false, weekly_on: true, email: null, ...settings } as BrandDelivery), last }));
   const toggle = (name: RegExp) => screen.getByRole<HTMLInputElement>("switch", { name });
+  const panel = () => document.getElementById("alerts") as HTMLDetailsElement;
+
+  it("is folded away until it is wanted, and open for somebody a message sent there", () => {
+    show({ email_on: true });
+    expect(panel().open).toBe(false);
+    expect(within(panel()).getByText("Email", { selector: "summary *" })).toBeTruthy();
+    cleanup();
+    window.history.replaceState(null, "", "/store-setup#alerts");
+    show();
+    expect(panel().open).toBe(true);
+    window.history.replaceState(null, "", "/");
+  });
 
   it("is nowhere until they say, and then only to their own address", async () => {
     show();
@@ -174,7 +225,7 @@ describe("a window over the page", () => {
   it("lets its owner decide when it closes: on Escape, and on a click outside but not inside", () => {
     const close = vi.fn();
     // eslint-disable-next-line react/no-children-prop -- Dialog requires children, which createElement's third argument does not satisfy
-    render(createElement(Dialog, { label: "Menu", onClose: close, children: createElement("p", null, "Inside") }));
+    render(createElement(Dialog, { label: "Menu", title: "Menu", onClose: close, children: createElement("p", null, "Inside") }));
     const dialog = screen.getByRole("dialog", { name: "Menu" });
     fireEvent.click(within(dialog).getByText("Inside"));
     expect(close).not.toHaveBeenCalled();

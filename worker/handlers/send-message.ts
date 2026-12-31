@@ -5,7 +5,8 @@ import { alertMessage, testMessage } from "@/lib/notify/messages";
 import type { JobData } from "@/lib/queue/jobs";
 
 import { deliver, type SendOutcome } from "../deliver";
-import { log } from "../log";
+import { getBrandProfile } from "../db/briefings";
+import { log, logError } from "../log";
 import { channelsOf, getAlerts, getDestination } from "../db/messages";
 
 /**
@@ -36,6 +37,11 @@ async function sendAlerts({ brandId, alertIds }: Extract<JobData["send_message"]
     log("alerts_below_sending", { brandId, count: alertIds.length });
     return [];
   }
+  // Only fills in the calculator. A message is worth sending without it.
+  const profile = await getBrandProfile(brandId).catch((error: unknown) => {
+    logError("brand_profile_unreadable", error, { brandId });
+    return null;
+  });
   const outcomes: SendOutcome[] = [];
   for (const channel of channelsOf(to)) {
     outcomes.push(
@@ -44,7 +50,7 @@ async function sendAlerts({ brandId, alertIds }: Extract<JobData["send_message"]
         channel,
         "alert",
         alerts.map((alert) => ({ dedupeKey: `alert:${alert.id}`, alertId: alert.id })),
-        (context, items) => alertMessage(context, alerts.filter((alert) => items.some((item) => item.alertId === alert.id))),
+        (context, items) => alertMessage(context, alerts.filter((alert) => items.some((item) => item.alertId === alert.id)), profile),
       ),
     );
   }

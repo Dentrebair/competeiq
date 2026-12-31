@@ -26,6 +26,29 @@ export type SalesChannel =
   | "youtube";
 export type MarginTier = "low" | "medium" | "high";
 
+/** How much of a product the owner has: whether they want to move it or hold on to it. */
+export type StockLevel = "low" | "normal" | "extra";
+
+/**
+ * What a product costs the owner and how low they will go. All optional. Private: it is shown
+ * only to them, after signing in, and never goes into a message, a link or a model call.
+ */
+export type ProductCosts = {
+  /** To make or buy one. */
+  unit_cost: number | null;
+  /** Packing, shipping and card fees for one order. */
+  order_cost: number | null;
+  /** What each further item adds to the same box. */
+  extra_item_cost: number | null;
+  /** The least they want to make on an order. */
+  min_profit: number | null;
+  /** A price they never go below. */
+  lowest_price: number | null;
+  /** What the customer pays for shipping when buying one. */
+  shipping_charged: number | null;
+  stock: StockLevel | null;
+};
+
 export type HeroProduct = {
   title: string;
   /** Null when the owner typed the product in rather than choosing it from their store. */
@@ -33,6 +56,18 @@ export type HeroProduct = {
   price: number | null;
   category: string | null;
   margin_tier: MarginTier | null;
+  /** Left out until the owner adds some. */
+  costs?: ProductCosts;
+};
+
+export const NO_COSTS: ProductCosts = {
+  unit_cost: null,
+  order_cost: null,
+  extra_item_cost: null,
+  min_profit: null,
+  lowest_price: null,
+  shipping_charged: null,
+  stock: null,
 };
 
 export type MerchantProfile = {
@@ -97,6 +132,8 @@ export const CHANNEL_LABEL: Record<SalesChannel, string> = {
 
 export const MARGIN_LABEL: Record<MarginTier, string> = { low: "Low margin", medium: "Medium margin", high: "High margin" };
 
+export const STOCK_LABEL: Record<StockLevel, string> = { low: "Running low", normal: "Normal", extra: "Extra to clear" };
+
 export const isSalesChannel = (value: unknown): value is SalesChannel =>
   typeof value === "string" && Object.hasOwn(CHANNEL_LABEL, value);
 
@@ -118,6 +155,28 @@ function text(value: unknown, max: number): string | null | undefined {
   return clean.length > max ? undefined : clean || null;
 }
 
+const MAX_AMOUNT = 10_000_000;
+
+/** Undefined when nothing was given, and null when something was that cannot be used. */
+function productCosts(raw: unknown): ProductCosts | undefined | null {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== "object") return null;
+  const given = raw as Record<string, unknown>;
+  const costs = { ...NO_COSTS };
+  for (const key of Object.keys(NO_COSTS) as (keyof ProductCosts)[]) {
+    const value = given[key] ?? null;
+    if (value === null) continue;
+    if (key === "stock") {
+      if (!isKey(STOCK_LABEL, value)) return null;
+      costs.stock = value;
+    } else {
+      if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > MAX_AMOUNT) return null;
+      costs[key] = value;
+    }
+  }
+  return Object.values(costs).some((value) => value !== null) ? costs : undefined;
+}
+
 function heroProduct(raw: unknown): HeroProduct | null {
   if (!raw || typeof raw !== "object") return null;
   const p = raw as Record<string, unknown>;
@@ -129,7 +188,9 @@ function heroProduct(raw: unknown): HeroProduct | null {
   if (!title || handle === undefined || category === undefined) return null;
   if (price !== null && (typeof price !== "number" || !Number.isFinite(price) || price < 0)) return null;
   if (margin !== null && !isKey(MARGIN_LABEL, margin)) return null;
-  return { title, handle, category, price, margin_tier: margin };
+  const costs = productCosts(p.costs);
+  if (costs === null) return null;
+  return { title, handle, category, price, margin_tier: margin, ...(costs ? { costs } : {}) };
 }
 
 /** Whether the answers are complete for the stage. The store address is checked where it is saved. */
@@ -164,7 +225,7 @@ export function checkMerchantProfile(input: unknown): MerchantProfileCheck {
   const products: HeroProduct[] = [];
   for (const raw of rawProducts) {
     const product = heroProduct(raw);
-    if (!product) return fail("One of your main products has a name or price that can't be used.");
+    if (!product) return fail("One of your main products has a name, price or cost that can't be used.");
     if (!products.some((p) => sameProduct(p, product))) products.push(product);
   }
   if (stage === "growth" && products.length === 0) return fail("Choose at least one main product.");
@@ -187,10 +248,12 @@ export function sameProduct(a: Pick<HeroProduct, "handle" | "title">, b: Pick<He
   return a.title.toLowerCase() === b.title.toLowerCase();
 }
 
+/** A product as the owner and the model see it. Their costs are left out on purpose: see `ProductCosts`. */
 export function heroProductLabel(product: HeroProduct, currency: string | null | undefined): string {
   const details = [
     product.price === null ? null : `${currency ? `${currency} ` : ""}${product.price.toFixed(2)}`,
     product.margin_tier ? MARGIN_LABEL[product.margin_tier].toLowerCase() : null,
+    product.costs?.stock === "low" ? "running low" : product.costs?.stock === "extra" ? "extra stock to clear" : null,
   ].filter(Boolean);
   return details.length ? `${product.title} (${details.join(", ")})` : product.title;
 }

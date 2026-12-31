@@ -2,10 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Ad } from "@/lib/ads/library";
 import type { AdLook } from "@/lib/ads/match";
-import { adBadge, alertSurface } from "@/lib/alert-events";
+import { adBadge, alertSurface, factLines } from "@/lib/alert-events";
+import { whatChanged } from "@/lib/alert-facts";
 import { confirmRemovals, deadAdRemoval, evaluateGrowth, type GrowthInput } from "@/lib/pipeline/growth-rules";
 import type { RunScope } from "@/lib/pipeline/run-scope";
-import { alertRow, baselineRows, interpretationRequest, type ApifyProduct } from "@/lib/pipeline/signal-evaluation";
+import { alertRow, baselineRows, type ApifyProduct } from "@/lib/pipeline/signal-evaluation";
 
 /**
  * The PRD's example cases for a growing brand: a store before and after, what its pages do and
@@ -126,13 +127,14 @@ describe("a competitor's move, and the one alert it should make", () => {
     expect(world.looks).toBe(looks);
 
     for (const change of changes) {
-      // Whatever the model makes of it, the alert stands on its own, and says so when ads are unknown.
-      const row = alertRow(change, null, "run-1");
-      expect(row.ai_available).toBe(false);
-      expect(alertSurface(row)).toBe(change.event === "price_cut_held" ? "weekly" : "attention");
-      const asked = interpretationRequest(change).messages[0].content;
-      if (change.facts.ads?.status === "unavailable") expect(asked).toContain("Do not say or guess whether they are advertising");
-      if (!change.facts.ads) expect(asked).not.toMatch(/their ads/i);
+      // Every alert says what happened by itself, and says so when ads are unknown.
+      const row = alertRow(change, "run-1");
+      expect(row.summary).toBe(whatChanged(change));
+      expect(row.summary).toMatch(/^[A-Za-z0-9].*\.$/);
+      expect(row.summary).not.toMatch(/undefined|null|NaN/);
+      expect([row.impact, row.recommended_action]).toEqual([null, ""]);
+      expect(alertSurface(row)).toBe(change.event === "price_cut_held" || change.severity === "low" ? "weekly" : "attention");
+      if (!change.facts.ads) expect(factLines(change).join(" ")).not.toMatch(/their ads/i);
     }
   });
 });
@@ -162,7 +164,7 @@ describe("a product that disappears", () => {
     expect(deadAds).toHaveLength(1);
     const change = deadAdRemoval(RIVAL, missing, { ads: deadAds[0].ads }, now);
     expect(change).toMatchObject({ event: "removal", severity: "high", dedupe_key: "dead-ad:c1:a:2026-12" });
-    expect(interpretationRequest(change).messages[0].content).not.toContain("48 hours");
+    expect(alertRow(change, "run-1").summary).toBe("a is gone from their store.");
   });
 
   it("is not told at once when its page opens, or no ad points to it", async () => {

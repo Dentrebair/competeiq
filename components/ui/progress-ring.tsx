@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { Button } from "@/components/ui/button";
 import { progressColor } from "@/lib/progress-color";
 
 /**
@@ -120,7 +121,7 @@ export function ProgressPanel({
     <div
       role="status"
       aria-live="polite"
-      className={`flex items-start gap-4 rounded-xl border border-border bg-surface p-4 ${className}`}
+      className={`flex items-start gap-4 rounded-xl bg-surface-sunken p-4 ${className}`}
     >
       <ProgressRing percent={percent} spinning label={`${title}, ${Math.round(percent)}%`} />
       <div className="min-w-0 flex-1">
@@ -132,13 +133,9 @@ export function ProgressPanel({
         {children}
       </div>
       {onStop && !complete ? (
-        <button
-          type="button"
-          onClick={onStop}
-          className="shrink-0 rounded-lg border border-border px-3 py-1.5 text-sm font-medium text-ink-muted transition-colors hover:border-border-strong hover:text-ink"
-        >
+        <Button variant="soft" size="sm" onClick={onStop} className="shrink-0">
           {stopLabel}
-        </button>
+        </Button>
       ) : null}
     </div>
   );

@@ -30,7 +30,7 @@ describe.skipIf(!WORKER_URL || !ADMIN_URL)("worker database access", () => {
 
   const row = async <T>(sql: string, params: unknown[] = []) => (await admin.query(sql, params)).rows[0] as T;
 
-  const alertFor = (signal: string, key: string, impact_score: number | null = null): AlertRow & { impact_score: number | null } => ({
+  const alertFor = (signal: string, key: string): AlertRow => ({
     competitor_id: competitorId,
     competitor_name: "Acme",
     signal_type: signal,
@@ -47,7 +47,6 @@ describe.skipIf(!WORKER_URL || !ADMIN_URL)("worker database access", () => {
     delta_pct: -20,
     ai_available: true,
     dedupe_key: key,
-    impact_score,
     event: "price_cut",
     facts: {},
     matched_product: null,
@@ -289,6 +288,22 @@ describe.skipIf(!WORKER_URL || !ADMIN_URL)("worker database access", () => {
       expect([...(await db.getSellouts(competitorId, "now"))]).toEqual([["tee", 2]]);
     });
 
+    it("reads back what earlier checks found on sale, one row a check, 90 days at most", async () => {
+      const priced = (run: string, days: number, handle: string, pct: number | null) =>
+        admin.query(
+          `insert into public.product_observations (competitor_id, run_id, product_handle, in_stock, price_min, discount_pct, observed_at) values ($1, $2, $3, true, 8, $4, $5)`,
+          [competitorId, run, handle, pct, daysAgo(days)],
+        );
+      await priced("s-old", 120, "mug", 40);
+      for (const [handle, pct] of [["mug", 20], ["cup", 30], ["pot", 5], ["other", 50]] as const) await priced("s-1", 30, handle, pct);
+      await priced("s-2", 10, "mug", null);
+      await priced("s-now", 0, "mug", 25);
+      const { checks, since } = await db.getSaleChecks(competitorId, "s-now", ["mug", "cup", "pot"]);
+      expect(checks.map(({ discounted, pct }) => [discounted, pct])).toEqual([[2, 25], [0, null]]);
+      expect(Date.parse(since!)).toBeLessThan(Date.now() - 119 * 86_400_000);
+      expect(await db.getSaleChecks(competitorId, "s-now", ["never-seen"])).toEqual({ checks: [], since: null });
+    });
+
     it("finds other competitors' new promotions in the same two days, and not this one's", async () => {
       const rival = (await row<{ id: string }>("insert into public.competitors (name, domain, url) values ('Rival','r.example','https://r.example') returning id")).id;
       const promo = (key: string, id: string, facts: object): AlertRow => ({ ...alertFor("promo_discount", key), competitor_id: id, competitor_name: key, event: "promotion", facts });
@@ -341,18 +356,6 @@ describe.skipIf(!WORKER_URL || !ADMIN_URL)("worker database access", () => {
     });
   });
 
-  describe("alert impact score", () => {
-    it("stores the score, null when absent, and refuses one outside 0 to 100", async () => {
-      await persist([alertFor("sku_price_change", "score-a", 72), alertFor("catalog_change", "score-b")]);
-      const rows = (await admin.query("select dedupe_key, impact_score from public.alerts where dedupe_key like 'score-%' order by dedupe_key")).rows;
-      expect(rows).toEqual([
-        { dedupe_key: "score-a", impact_score: 72 },
-        { dedupe_key: "score-b", impact_score: null },
-      ]);
-      await expect(persist([alertFor("promo_discount", "score-c", 140)])).rejects.toThrow(/alerts_impact_score_check/);
-    });
-  });
-
   describe("competitor_compat", () => {
     it("lets the worker write and overwrite its verdict", async () => {
       await db.upsertCompetitorCompat(competitorId, { status: "warning", reasons: ["bot-protected"] });
@@ -392,28 +395,8 @@ describe.skipIf(!WORKER_URL || !ADMIN_URL)("worker database access", () => {
     });
   });
 
-  describe("the daily briefing", () => {
-    beforeEach(() => admin.query("truncate public.digests, public.alerts cascade"));
-
-    it("is due only with automatic checks on and something important since the last one", async () => {
-      await persist([alertFor("sku_price_change", "brief-a"), { ...alertFor("catalog_change", "brief-b"), severity: "low" }]);
-      expect(await db.getBriefingNews()).toEqual([]);
-
-      await admin.query("update public.competitors set auto_check = true where id = $1", [competitorId]);
-      expect(await db.getBriefingNews()).toEqual([{ brand_id: brandId, important: 1 }]);
-
-      await admin.query("insert into public.digests (status, generated_at) values ('ready', now())");
-      expect(await db.getBriefingNews()).toEqual([{ brand_id: brandId, important: 0 }]);
-    });
-
-    it("takes the lock once, and never writes a finished briefing directly", async () => {
-      const id = await db.takeDigestLock(brandId);
-      expect(id).toBeTruthy();
-      expect(await db.takeDigestLock(brandId)).toBeNull();
-      await expect(
-        db.getPipelineDb().query("insert into public.digests (status, headline) values ('ready', 'x')"),
-      ).rejects.toThrow(/permission denied/);
-    });
+  it("never writes a finished briefing directly", async () => {
+    await expect(db.getPipelineDb().query("insert into public.digests (status, headline) values ('ready', 'x')")).rejects.toThrow(/permission denied/);
   });
 
   describe("the owner's rules", () => {
@@ -503,6 +486,26 @@ describe.skipIf(!WORKER_URL || !ADMIN_URL)("worker database access", () => {
 
   describe("digests", () => {
     beforeEach(() => admin.query("truncate public.digests cascade"));
+
+    it("are written from unread changes at followed stores, never a first check or a removed store", async () => {
+      await admin.query("truncate public.alerts cascade");
+      const add = (store: string, title: string | null, event: string | null, read = false, id: string | null = null) =>
+        admin.query(
+          `insert into public.alerts (workflow, competitor_id, competitor_name, signal_type, severity, summary, product_title, event, is_read)
+           values ('worker', $1, $2, 'sku_price_change', 'low', $3, $4, $5, $6)`,
+          [id, store, `${store} ${title} ${event}`, title, event, read],
+        );
+      await add("Acme", "Dark roast", "price_cut", false, competitorId);
+      await add("Acme", "Old roast", null); // followed again later: the link is gone, the name is not
+      await add("Acme", null, null);
+      await add("Acme", "Read roast", "price_cut", true, competitorId);
+      await add("Acme", null, "first_check", false, competitorId);
+      await add("Acme", "Baseline established for 5 products", null, false, competitorId);
+      await add("Removed store", "Mug", "price_cut");
+
+      const read = (await db.getUnreadAlertsForDigest(brandId)).map((alert) => alert.summary).sort();
+      expect(read).toEqual(["Acme Dark roast price_cut", "Acme Old roast null", "Acme null null"]);
+    });
 
     const lock = async () =>
       (await row<{ id: string }>("insert into public.digests (status) values ('generating') returning id")).id;

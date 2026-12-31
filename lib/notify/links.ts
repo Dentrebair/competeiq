@@ -1,12 +1,13 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
+import { calculatorStart, type CalculatorStart } from "@/lib/calculator/start";
 import { webAddress } from "@/lib/web-address";
 
 /**
  * Links in emails and Slack messages that the app can trust without a login.
  *
  * Whoever holds one can do the one thing it says, for one alert, until it runs out: open an
- * address we chose, or answer how it went. The address is inside the signature, so a link
+ * address we chose, see public figures in the calculator, or answer how it went. The address is inside the signature, so a link
  * cannot be edited into one that sends people elsewhere.
  *
  * The token goes after a "#", which browsers never send to a server, so it stays out of
@@ -21,6 +22,8 @@ export type LinkClaim = {
   source: LinkSource;
 } & (
   | { act: "open"; what: "rival_link" | "ad_link"; href: string }
+  /** Public facts only: whoever the message is forwarded to can open it. */
+  | { act: "calculate"; start: CalculatorStart }
   /** Asked a day after they used an alert, or a week after they acted on it. */
   | { act: "answer"; ask: "how" | "result"; title: string }
 );
@@ -54,6 +57,7 @@ export function readLinkToken(token: string, secret: string, now = Date.now()): 
     const claim = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as LinkClaim & { exp: number };
     if (typeof claim.exp !== "number" || claim.exp * 1000 < now) return null;
     if (claim.act === "open" && !webAddress(claim.href)) return null;
+    if (claim.act === "calculate") return { ...claim, start: calculatorStart(claim.start) };
     return claim;
   } catch {
     return null;

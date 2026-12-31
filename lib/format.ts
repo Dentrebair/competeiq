@@ -101,3 +101,6 @@ export function formatDayRange(from: string, to: string): string {
   // a browser builds would not match the one the server sent.
   return `${splitDayKey(from).date} to ${splitDayKey(to).date}, ${to.slice(0, 4)}`;
 }
+
+/** "a, b and c" */
+export const listInWords = (items: string[]): string => new Intl.ListFormat("en-GB", { type: "conjunction" }).format(items);

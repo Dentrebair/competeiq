@@ -22,7 +22,6 @@ export const REQUIRED_PRIVILEGES: {
   { table: "public.competitor_compat", privilege: "UPDATE", migration: "22-competitor-match-and-compat.sql" },
   { table: "public.scrape_runs", column: "collected", privilege: "UPDATE", migration: "27-scrape-run-collected.sql" },
   { table: "public.competitor_compat", column: "evidence", privilege: "INSERT", migration: "25-competitor-compat-evidence.sql" },
-  { table: "public.alerts", column: "impact_score", privilege: "INSERT", migration: "26-alert-impact-score.sql" },
   { table: "public.competitors", column: "scope_mode", privilege: "SELECT", migration: "30-monitoring-scope.sql" },
   { table: "public.scrape_runs", column: "scope", privilege: "INSERT", migration: "30-monitoring-scope.sql" },
   { table: "public.competitor_products", column: "scope_version", privilege: "UPDATE", migration: "30-monitoring-scope.sql" },

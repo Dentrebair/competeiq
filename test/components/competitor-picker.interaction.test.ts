@@ -92,9 +92,10 @@ describe("picking competitors", () => {
   it("lets nothing be selected, and says why, when no slot is free", () => {
     mount({ openSlots: 0 });
 
-    expect((competitorBox("a") as HTMLInputElement).disabled).toBe(true);
-    expect((competitorBox("b") as HTMLInputElement).disabled).toBe(true);
-    expect(screen.getByText(/reached your limit/)).not.toBeNull();
+    expect(screen.getByText("Brand a")).not.toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.getByText(/as many competitors as you can/)).not.toBeNull();
+    expect(screen.getByRole("link", { name: "Remove one" }).getAttribute("href")).toBe("/competitors");
   });
 
   it("shows nothing to configure until something is selected", () => {

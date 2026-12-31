@@ -26,7 +26,8 @@ vi.mock("@/lib/dal", () => ({
   requireUserOrRespond: async () => (mocks.authorized.current ? null : Response.json({ error: "no" }, { status: 401 })),
   getBrand: async () => ({ id: "brand-1", name: "Mine", maxCompetitors: 2, maxAiUsdPerDay: 3 }),
 }));
-vi.mock("@/lib/brand-profile", () => ({ brandContextBlock: async () => "<brand>Mine</brand>\n" }));
+vi.mock("@/lib/brand-profile", () => ({
+  readBrandProfile: async () => null, brandContextBlock: async () => "<brand>Mine</brand>\n" }));
 vi.mock("@/lib/gemini", async (original) => ({
   ...(await original<typeof import("@/lib/gemini")>()),
   isGeminiConfigured: () => mocks.configured.current,

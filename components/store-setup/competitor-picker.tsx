@@ -12,8 +12,10 @@ import { MIN_STRONG_MATCHES, SHOWN_SUGGESTIONS, STRONG_MATCH_PCT } from "@/lib/d
 import { formatPrice } from "@/lib/format";
 import { SIGNAL_TYPE_LABELS, type SignalType } from "@/lib/signals";
 import type { CompetitorSuggestion } from "@/lib/types/database";
+import { Headline } from "@/components/ui/brand";
 import { Button, quietLink, textLink } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
+import { TAG } from "@/components/ui/tag";
 
 /**
  * Pick which discovered competitors to monitor, and which products and signals for each.
@@ -55,10 +57,10 @@ export interface PickerProps {
 }
 
 function matchTone(score: number | null): string {
-  if (score === null) return "bg-surface-sunken text-ink-muted";
-  if (score >= STRONG_MATCH_PCT) return "bg-sev-low-wash text-sev-low";
-  if (score >= 55) return "bg-sev-medium-wash text-sev-medium";
-  return "bg-surface-sunken text-ink-muted";
+  if (score === null) return "bg-fill text-ink-muted";
+  if (score >= STRONG_MATCH_PCT) return "bg-green-soft text-green-ink";
+  if (score >= 55) return "bg-blue-soft text-blue-ink";
+  return "bg-fill text-ink-muted";
 }
 
 /** Not the product count: that is only known once a check has read the store. */
@@ -85,7 +87,7 @@ function defaultSignals(suggestion: CompetitorSuggestion): Set<SignalType> {
 function MatchBadge({ score }: { score: number | null }) {
   return (
     <span
-      className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2.5 py-1 text-sm font-semibold tabular-nums ${matchTone(score)}`}
+      className={`tabular ${TAG} ${matchTone(score)}`}
     >
       {score === null ? "Not scored" : `${score}% match`}
     </span>
@@ -102,7 +104,7 @@ function WhyMatch({ suggestion }: { suggestion: CompetitorSuggestion }) {
     );
   }
   return (
-    <ul className="mt-3 space-y-2 rounded-lg bg-surface-sunken p-3">
+    <ul className="mt-3 space-y-2 rounded-lg bg-surface p-3">
       {parts.map((part) => (
         <li key={part.key} className="text-sm">
           <div className="flex items-center justify-between gap-3">
@@ -236,7 +238,7 @@ export function CompetitorPicker({
     }
   };
 
-  const gap = compact ? "mt-4" : "mt-4 sm:mt-6";
+  const frame = compact ? "mt-4" : "mt-6 border-t border-border pt-5";
 
   if (suggestions.length === 0 && !hasSearched && added.length === 0) return null;
 
@@ -246,16 +248,17 @@ export function CompetitorPicker({
       : null;
 
   return (
-    <section className={gap} aria-labelledby={`${groupId}-title`}>
+    <section className={frame} aria-labelledby={`${groupId}-title`}>
       <div className={`${compact ? "mb-3" : "mb-5"} flex flex-wrap items-end justify-between gap-3`}>
         <div>
-          <h2 id={`${groupId}-title`} className={compact ? "text-lg font-semibold text-ink" : "text-2xl font-bold text-ink"}>
-            {shown.length > 0
-              ? (heading ??
-                `${shown.length} ${shown.length === 1 ? "competitor matches" : "competitors match"} your business`)
-              : added.length > 0
-                ? "Competitors added"
-                : "No competitors to show"}
+          <h2 id={`${groupId}-title`} className="text-xl leading-tight text-ink">
+            <Headline>
+              {shown.length > 0
+                ? (heading ?? `${shown.length} ${shown.length === 1 ? "competitor matches" : "competitors match"} your business`)
+                : added.length > 0
+                  ? "Competitors added"
+                  : "No competitors to show"}
+            </Headline>
           </h2>
           {shown.length > 0 ? (
             <p className={`mt-1 ${compact ? "text-sm" : ""} text-ink-muted`}>
@@ -266,7 +269,7 @@ export function CompetitorPicker({
         </div>
         {shown.length > 0 && openSlots > 0 ? (
           <span
-            className="whitespace-nowrap rounded-full bg-surface-sunken px-3 py-1 text-sm font-medium tabular-nums text-ink-muted"
+            className="whitespace-nowrap rounded-md bg-fill px-3 py-1 text-sm font-medium tabular-nums text-ink-muted"
             role="status"
           >
             {selected.size} of {openSlots} selected
@@ -277,7 +280,7 @@ export function CompetitorPicker({
       {strongNote ? <p className="mb-3 text-sm text-ink-faint">{strongNote}</p> : null}
 
       {added.length > 0 ? (
-        <div role="status" className="mb-4 rounded-xl border border-sev-low bg-sev-low-wash px-4 py-3 text-base text-sev-low">
+        <div role="status" className="mb-4 rounded-xl bg-green-wash px-4 py-3 text-base text-green-ink">
           <p className="font-medium">Added {added.map((a) => a.name).join(", ")}.</p>
           <p className="mt-1 text-sm">
             {added.every((a) => a.warning) ? "See it on" : "The first check is starting. Follow it on"}{" "}
@@ -287,25 +290,25 @@ export function CompetitorPicker({
             .
           </p>
           {added.some((a) => a.warning) ? (
-            <p className="mt-1 text-sm text-sev-medium">{added.find((a) => a.warning)?.warning}</p>
+            <p className="mt-1 text-sm text-amber-ink">{added.find((a) => a.warning)?.warning}</p>
           ) : null}
         </div>
       ) : null}
 
       {openSlots === 0 ? (
-        <p role="status" className="mb-4 rounded-xl border border-border bg-surface-sunken px-4 py-3 text-base text-ink-muted">
-          You have reached your limit of competitors. Remove one on the{" "}
+        <p role="status" className="mb-4 rounded-xl bg-blue-wash px-4 py-3 text-base text-ink">
+          You&apos;re following as many competitors as you can, so these can&apos;t be picked yet.{" "}
           <Link href="/competitors" className="font-medium text-accent underline underline-offset-2">
-            Competitors
+            Remove one
           </Link>{" "}
-          page to add another.
+          to add another.
         </p>
       ) : null}
 
       {topError ? <Notice className="mb-4">{topError}</Notice> : null}
 
       {shown.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-border-strong bg-surface p-5">
+        <div className="rounded-xl bg-surface-sunken p-5">
           <p className="text-base text-ink">
             {added.length > 0
               ? "Every competitor you chose has been added. Search again to find more."
@@ -319,7 +322,7 @@ export function CompetitorPicker({
           </p>
           <div className="mt-4 flex flex-wrap items-center gap-3">
             {onSearchAgain ? (
-              <Button variant="accent" onClick={onSearchAgain}>
+              <Button onClick={onSearchAgain}>
                 Search again
               </Button>
             ) : null}
@@ -332,7 +335,7 @@ export function CompetitorPicker({
         <ul className={`grid ${compact ? "gap-2" : "gap-3"}`}>
           {shown.map((suggestion) => {
             const isSelected = selected.has(suggestion.id);
-            const disabled = !isSelected && (atLimit || openSlots === 0);
+            const disabled = !isSelected && atLimit && openSlots > 0;
             const bits = evidenceBits(suggestion);
             const warning = suggestion.compat?.status === "warning" ? suggestion.compat.reasons?.[0] : null;
             const open = whyOpen === suggestion.id;
@@ -341,22 +344,24 @@ export function CompetitorPicker({
             return (
               <li
                 key={suggestion.id}
-                className={`rounded-xl border bg-surface ${compact ? "p-3" : "p-4"} transition-colors ${
-                  isSelected ? "border-accent bg-accent-wash/40" : "border-border"
+                className={`rounded-xl ${compact ? "p-3" : "p-4"} transition-colors ${
+                  isSelected ? "bg-blue-wash ring-2 ring-accent" : "bg-surface-sunken"
                 } ${disabled ? "opacity-60" : ""}`}
               >
                 <div className="flex items-start gap-3">
-                  <input
-                    id={inputId}
-                    type="checkbox"
-                    checked={isSelected}
-                    disabled={disabled}
-                    onChange={() => toggle(suggestion)}
-                    className="mt-1 size-5 shrink-0 cursor-pointer appearance-none rounded-md border-2 border-ink-muted bg-surface transition-colors checked:border-accent checked:bg-accent checked:bg-[url('data:image/svg+xml;utf8,<svg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2016%2016%22%20fill=%22none%22%20stroke=%22white%22%20stroke-width=%222.2%22%20stroke-linecap=%22round%22%20stroke-linejoin=%22round%22><path%20d=%22m3.5%208.5%203%203%206-6.5%22/></svg>')] checked:bg-center checked:bg-no-repeat disabled:cursor-not-allowed disabled:opacity-60"
-                  />
+                  {openSlots > 0 ? (
+                    <input
+                      id={inputId}
+                      type="checkbox"
+                      checked={isSelected}
+                      disabled={disabled}
+                      onChange={() => toggle(suggestion)}
+                      className="mt-1 size-5 shrink-0 cursor-pointer appearance-none rounded-md border-2 border-ink-muted bg-surface transition-colors checked:border-solid checked:bg-blue checked:bg-[url('data:image/svg+xml;utf8,<svg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2016%2016%22%20fill=%22none%22%20stroke=%22white%22%20stroke-width=%222.2%22%20stroke-linecap=%22round%22%20stroke-linejoin=%22round%22><path%20d=%22m3.5%208.5%203%203%206-6.5%22/></svg>')] checked:bg-center checked:bg-no-repeat disabled:cursor-not-allowed disabled:opacity-60"
+                    />
+                  ) : null}
                   <div className="min-w-0 flex-1">
                     <div className="flex items-start justify-between gap-3">
-                      <label htmlFor={inputId} className="min-w-0 cursor-pointer">
+                      <label htmlFor={openSlots > 0 ? inputId : undefined} className={`min-w-0 ${openSlots > 0 ? "cursor-pointer" : ""}`}>
                         <span className={`block truncate font-semibold text-ink ${compact ? "text-base" : "text-lg"}`}>
                           {suggestion.name}
                         </span>
@@ -371,7 +376,7 @@ export function CompetitorPicker({
                     ) : null}
 
                     {warning ? (
-                      <p className="mt-2 text-sm text-sev-medium">
+                      <p className="mt-2 text-sm text-amber-ink">
                         <span className="font-medium">Heads up:</span> {warning}
                       </p>
                     ) : null}
@@ -413,7 +418,7 @@ export function CompetitorPicker({
                     ) : null}
 
                     {rowErrors[suggestion.id] ? (
-                      <p role="alert" className="mt-2 text-base text-sev-critical">
+                      <p role="alert" className="mt-2 text-base text-red-ink">
                         {rowErrors[suggestion.id]}
                       </p>
                     ) : null}
@@ -426,11 +431,10 @@ export function CompetitorPicker({
       )}
 
       {chosen.length > 0 ? (
-        <div className={`mt-5 rounded-xl border border-border bg-surface ${compact ? "p-4" : "p-5"}`}>
+        <div className="mt-6 border-t border-border pt-5">
           <h3 className="text-base font-semibold text-ink">What should we monitor?</h3>
           <p className="mt-1 text-sm text-ink-muted">
-            Choose how many products to check and which signals to watch. The first check starts when you add the
-            competitor, and you can change both later.
+            The first check starts when you add them. You can change this later.
           </p>
 
           <div className="mt-4 grid gap-5">
@@ -456,7 +460,7 @@ export function CompetitorPicker({
                       onChange={(next) => setScopes((prev) => ({ ...prev, [suggestion.id]: next }))}
                     />
                     {typed.trim() && !scopeCheck.ok ? (
-                      <p role="alert" className="mt-2 text-sm text-sev-critical">
+                      <p role="alert" className="mt-2 text-sm text-red-ink">
                         {scopeCheck.error}
                       </p>
                     ) : null}
@@ -469,9 +473,9 @@ export function CompetitorPicker({
                           key={capability.signal}
                           htmlFor={id}
                           title={capability.note}
-                          className={`flex items-start gap-3 rounded-lg border border-border ${
-                            compact ? "items-center px-3 py-1.5" : "px-3 py-2.5"
-                          } ${capability.available ? "cursor-pointer hover:bg-surface-sunken" : "opacity-60"}`}
+                          className={`flex items-start gap-3 rounded-xl bg-surface-sunken ${
+                            compact ? "items-center px-3 py-1.5" : "px-4 py-2.5"
+                          } ${capability.available ? "cursor-pointer hover:bg-fill" : "opacity-60"}`}
                         >
                           <input
                             id={id}
@@ -508,7 +512,7 @@ export function CompetitorPicker({
                     </p>
                   ) : null}
                   {!hasSignal(suggestion) ? (
-                    <p role="alert" className="mt-2 text-sm text-sev-critical">
+                    <p role="alert" className="mt-2 text-sm text-red-ink">
                       Choose at least one signal for {suggestion.name}.
                     </p>
                   ) : null}
@@ -517,7 +521,7 @@ export function CompetitorPicker({
             })}
           </div>
 
-          <Button variant="accent" onClick={submit} disabled={!canAdd} className="mt-5 w-full">
+          <Button onClick={submit} disabled={!canAdd} className="mt-5 w-full">
             {adding ? "Adding…" : `Add ${chosen.length} ${chosen.length === 1 ? "competitor" : "competitors"}`}
           </Button>
         </div>

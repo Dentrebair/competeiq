@@ -35,6 +35,11 @@ describe("the weekly digest", () => {
     expect(weekStart(start - 1)).toBe(start - WEEK_MS);
   });
 
+  it("leaves out the first look at a store, on older alerts too", () => {
+    const first = [alert({ event: "first_check" }), alert({ event: null, product_title: "Baseline established for 5 products" })];
+    expect(weeklyDigest(first, start)).toEqual({ sections: [], important: 0 });
+  });
+
   it("lists each quiet change once, counts the important ones, and leaves other weeks out", () => {
     const digest = weeklyDigest(
       [

@@ -73,6 +73,13 @@ describe("the owner's position on discounts", () => {
 });
 
 describe("figures", () => {
+  it("sees a cut that names the product instead of the price, and lets bids and budgets go down", () => {
+    const cuts = (text: string) => priceCutIn(text, "never_discount", "North Roast");
+    for (const text of ["Drop Morning Ritual by 20% today.", "Lower the House Blend to $16.", "Cut it by 10% this week."]) expect(cuts(text), text).not.toBeNull();
+    for (const text of ["Lower your bid on that term by 20%.", "Cut Meta spend by 15%.", "Reduce your daily budget to $20.", "Lower your free shipping threshold to $40.", "Do not drop Morning Ritual by 20%.", "North Roast cut it by 20%."])
+      expect(cuts(text), text).toBeNull();
+  });
+
   it("reads money and percentages however they are written", () => {
     expect(figuresIn("From $1,299.50 to USD 999, or 40 EUR, ₹499. That is -23.7% or 24 percent.")).toEqual({
       money: [1299.5, 999, 499, 40],

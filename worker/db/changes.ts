@@ -1,6 +1,7 @@
 import type { BaselineHistoryRow } from "@/lib/pipeline/baseline-history";
 import type { HeldCut, RivalPromo } from "@/lib/pipeline/growth-rules";
 import type { ObservationRow } from "@/lib/pipeline/product-observations";
+import { HISTORY_DAYS, SALE_PCT, type Watched } from "@/lib/pipeline/sale-history";
 import type { AlertRow, BaselineEntry, BaselineRow } from "@/lib/pipeline/signal-evaluation";
 import { getPipelineDb } from "./pool";
 
@@ -34,6 +35,33 @@ export async function getSellouts(competitorId: string, runId: string): Promise<
     [competitorId, runId],
   );
   return new Map(rows.map((row) => [row.product_handle, row.times]));
+}
+
+/** What earlier checks found of these products' prices, this run left out. One row for each check. */
+export async function getSaleChecks(competitorId: string, runId: string, handles: string[]): Promise<Watched> {
+  const db = getPipelineDb();
+  const [checks, first] = await Promise.all([
+    db.query<{ at: Date; discounted: number; pct: number | null }>(
+      `select min(observed_at) as at,
+              count(*) filter (where discount_pct >= $4)::int as discounted,
+              (percentile_cont(0.5) within group (order by discount_pct) filter (where discount_pct >= $4))::float as pct
+         from public.product_observations
+        where competitor_id = $1 and run_id <> $2 and product_handle = any($3)
+          and observed_at > now() - make_interval(days => $5)
+        group by run_id
+        order by 1`,
+      [competitorId, runId, handles, SALE_PCT, HISTORY_DAYS],
+    ),
+    db.query<{ since: Date | null }>(
+      `select min(observed_at) as since from public.product_observations
+        where competitor_id = $1 and run_id <> $2 and product_handle = any($3)`,
+      [competitorId, runId, handles],
+    ),
+  ]);
+  return {
+    checks: checks.rows.map(({ at, discounted, pct }) => ({ at: new Date(at).toISOString(), discounted, pct })),
+    since: first.rows[0]?.since ? new Date(first.rows[0].since).toISOString() : null,
+  };
 }
 
 /** Promotions the same brand's other competitors started in the last 48 hours. */
@@ -100,8 +128,8 @@ export async function getUnitsLeft(competitorId: string, runId: string): Promise
 export interface PersistRunParams {
   runId: string;
   competitorId: string;
-  /** The alert rows Signal Evaluation decides, plus the model's business-impact score (supabase/26). */
-  alerts: (AlertRow & { impact_score?: number | null })[];
+  /** The alert rows Signal Evaluation decides. */
+  alerts: AlertRow[];
   baseline: BaselineRow[];
   baselineHistory: BaselineHistoryRow[];
   /** What this run read about each product, kept for good (supabase/30). */
@@ -150,10 +178,10 @@ export async function persistProcessedRun({
            workflow, competitor_id, competitor_name, signal_type, severity,
            summary, impact, recommended_action, product_title, product_handle,
            product_url, currency, previous_price, current_price, delta_pct,
-           ai_available, dedupe_key, impact_score, event, facts, matched_product, move_channel, brand_id
+           ai_available, dedupe_key, event, facts, matched_product, move_channel, brand_id
          ) values (
            'worker', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
-           $18, $19::jsonb, $20, $21, (select c.brand_id from public.competitors c where c.id = $1)
+           $18::jsonb, $19, $20, (select c.brand_id from public.competitors c where c.id = $1)
          )
          on conflict (dedupe_key) do nothing
          returning id`,
@@ -174,7 +202,6 @@ export async function persistProcessedRun({
           alert.delta_pct,
           alert.ai_available,
           alert.dedupe_key,
-          alert.impact_score ?? null,
           alert.event,
           JSON.stringify(alert.facts),
           alert.matched_product,

@@ -1,12 +1,15 @@
 import {
+  ANALYSIS_ASK,
   ANALYSIS_CALL,
   ANALYSIS_SCHEMA,
   ANALYSIS_SYSTEM_PROMPT,
   alertContext,
+  allowedAnalysis,
+  isAnalysisPart,
   parseAnalysis,
   type AnalysisFrame,
 } from "@/lib/analysis";
-import { priceCutIn } from "@/lib/agent/guardrails";
+import { limitNote, postureFor } from "@/lib/calculator/start";
 import { brandContextBlock, readBrandProfile } from "@/lib/brand-profile";
 import { requireUserOrRespond } from "@/lib/dal";
 import { isGeminiConfigured, thoughtTitle, type StreamEvent } from "@/lib/gemini";
@@ -16,18 +19,17 @@ import type { Alert } from "@/lib/types/database";
 import { ShownError, userError } from "@/lib/user-messages";
 
 /**
- * Generate (or regenerate) the deeper analysis for one alert, streaming its
- * progress.
+ * Write one thing about one alert: what it means for the owner, or two ways to answer it.
+ * Only ever because they pressed a button (ADR-0015).
  *
- * A Route Handler rather than a Server Action for the same reason chat is one: it
- * takes 30 to 40 seconds, and a button that says "working…" for that long reads as
- * broken. An action returns once. This streams the model's own reasoning steps as
- * it works through them, by title ("Evaluating the Options"), so the person
- * waiting sees where it is, not an animation pretending to know.
+ * A Route Handler rather than a Server Action for the same reason chat is one: it takes ten
+ * seconds or more, and a button that says "working…" for that long reads as broken. An
+ * action returns once. This streams the model's own reasoning steps as it works through
+ * them, by title ("Evaluating the Options"), so the person waiting sees where it is, not an
+ * animation pretending to know.
  *
- * Saves on completion, upserting on `alert_id`: one analysis per alert, and asking
- * again replaces the old one rather than accumulating stale takes on a move that
- * has since been resolved. Nothing is saved from a partial answer: half a JSON
+ * Saves on completion, upserting on `alert_id`: one row per alert, holding both parts. Only
+ * the part that was asked for is written, so the other stays, and asking again replaces it. Nothing is saved from a partial answer: half a JSON
  * document is worth nothing, so a cut-off run ends in an error, not a fragment.
  */
 
@@ -41,21 +43,22 @@ export async function POST(request: Request) {
 
   if (!isGeminiConfigured()) {
     return Response.json(
-      { error: "Deeper analysis is not set up yet. GEMINI_API_KEY is missing. The alerts themselves are unaffected." },
+      { error: "AI is not set up yet. GEMINI_API_KEY is missing. The alerts themselves are unaffected." },
       { status: 503 },
     );
   }
 
-  let body: { alertId?: unknown };
+  let body: { alertId?: unknown; part?: unknown };
   try {
-    body = (await request.json()) as { alertId?: unknown };
+    body = (await request.json()) as typeof body;
   } catch {
     return Response.json({ error: "Malformed request body." }, { status: 400 });
   }
 
-  const alertId = body.alertId;
+  const { alertId, part } = body;
+  if (!isAnalysisPart(part)) return Response.json({ error: "Say what to write." }, { status: 400 });
   if (typeof alertId !== "number" || !Number.isInteger(alertId) || alertId <= 0) {
-    return Response.json({ error: "Say which alert to analyse." }, { status: 400 });
+    return Response.json({ error: "Say which alert this is about." }, { status: 400 });
   }
 
   const supabase = await createClient();
@@ -65,16 +68,15 @@ export async function POST(request: Request) {
     .eq("id", alertId)
     .maybeSingle();
 
-  if (alertError) return Response.json({ error: `Could not read that alert: ${alertError.message}` }, { status: 500 });
+  if (alertError) return Response.json({ error: userError("read_alert_failed", alertError.message, "Couldn't read that alert. Try again.") }, { status: 500 });
   if (!alertRow) return Response.json({ error: "That alert no longer exists." }, { status: 404 });
 
   const stop = await aiSpendingStop(supabase);
   if (stop) return Response.json({ error: stop.error }, { status: stop.status });
 
   const [brandContext, profile] = await Promise.all([brandContextBlock(), readBrandProfile()]);
-  const prompt = `${brandContext}${alertContext(alertRow as Alert)}
-
-Give the deeper impact reading and the alternatives.`;
+  const alert = alertRow as Alert;
+  const prompt = `${brandContext}${[alertContext(alert), limitNote(profile, alert), ANALYSIS_ASK[part]].filter(Boolean).join("\n\n")}`;
 
   // Stops the upstream request when the reader goes away, so closing the page
   // stops spending tokens on an analysis nobody will see.
@@ -99,8 +101,8 @@ Give the deeper impact reading and the alternatives.`;
 
         for await (const event of meteredStream(supabase, "analysis", [{ role: "user", content: prompt }], {
           ...ANALYSIS_CALL,
-          system: ANALYSIS_SYSTEM_PROMPT,
-          schema: ANALYSIS_SCHEMA,
+          system: ANALYSIS_SYSTEM_PROMPT[part],
+          schema: ANALYSIS_SCHEMA[part],
           signal: upstream.signal,
         })) {
           if (event.type === "thinking") {
@@ -121,44 +123,40 @@ Give the deeper impact reading and the alternatives.`;
         }
 
         if (!finished || finished.truncated) {
-          throw new ShownError("The analysis was cut off before it finished. Try again.");
+          throw new ShownError("It was cut off before it finished. Try again.");
         }
 
-        const content = parseAnalysis(text);
-        if (!content) throw new ShownError("The analysis did not come back in the expected shape. Try again.");
+        const content = parseAnalysis(part, text);
+        if (!content) throw new ShownError("The answer did not come back in the expected shape. Try again.");
 
-        // An option the owner has ruled out is not a choice. Not worth another 40 seconds
-        // to replace one, so it is left out unless nothing else remains.
-        const alternatives = content.alternatives.filter(
-          ({ approach, action }) => !priceCutIn(`${approach}\n${action}`, profile?.pricing_posture, alertRow.competitor_name),
-        );
-        if (alternatives.length === 0) {
-          throw new ShownError("Every option it came up with was a price cut, which you've ruled out in Store setup. Try again.");
+        // Not worth another wait to replace the part they have ruled out, so it is left out
+        // unless nothing else remains.
+        const allowed = allowedAnalysis(content, postureFor(profile, alert), alert);
+        if (!allowed) {
+          throw new ShownError(
+            part === "options"
+              ? "Every option it came up with goes against what you set in Store setup, or couldn't be backed up. Try again."
+              : "What it wrote couldn't be backed up, so we left it out. Try again.",
+          );
         }
 
         const { data: saved, error: saveError } = await supabase
           .from("alert_analyses")
           .upsert(
-            {
-              alert_id: alertId,
-              alternatives,
-              deeper_impact: content.deeper_impact,
-              model: finished.model,
-              usage: finished.usage,
-            },
+            { alert_id: alertId, ...allowed, model: finished.model, usage: finished.usage },
             { onConflict: "alert_id" },
           )
           .select()
           .single();
 
         if (saveError || !saved) {
-          throw new Error(`Analysis generated but could not be saved: ${saveError?.message ?? "no row returned"}`);
+          throw new Error(`Written but could not be saved: ${saveError?.message ?? "no row returned"}`);
         }
 
         send({ type: "done", analysis: saved });
       } catch (error) {
         if (cancelled) return;
-        send({ type: "error", message: userError("analysis_failed", error, "The analysis couldn't be finished. Try again.", { alertId }) });
+        send({ type: "error", message: userError("analysis_failed", error, "That couldn't be finished. Try again.", { alertId, part }) });
       } finally {
         try {
           controller.close();

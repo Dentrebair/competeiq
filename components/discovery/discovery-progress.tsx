@@ -35,7 +35,7 @@ function useElapsedSeconds(startedAt: number | null): number {
 function Mark({ tone }: { tone: "info" | "ok" | "skip" }) {
   if (tone === "ok") {
     return (
-      <svg aria-hidden viewBox="0 0 16 16" className="mt-0.5 size-3.5 shrink-0 text-sev-low" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <svg aria-hidden viewBox="0 0 16 16" className="mt-0.5 size-3.5 shrink-0 text-green-ink" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
         <path d="m3.5 8.5 3 3 6-6.5" />
       </svg>
     );

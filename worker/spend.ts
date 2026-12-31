@@ -1,7 +1,8 @@
 import type { ModelUse } from "@/lib/model-cost";
 import type { JobData, PaidLookup } from "@/lib/queue/jobs";
+import { SOCIAL } from "@/lib/quotas";
 
-import { recordWorkerAiUse, type WorkerAiPurpose } from "./db";
+import { recordLookupCost, recordWorkerAiUse, type WorkerAiPurpose } from "./db";
 import { logError } from "./log";
 import { enqueueFromWorker } from "./queue-client";
 
@@ -28,6 +29,16 @@ async function readCostLater(data: JobData["record_run_cost"]): Promise<void> {
     await enqueueFromWorker("record_run_cost", data, { startAfter: COST_SETTLES_AFTER_SECONDS, singletonKey: data.runId });
   } catch (error) {
     logError("check_cost_not_recorded", error, { runId: data.runId });
+  }
+}
+
+/** What reading Reddit and video ads cost for one brief. Known at once, because it is counted in credits. */
+export async function saveSocialReads(brandId: string, briefId: string, credits: number): Promise<void> {
+  if (credits <= 0) return;
+  try {
+    await recordLookupCost(brandId, "social", `social:${briefId}`, credits * SOCIAL.usdPerCredit);
+  } catch (error) {
+    logError("social_cost_not_recorded", error, { brandId, briefId });
   }
 }
 

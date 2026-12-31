@@ -33,7 +33,7 @@ describe("ContextQuestions", () => {
     expect(html(createElement(ContextQuestions, { suggestions: [], answers: {}, onSaved: noop }))).toBe("");
   });
 
-  it("explains why it asks, that it is optional, and that instructions do not change", () => {
+  it("explains why it asks, that it is optional, and where to change the answer", () => {
     const out = html(
       createElement(ContextQuestions, {
         suggestions: [{ field: "margin_limits", because: "missing_constraint", count: 3 }],
@@ -44,7 +44,7 @@ describe("ContextQuestions", () => {
     expect(out).toContain("margin floor");
     expect(out).toContain("3 recommendations were marked");
     expect(out).toContain("Not now");
-    expect(out).toContain("do not change how REAL-LEAD is instructed");
+    expect(out).toContain("edit them in Store setup");
   });
 });
 

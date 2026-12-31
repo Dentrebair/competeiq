@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { checkMerchantProfile, merchantProfileLines, type MerchantProfile } from "@/lib/merchant-profile";
 import { buildDigestUserContent } from "@/lib/pipeline/digest-request";
-import { interpretationRequest } from "@/lib/pipeline/signal-evaluation";
+import { ANALYSIS_SCHEMA, ANALYSIS_SYSTEM_PROMPT } from "@/lib/analysis";
+import { brandProfileContext } from "@/lib/brand-context";
 import { listShopifyProducts } from "@/lib/store-reader";
 
 const product = { title: " Dark  Roast ", handle: "dark-roast", price: 20, category: "Coffee", margin_tier: "high" };
@@ -85,14 +86,20 @@ describe("what the models are told", () => {
     expect(merchantProfileLines({ pricing_posture: "competitive_match" })[0]).not.toMatch(rule);
   });
 
-  it("reaches both the alert reading and the briefing", () => {
-    const alert = interpretationRequest({ signal_type: "sku_price_change", event: "price_cut", facts: {}, competitor_name: "Rival" } as never, brand).messages[0].content;
+  it("reaches both a reading and the briefing", () => {
+    const alert = brandProfileContext({ categories: [], ...brand } as never, []);
     const briefing = buildDigestUserContent({ alerts: [], competitorNames: [], brand, periodStart: new Date(0), periodEnd: new Date(0) });
     for (const line of merchantProfileLines(brand)) {
       expect(alert).toContain(line);
       expect(briefing).toContain(line);
     }
     expect(alert).toContain("Stated main products: Dark Roast (USD 20.00, high margin).");
+  });
+
+  it("asks for short points, which are shown as bullets", () => {
+    expect(JSON.stringify(ANALYSIS_SCHEMA.meaning)).toContain("14 words at most");
+    expect(JSON.stringify(ANALYSIS_SCHEMA.options)).toContain("25 words at most");
+    expect(ANALYSIS_SYSTEM_PROMPT.meaning).toContain("give no advice");
   });
 });
 

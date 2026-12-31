@@ -311,8 +311,6 @@ describe.skipIf(!WORKER_URL || !ADMIN_URL)("one brand cannot reach another", () 
   });
 
   describe("the worker", () => {
-    const names = (rows: { brand_id: string }[]) => rows.map((r) => r.brand_id).sort();
-
     it("reads one brand at a time", async () => {
       await admin.query("update public.alerts set competitor_name = 'Of B' where brand_id = $1", [b.brand]);
       await admin.query("update public.competitors set name = 'Of B' where brand_id = $1", [b.brand]);
@@ -356,17 +354,12 @@ describe.skipIf(!WORKER_URL || !ADMIN_URL)("one brand cannot reach another", () 
       await expect(db.getPipelineDb().query("insert into public.digests (status) values ('generating')")).rejects.toThrow(/null value in column "brand_id"/);
     });
 
-    it("writes a briefing for each brand that has news, without one holding up the other", async () => {
-      await admin.query("update public.competitors set auto_check = true");
-      expect(names(await db.getBriefingNews())).toEqual([a.brand, b.brand].sort());
-
-      const [first, second] = [await db.takeDigestLock(a.brand), await db.takeDigestLock(b.brand)];
-      expect(first && second && first !== second).toBe(true);
-      expect(await db.takeDigestLock(a.brand)).toBeNull();
-      expect(await db.getDigestLock(second!)).toEqual({ id: second, brand_id: b.brand });
-
-      await admin.query("update public.brands set active = false where id = $1", [b.brand]);
-      expect(names(await db.getBriefingNews())).toEqual([a.brand]);
+    it("reads the briefing one brand asked for as that brand's", async () => {
+      const [first, second] = await Promise.all(
+        [a.brand, b.brand].map(async (brand) => (await one(`insert into public.digests (brand_id, status) values ('${brand}', 'generating') returning id`)).id as string),
+      );
+      expect(await db.getDigestLock(second)).toEqual({ id: second, brand_id: b.brand });
+      expect(await db.getDigestLock(first)).toEqual({ id: first, brand_id: a.brand });
     });
 
     it("stops checking for a brand whose pilot has ended", async () => {
@@ -379,10 +372,10 @@ describe.skipIf(!WORKER_URL || !ADMIN_URL)("one brand cannot reach another", () 
     it("records what a check cost once, and keeps it when the competitor is deleted", async () => {
       await db.recordCheckCost(b.run, 0.012);
       await db.recordCheckCost(b.run, 0.012);
-      await db.recordWorkerAiUse(b.brand, { purpose: "alert_summary", model: "m", tokens_in: 1, tokens_out: 2, cost_usd: 0.003 });
+      await db.recordWorkerAiUse(b.brand, { purpose: "briefing", model: "m", tokens_in: 1, tokens_out: 2, cost_usd: 0.003 });
       await admin.query("delete from public.competitors where id = $1", [b.competitor]);
       const { rows } = await admin.query("select kind, purpose, cost_usd::float as usd from public.usage_log where brand_id = $1 and purpose is distinct from 'chat' order by kind", [b.brand]);
-      expect(rows).toEqual([{ kind: "ai", purpose: "alert_summary", usd: 0.003 }, { kind: "check_cost", purpose: null, usd: 0.012 }]);
+      expect(rows).toEqual([{ kind: "ai", purpose: "briefing", usd: 0.003 }, { kind: "check_cost", purpose: null, usd: 0.012 }]);
     });
   });
 
@@ -433,11 +426,14 @@ describe.skipIf(!WORKER_URL || !ADMIN_URL)("one brand cannot reach another", () 
 
       await login(admin, "unlinked@example.com", null);
       // In order, as the files say to. It also gives back the permissions the loop above took.
-      let result: unknown;
-      for (const file of readdirSync(SUPABASE).filter((name) => /^\d{2}-.*\.sql$/.test(name)).sort()) result = await admin.query(migration(file));
-      const checks = (result as { rows: unknown[] }[]).at(-1)!.rows as { check_name: string; ok: boolean }[];
-      expect(checks.length).toBeGreaterThan(5);
-      expect(checks.filter((check) => !check.ok)).toEqual([]);
+      const checked: string[] = [];
+      for (const file of readdirSync(SUPABASE).filter((name) => /^\d{2}-.*\.sql$/.test(name)).sort()) {
+        const checks = ([await admin.query(migration(file))].flat().at(-1)!.rows as { check_name?: string; ok?: boolean }[]).filter((row) => typeof row.ok === "boolean");
+        expect(checks.filter((check) => !check.ok), file).toEqual([]);
+        if (checks.length) checked.push(file);
+      }
+      // The files that decide who may see what do end in checks, so the empty lists above mean something.
+      expect(checked).toEqual(expect.arrayContaining(["36-pilot-brands.sql", "37-ads-delivery-reviews.sql", "38-access-requests.sql", "39-calculator.sql"]));
       expect((await admin.query(members)).rows).toEqual(before);
     });
   });

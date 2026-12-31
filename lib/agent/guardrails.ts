@@ -35,6 +35,11 @@ const DISCOUNT_OFFERS = [
 const PRICE_MOVES = [
   // Not after "the" or "their": "the lower price" describes one, "lower the price" is an instruction.
   /(?<!\b(?:the|an?|our|your|their|its|this|that)\s)\b(?:cut|cutting|drop|dropping|lower|lowering|reduce|reducing|slash|slashing|decrease|decreasing|trim|trimming)\s+(?:\S+\s+){0,5}?pric(?:e|es|ing)\b(?!\s+(?:sensitiv|compar|anxi|gap|objection|worr|extension))/i,
+  // "Drop Morning Ritual by 20%", with no "price" in it. Bids, budgets and costs may go down as they like.
+  new RegExp(
+    `(?<!\\b(?:the|an?|our|your|their|its|this|that)\\s)\\b(?:cut|drop|lower|reduce|slash|trim)(?:ting|ping|ing)?\\s+(?!(?:\\S+\\s+){0,6}?(?:bids?|budgets?|spend\\w*|ads?|costs?|thresholds?|minimums?|frequency|stock|inventory|orders?|waste)\\b)(?:\\S+\\s+){1,6}?(?:by|to)\\s+(?:${MONEY}|${PERCENT})`,
+    "i",
+  ),
   /\b(?:discount|discounting|mark down|marking down)\s+(?:your|the|this|these|all|every|its)\b/i,
   /\bmatch(?:ing)?\s+(?:\S+\s+){0,4}?(?:pric(?:e|es|ing)|discounts?|sales?|offers?|\d+(?:\.\d+)?\s?%)(?=\W|$)/i,
   /\bprice[- ]match(?:ing|es)?\b/i,

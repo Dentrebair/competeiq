@@ -42,21 +42,23 @@ const TOOLS: Record<string, RegExp> = {
   "Gorgias (support)": /gorgias\./i,
 };
 
-const SYMBOL: Record<string, string> = { USD: "$", CAD: "$", AUD: "$", NZD: "$", SGD: "$", GBP: "£", EUR: "€", INR: "₹" };
+export const CURRENCY_SYMBOL: Record<string, string> = { USD: "$", CAD: "$", AUD: "$", NZD: "$", SGD: "$", GBP: "£", EUR: "€", INR: "₹" };
 const AMOUNT = "([$£€₹])\\s?(\\d[\\d,]*(?:\\.\\d{2})?)";
 const THRESHOLDS = [
-  new RegExp(`\\bfree\\s+(?:[a-z]+\\s+){0,3}?(?:shipping|delivery)\\b[^.!?$£€₹]{0,40}${AMOUNT}`, "i"),
-  new RegExp(`\\b(?:over|above|spend|orders?)\\s+${AMOUNT}\\+?[^.!?$£€₹]{0,25}\\bfree\\s+(?:[a-z]+\\s+){0,2}?(?:shipping|delivery)\\b`, "i"),
+  new RegExp(`\\bfree\\s+(?:[a-z.]+\\s+){0,3}?(?:shipping|delivery)\\b[^.!?$£€₹]{0,40}${AMOUNT}`, "gi"),
+  new RegExp(`\\b(?:over|above|spend|orders?)\\s+${AMOUNT}\\+?[^.!?$£€₹]{0,25}\\bfree\\s+(?:[a-z]+\\s+){0,2}?(?:shipping|delivery)\\b`, "gi"),
 ];
+/** Free shipping for somebody else: a real store says "$35+" at home and "$60+" abroad in one line. */
+const SPECIAL = /\b(?:international|worldwide|overseas|express|overnight|next[\s-]day|subscriptions?|subscribers?|members?)\b/i;
 
 export type Cues = Omit<Storefront, "best_sellers">;
 
 /** `currency` is the store's own. A page can greet a visitor in another one, and those amounts are not its terms. */
 export function readCues(html: string, currency: string | null): Cues {
   const text = visibleText(html);
-  const found = THRESHOLDS.map((pattern) => pattern.exec(text)).find(Boolean);
+  const found = THRESHOLDS.flatMap((pattern) => [...text.matchAll(pattern)]).find(([phrase]) => !SPECIAL.test(phrase));
   const amount = found ? Number(found[2].replace(/,/g, "")) : NaN;
-  const own = !currency || !found || SYMBOL[currency] === found[1];
+  const own = !currency || !found || CURRENCY_SYMBOL[currency] === found[1];
   return {
     free_shipping: /\bfree\s+(?:[a-z]+\s+){0,3}?(?:shipping|delivery)\b/i.test(text),
     free_shipping_over: own && amount > 0 ? amount : null,

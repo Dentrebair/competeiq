@@ -1,4 +1,5 @@
 import { CHANNEL_LABEL, type SalesChannel } from "@/lib/merchant-profile";
+import { mismatchLine, offerLines, type AdMismatch, type OfferFacts } from "@/lib/offer-facts";
 
 /**
  * What happened, one level finer than the signal that caught it.
@@ -70,10 +71,12 @@ export type AdFacts = {
   url?: string;
   /** They are paying to send people to a page that sells nothing. */
   dead_end?: "sold_out" | "missing";
+  /** One of them promises an offer its page does not show. For checking by hand. */
+  mismatch?: AdMismatch;
 };
 
 /** The measurements behind an alert, stored as JSON on `alerts.facts`. Only what applies is present. */
-export type AlertFacts = {
+export type AlertFacts = OfferFacts & {
   /** Set when one alert covers several products. */
   product_count?: number;
   /** Up to five of them, with prices when the event is about price. */
@@ -109,15 +112,25 @@ export function isAlertEvent(value: unknown): value is AlertEvent {
   return typeof value === "string" && (ALERT_EVENTS as readonly string[]).includes(value);
 }
 
+/**
+ * The first look at a store, saved so later checks have something to compare with. It is
+ * not something the competitor did. Alerts from before supabase/33 have only the title.
+ */
+export function isFirstCheck(alert: { event?: string | null; product_title?: string | null }): boolean {
+  return alert.event === "first_check" || (!alert.event && Boolean(alert.product_title?.startsWith("Baseline established")));
+}
+
 export function eventBadge(event: string | null | undefined): string | null {
   return isAlertEvent(event) ? EVENT_BADGE[event] : null;
 }
 
+/** How many of the newest alerts the app loads. The badge counts the same ones the page lists. */
+export const ALERTS_SHOWN = 300;
+
 /**
  * Where an alert is shown: with the things that need attention, or in the weekly digest.
  *
- * Unclassified means the wording failed, not that the change is small, so it always
- * needs attention. A price cut that has lasted two weeks is a trend, already reported
+ * An older alert that was never rated always needs attention: nobody said it was small. A price cut that has lasted two weeks is a trend, already reported
  * once on the day it happened.
  */
 export function alertSurface(alert: {
@@ -184,13 +197,21 @@ export function adLines(ads: AdFacts, event?: string | null): string[] {
         : "They are paying to send shoppers to a page that no longer opens.",
     );
   }
+  if (ads.mismatch) lines.push(mismatchLine(ads.mismatch));
   return lines;
 }
 
 /** The facts worth a line of their own beside the evidence. */
-export function factLines(alert: { event?: string | null; facts?: AlertFacts | null }): string[] {
+export function factLines(alert: {
+  event?: string | null;
+  facts?: AlertFacts | null;
+  previous_price?: number | null;
+  current_price?: number | null;
+  currency?: string | null;
+}): string[] {
   const facts = alert.facts ?? {};
   const lines: string[] = facts.ads ? adLines(facts.ads, alert.event) : [];
+  lines.push(...offerLines(facts, alert));
   if (facts.page_check === "opened") lines.push("We opened their product page to confirm this.");
   if (facts.page_check === "not_opened") lines.push("Their store wouldn't let us open the product page to double-check.");
   if (facts.stock) {

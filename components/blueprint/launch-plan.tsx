@@ -87,7 +87,7 @@ export function LaunchPlanSection({ blueprint, selling }: { blueprint: Blueprint
 
       {!run ? (
         <div className={`flex flex-wrap items-center gap-x-5 gap-y-3 ${plan || ended ? "mt-4" : ""}`}>
-          <button type="button" onClick={() => void start("plan", { blueprintId: blueprint.id })} className={plan ? `text-base ${textLink}` : buttonClass()}>
+          <button type="button" onClick={() => void start("plan", { blueprintId: blueprint.id })} className={plan ? `text-base ${textLink}` : buttonClass({ tone: "purple" })}>
             {plan ? "Write another version" : ended ? "Try again" : "Write my 30-day plan"}
           </button>
           <button
@@ -115,7 +115,7 @@ export function LaunchPlanSection({ blueprint, selling }: { blueprint: Blueprint
 
 function Card({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="rounded-xl border border-border bg-surface p-4">
+    <section className="rounded-xl bg-surface-sunken p-4 sm:p-5">
       <h3 className="eyebrow mb-2">{title}</h3>
       {children}
     </section>

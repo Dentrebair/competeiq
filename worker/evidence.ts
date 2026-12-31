@@ -1,11 +1,13 @@
 import type { AdFacts } from "@/lib/alert-events";
-import { adFacts, severityWithAds, type AdLook } from "@/lib/ads/match";
+import { adFacts, backingAds, linkTarget, severityWithAds, type AdLook } from "@/lib/ads/match";
+import { buyButton } from "@/lib/pipeline/buy-button";
 import { pageState, type PageState } from "@/lib/pipeline/page-check";
 import { productHandle, type ApifyProduct, type BaselineEntry, type DetectedChange } from "@/lib/pipeline/signal-evaluation";
 import { PAUSE_MS, politeGet, wait } from "@/lib/polite-get";
 
 import { log, logError } from "./log";
 import { lookAtAds, type AdTarget } from "./meta-ads";
+import { adMismatch, withMismatch } from "./offers";
 
 /**
  * A second look before anyone is told: the product's own page, then Meta's ads.
@@ -17,26 +19,30 @@ import { lookAtAds, type AdTarget } from "./meta-ads";
 /** Each page is a request to somebody's store, asked for one at a time. */
 const MAX_PAGES = 10;
 
+type OpenedPage = { state: PageState; html: string };
+const NOT_READ: OpenedPage = { state: "unknown", html: "" };
+
 /** What each product's page did, for as many as were opened. */
-async function openPages(targets: { handle: string; url: string | null }[]): Promise<Map<string, PageState>> {
-  const states = new Map<string, PageState>();
+async function openPages(targets: { handle: string; url: string | null }[]): Promise<Map<string, OpenedPage>> {
+  const pages = new Map<string, OpenedPage>();
   for (const { handle, url } of targets.slice(0, MAX_PAGES)) {
-    if (states.size > 0) await wait(PAUSE_MS);
+    if (pages.size > 0) await wait(PAUSE_MS);
     try {
-      states.set(handle, url ? pageState(await politeGet(url)) : "unknown");
+      const page = url ? await politeGet(url) : null;
+      pages.set(handle, page ? { state: pageState(page), html: page.body } : NOT_READ);
     } catch (error) {
       logError("page_check_failed", error, { handle });
-      states.set(handle, "unknown");
+      pages.set(handle, NOT_READ);
     }
   }
-  return states;
+  return pages;
 }
 
 /** Products that dropped out of the store's list but whose page still opens, so they are not gone. */
 export async function stillOpen(handles: string[], baseline: BaselineEntry[]): Promise<Set<string>> {
   const url = new Map(baseline.map((row) => [row.product_handle, row.product_url ?? null]));
-  const states = await openPages(handles.map((handle) => ({ handle, url: url.get(handle) ?? null })));
-  return new Set([...states].filter(([, state]) => state === "works").map(([handle]) => handle));
+  const pages = await openPages(handles.map((handle) => ({ handle, url: url.get(handle) ?? null })));
+  return new Set([...pages].filter(([, { state }]) => state === "works").map(([handle]) => handle));
 }
 
 type UnitsLeft = Map<string, { units: number; on: string }>;
@@ -69,22 +75,34 @@ export interface CheckedStock {
   held: Set<string>;
 }
 
+/**
+ * What the page adds to a sell-out. Taking preorders means they still get part of these sales,
+ * so it is less of an opening than a page with nothing to press.
+ */
+function withPage(change: DetectedChange, { state, html }: OpenedPage): DetectedChange {
+  const button = state === "works" && change.event === "sold_out" ? buyButton(html) : null;
+  return {
+    ...change,
+    severity: button === "preorder" && change.severity === "high" ? "medium" : change.severity,
+    facts: { ...change.facts, page_check: state === "works" ? "opened" : "not_opened", ...(button ? { buy_button: button } : {}) },
+  };
+}
+
 /** Open the page of everything said to be sold out. A broken page also looks sold out from a list. */
 export async function confirmStock(changes: DetectedChange[]): Promise<CheckedStock> {
   const targets = changes.filter(saysSoldOut).map((change) => ({ handle: change.product_handle ?? "", url: change.product_url }));
   if (targets.length === 0) return { changes, held: new Set() };
-  const states = await openPages(targets);
-  const broken = (state: PageState | undefined) => state === "gone" || state === "down";
-  const held = new Set([...states].filter(([, state]) => broken(state)).map(([handle]) => handle));
+  const pages = await openPages(targets);
+  const broken = ({ state }: OpenedPage) => state === "gone" || state === "down";
+  const held = new Set([...pages].filter(([, page]) => broken(page)).map(([handle]) => handle));
   if (held.size) log("sold_out_not_confirmed", { products: [...held] });
   return {
     held,
     changes: changes
       .filter((change) => !(saysSoldOut(change) && held.has(change.product_handle ?? "")))
       .map((change) => {
-        const state = saysSoldOut(change) ? states.get(change.product_handle ?? "") : undefined;
-        if (!state) return change;
-        return { ...change, facts: { ...change.facts, page_check: state === "works" ? "opened" : "not_opened" } };
+        const page = saysSoldOut(change) ? pages.get(change.product_handle ?? "") : undefined;
+        return page ? withPage(change, page) : change;
       }),
   };
 }
@@ -129,12 +147,17 @@ export async function checkAds(competitor: AdTarget, changes: DetectedChange[], 
     .filter(({ ads }) => ads.status === "found");
   const pages = await openPages(suspects);
 
-  return {
-    deadAds: suspects.filter(({ handle }) => pages.get(handle) === "gone"),
-    changes: changes.map((change) => {
-      if (!adsMatter(change)) return change;
-      const ads = adFacts({ event: change.event, handles: handlesOf(change) }, look, hosts);
-      return { ...change, severity: severityWithAds(change, ads), facts: { ...change.facts, ads } };
-    }),
-  };
+  const checked: DetectedChange[] = [];
+  for (const change of changes) {
+    if (!adsMatter(change)) {
+      checked.push(change);
+      continue;
+    }
+    const subject = { event: change.event, handles: handlesOf(change) };
+    const ads = adFacts(subject, look, hosts);
+    // A sold-out page has a bigger problem than its offer.
+    const mismatch = change.event === "promotion" ? await adMismatch(change, backingAds(subject, look, hosts), (link) => linkTarget(link, hosts) !== null) : null;
+    checked.push({ ...change, severity: severityWithAds(change, ads), facts: { ...change.facts, ads: withMismatch(ads, mismatch) } });
+  }
+  return { deadAds: suspects.filter(({ handle }) => pages.get(handle)?.state === "gone"), changes: checked };
 }

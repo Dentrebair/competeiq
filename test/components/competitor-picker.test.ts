@@ -76,10 +76,10 @@ describe("CompetitorPicker states", () => {
     expect(out).toContain("Looks bot-protected.");
   });
 
-  it("explains a full free tier and disables selection", () => {
+  it("explains a full list, and offers no boxes that cannot be ticked", () => {
     const out = html({ openSlots: 0, suggestions: [suggestion({ id: "1", domain: "a.example" })] });
-    expect(out).toContain("reached your limit");
-    expect(out).toMatch(/<input[^>]*disabled[^>]*type="checkbox"|<input[^>]*type="checkbox"[^>]*disabled/);
+    expect(out).toContain("as many competitors as you can");
+    expect(out).not.toContain('type="checkbox"');
   });
 
   it("explains an empty search, with the way forward", () => {

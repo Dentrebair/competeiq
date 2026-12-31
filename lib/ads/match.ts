@@ -72,13 +72,19 @@ function matches(ad: Ad, { event, handles }: AdSubject, hosts: string[]): boolea
   return event === "promotion" && targets.some((target) => target.kind !== "product") && OFFER.test(ad.text);
 }
 
+/** The ads that push what changed. */
+export function backingAds(subject: AdSubject, look: AdLook, hosts: string[]): Ad[] {
+  if (!look.ok) return [];
+  const own = { ...subject, handles: subject.handles.map((handle) => handle.toLowerCase()) };
+  return look.ads.filter((ad) => matches(ad, own, hosts));
+}
+
 const MAX_HOOKS = 3;
 
 /** What the ads say about one change. */
 export function adFacts(subject: AdSubject, look: AdLook, hosts: string[]): AdFacts {
   if (!look.ok) return { status: "unavailable", reason: look.reason };
-  const own = { ...subject, handles: subject.handles.map((handle) => handle.toLowerCase()) };
-  const backing = look.ads.filter((ad) => matches(ad, own, hosts));
+  const backing = backingAds(subject, look, hosts);
 
   if (backing.length === 0) {
     if (look.searched) return { status: "unavailable", reason: "no_page" };

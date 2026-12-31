@@ -162,13 +162,11 @@ those siloed workflows.
    do not establish comparative user outcomes for REAL-LEAD.
 4. **Be explicit about evidence vs. interpretation.** The collection
    observation is the fact; AI impact and recommended actions are suggestions.
-   Operator-provided business details can inform the automatic alert
-   interpretation as well as deeper analysis and chat. Confidence may be
+   Operator-provided business details can inform the analysis they ask for
+   and chat. Confidence may be
    absent. Avoid marketing a confidence score as a standard feature while the
    deployed workflow does not generate it
-   ([`lib/pipeline/interpretation-prompt.ts`](../lib/pipeline/interpretation-prompt.ts#L9-L21);
-   [`lib/analysis.ts`](../lib/analysis.ts#L82-L97);
-   [`components/intelligence/intelligence-view.tsx`](../components/intelligence/intelligence-view.tsx#L160-L180)).
+   ([`lib/analysis.ts`](../lib/analysis.ts)).
 5. **Treat integrations as the hard part of the roadmap.** Ad creative,
    reviews, emails/newsletters, and broader site changes need separate,
    source-specific collection and validation—not merely additional signal

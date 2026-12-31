@@ -1,20 +1,10 @@
-import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 
 import { NONCE_HEADER } from "@/lib/security-headers";
 
+import { FONTS } from "./fonts";
 import "./globals.css";
-
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
 
 export const metadata: Metadata = {
   title: "REAL-LEAD",
@@ -22,6 +12,9 @@ export const metadata: Metadata = {
   // Invited brands only: keep it out of search results entirely.
   robots: { index: false, follow: false },
 };
+
+/** Lets the tab bar sit against the bottom edge of a phone, clear of its home line. */
+export const viewport: Viewport = { viewportFit: "cover", themeColor: "#1019ec" };
 
 /**
  * Applied before first paint, on purpose.
@@ -46,7 +39,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   // Reading it also makes every page render per request, which the one-time code needs.
   const nonce = (await headers()).get(NONCE_HEADER) ?? undefined;
   return (
-    <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full`}>
+    <html lang="en" className={`h-full ${FONTS}`}>
       <head>
         {/* Browsers hide the code from scripts once read, so React would report a mismatch. */}
         <script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />

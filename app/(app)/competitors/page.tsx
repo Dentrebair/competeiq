@@ -1,6 +1,7 @@
 import { Monitoring } from "@/components/competitors/monitoring";
 import type { CompetitorRow } from "@/components/competitors/shared";
-import { PageHeader } from "@/components/page-header";
+import { PageBody, PageHeader } from "@/components/page-header";
+import { isFirstCheck } from "@/lib/alert-events";
 import { getBrand, requireUser } from "@/lib/dal";
 import { isPipelineLive } from "@/lib/pipeline-mode";
 import { timelineAlerts } from "@/lib/timeline";
@@ -60,16 +61,12 @@ export default async function CompetitorsPage() {
     configsByCompetitor.set(config.competitor_id, list);
   }
 
-  // Newest alert per competitor, matched on the denormalised name — alerts
-  // deliberately survive their competitor being deleted, so competitor_id can be
-  // null on older rows.
-  const latestByName = new Map<string, Alert>();
-  for (const alert of (alertsResult.data ?? []) as Alert[]) {
-    if (!latestByName.has(alert.competitor_name)) latestByName.set(alert.competitor_name, alert);
-  }
-
+  // Each competitor's changes, newest first. The first look at a store is not one. Matched on
+  // the name, because an alert keeps it when its competitor is deleted and competitor_id is
+  // then null.
   const historyByName = new Map<string, Alert[]>();
   for (const alert of (alertsResult.data ?? []) as Alert[]) {
+    if (isFirstCheck(alert)) continue;
     const list = historyByName.get(alert.competitor_name) ?? [];
     list.push(alert);
     historyByName.set(alert.competitor_name, list);
@@ -94,7 +91,7 @@ export default async function CompetitorsPage() {
         (a, b) =>
           (SIGNAL_ORDER.get(a.signal_type) ?? 99) - (SIGNAL_ORDER.get(b.signal_type) ?? 99),
       ),
-      latest: latestByName.get(competitor.name) ?? null,
+      latest: historyByName.get(competitor.name)?.[0] ?? null,
       history: timelineAlerts(historyByName.get(competitor.name) ?? []),
       latestRun: latestRunByCompetitor.get(competitor.id) ?? null,
       evidence: evidenceByCompetitor.get(competitor.id) ?? null,
@@ -102,16 +99,14 @@ export default async function CompetitorsPage() {
   );
 
   return (
-    <main className="pb-12">
-      <PageHeader
-        title="Competitors"
-        subtitle="Control who is monitored and how often"
-      />
-
+    <main>
       {error ? (
-        <div className="px-4 sm:px-8">
-          <Notice>{userError("read_competitors_failed", error.message, "Your competitors couldn't be loaded. Reload the page to try again.")}</Notice>
-        </div>
+        <>
+          <PageHeader place="competitors" />
+          <PageBody>
+            <Notice>{userError("read_competitors_failed", error.message, "Your competitors couldn't be loaded. Reload the page to try again.")}</Notice>
+          </PageBody>
+        </>
       ) : (
         <Monitoring competitors={competitors} maxCompetitors={brand?.maxCompetitors ?? 0} pipelineLive={pipelineLive} now={serverNow} />
       )}

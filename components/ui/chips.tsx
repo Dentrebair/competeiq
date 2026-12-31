@@ -1,88 +1,36 @@
+import type { Hue } from "@/components/ui/hue";
+import { IconTile } from "@/components/ui/icon";
+import { TAG, Tag } from "@/components/ui/tag";
 import { isKnownSignalType, signalTypeLabel, type SignalType } from "@/lib/signals";
 import { normalizeSeverity, type Severity } from "@/lib/types/database";
 import type { ReactNode } from "react";
 
-/**
- * The small vocabulary every screen shares.
- *
- * Kept in one file because the alternative is four definitions of "what a
- * critical looks like" drifting apart across Overview, Intelligence, Alerts and
- * Competitors — which is exactly how a severity scale stops meaning anything.
- */
+/** The small labels every page shares, in one file so "high" looks the same everywhere. */
 
-const SEVERITY_STYLE: Record<Severity, { chip: string; rail: string; label: string }> = {
-  critical: {
-    chip: "bg-sev-critical-wash text-sev-critical",
-    rail: "bg-sev-critical",
-    label: "Critical",
-  },
-  high: { chip: "bg-sev-high-wash text-sev-high", rail: "bg-sev-high", label: "High" },
-  medium: {
-    chip: "bg-sev-medium-wash text-sev-medium",
-    rail: "bg-sev-medium",
-    label: "Medium",
-  },
-  low: { chip: "bg-sev-low-wash text-sev-low", rail: "bg-sev-low", label: "Low" },
+/** Red, amber, green: the same three wherever something is graded. */
+export const SEVERITY: Record<Severity, { hue: Hue; label: string }> = {
+  critical: { hue: "red", label: "Critical" },
+  high: { hue: "red", label: "High" },
+  medium: { hue: "amber", label: "Medium" },
+  low: { hue: "green", label: "Low" },
 };
 
 /**
- * Severity, or the honest absence of one.
+ * How serious a change is, or that nobody could say.
  *
- * `aiAvailable === false` means the interpretation call failed for that signal.
- * The alert is *ungraded*, not low priority — so it gets its own violet, dashed
- * treatment rather than a position on the ramp. A dashed border reads as
- * "deliberately incomplete" where a solid grey chip reads as a fifth severity.
- *
- * Do not collapse this branch. It is the one piece of state in the product that
- * would be actively misleading if styled like its neighbours.
+ * `aiAvailable === false` means the AI could not read it, so it is unrated, not low. It keeps
+ * its own dashed look for that reason: do not give it a place on the scale.
  */
-export function SeverityChip({
-  severity,
-  aiAvailable = true,
-  reason,
-  className = "",
-}: {
-  severity: string;
-  aiAvailable?: boolean;
-  /**
-   * Why this band, in two or three words — "33% discount".
-   *
-   * A bare "MEDIUM" gives the operator a verdict with no way to judge whether
-   * they agree. Severity is computed from the size of the move, so the size is
-   * the explanation, and it is already in the row. Omitted where it is not
-   * genuinely derivable rather than filled with something plausible.
-   */
-  reason?: string | null;
-  className?: string;
-}) {
+export function SeverityChip({ severity, aiAvailable = true, className = "" }: { severity: string; aiAvailable?: boolean; className?: string }) {
   if (!aiAvailable) {
     return (
-      <span
-        title="Automated interpretation failed for this signal, so its severity was never assessed"
-        className={`inline-flex shrink-0 items-center rounded border border-dashed border-sev-unclassified px-2 py-0.5 text-xs font-semibold uppercase tracking-wider text-sev-unclassified ${className}`}
-      >
-        Unclassified
+      <span title="The AI couldn't read this change, so it was never rated" className={`${TAG} border border-dashed border-purple bg-purple-wash text-purple-ink ${className}`}>
+        Not rated
       </span>
     );
   }
-
-  const style = SEVERITY_STYLE[normalizeSeverity(severity)];
-  return (
-    <span
-      className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded px-2 py-0.5 text-xs font-semibold uppercase tracking-wider ${style.chip} ${className}`}
-    >
-      {style.label}
-      {reason ? (
-        <span className="font-bold normal-case tracking-normal opacity-90">· {reason}</span>
-      ) : null}
-    </span>
-  );
-}
-
-/** The coloured edge on a card or table row. Same rules as the chip. */
-export function severityRail(severity: string, aiAvailable = true): string {
-  if (!aiAvailable) return "bg-sev-unclassified";
-  return SEVERITY_STYLE[normalizeSeverity(severity)].rail;
+  const { hue, label } = SEVERITY[normalizeSeverity(severity)];
+  return <Tag hue={hue} className={className}>{label}</Tag>;
 }
 
 /**
@@ -144,34 +92,18 @@ const SIGNAL_ICON: Record<SignalType, ReactNode> = {
 /** `signal_type` is free text in the database, so an unknown value must render. */
 const UNKNOWN_SIGNAL_ICON: ReactNode = <circle cx="8" cy="8" r="4" />;
 
-/**
- * One hue per signal.
- *
- * Independent of severity, and that separation is the whole point: the signal
- * colour says what KIND of move this is, never how urgent it is. A price change
- * is blue whether it is trivial or critical, and the severity chip beside it
- * carries the urgency. Collapsing the two would leave the operator unable to
- * tell "a promotion" from "an emergency" at a glance.
- */
-const SIGNAL_TONE: Record<SignalType, { text: string; wash: string }> = {
-  sku_price_change: { text: "text-sig-price", wash: "bg-sig-price-wash" },
-  promo_discount: { text: "text-sig-promo", wash: "bg-sig-promo-wash" },
-  catalog_change: { text: "text-sig-catalog", wash: "bg-sig-catalog-wash" },
-  website_change: { text: "text-sig-website", wash: "bg-sig-website-wash" },
-  ad_creative: { text: "text-sig-newsletter", wash: "bg-sig-newsletter-wash" },
-  review_sentiment: { text: "text-sig-reviews", wash: "bg-sig-reviews-wash" },
-  newsletter: { text: "text-sig-newsletter", wash: "bg-sig-newsletter-wash" },
-  // Shares catalog's tone rather than a new token — same precedent as
-  // ad_creative sharing newsletter's: both are about a product's own state,
-  // distinguished by icon and label rather than a dedicated color.
-  inventory_status: { text: "text-sig-catalog", wash: "bg-sig-catalog-wash" },
+/** One colour per kind of change. Says what kind it is, never how serious, so none of them is red, amber or green. */
+const SIGNAL_HUE: Partial<Record<SignalType, Hue>> = {
+  sku_price_change: "blue",
+  promo_discount: "pink",
+  catalog_change: "teal",
+  inventory_status: "purple",
 };
+const SIGNAL_TEXT: Partial<Record<Hue, string>> = { blue: "text-blue", pink: "text-pink", teal: "text-teal", purple: "text-purple" };
 
-const UNKNOWN_TONE = { text: "text-sig-unknown", wash: "bg-sig-unknown-wash" };
-
-export function signalTone(type: string) {
-  return isKnownSignalType(type) ? SIGNAL_TONE[type] : UNKNOWN_TONE;
-}
+export const signalHue = (type: string): Hue => (isKnownSignalType(type) && SIGNAL_HUE[type]) || "slate";
+/** For bars and dots in charts. */
+export const signalTone = (type: string): string => SIGNAL_TEXT[signalHue(type)] ?? "text-slate";
 
 export function SignalIcon({ type, className = "size-4" }: { type: string; className?: string }) {
   return (
@@ -190,47 +122,20 @@ export function SignalIcon({ type, className = "size-4" }: { type: string; class
   );
 }
 
-/**
- * Icon + label in the signal's own colour.
- *
- * `badge` fills the wash behind it — used where the tag has to hold its own
- * against a severity chip; the plain form is for dense rows where two filled
- * pills side by side would fight.
- */
-export function SignalTag({
-  type,
-  badge = false,
-  className = "",
-}: {
-  type: string;
-  badge?: boolean;
-  className?: string;
-}) {
-  const tone = signalTone(type);
-  return (
-    <span
-      className={`inline-flex shrink-0 items-center gap-1.5 ${tone.text} ${
-        badge ? `${tone.wash} whitespace-nowrap rounded px-2 py-0.5 font-medium` : ""
-      } ${className}`}
-    >
-      <SignalIcon type={type} className="size-3.5" />
-      {signalTypeLabel(type)}
-    </span>
-  );
-}
+/** The kind of change, as a coloured square. */
+export const SignalTile = ({ type, className = "size-7 rounded-lg" }: { type: string; className?: string }) => (
+  <IconTile hue={signalHue(type)} className={className}>
+    <SignalIcon type={type} className="size-[55%]" />
+  </IconTile>
+);
 
-/** The signal's icon in a filled square — the leading mark on a detail header. */
-export function SignalMark({ type, className = "size-10" }: { type: string; className?: string }) {
-  const tone = signalTone(type);
-  return (
-    <span
-      aria-hidden
-      className={`grid shrink-0 place-items-center rounded-lg ${tone.wash} ${tone.text} ${className}`}
-    >
-      <SignalIcon type={type} className="size-5" />
-    </span>
-  );
-}
+/** The kind of change, as an icon and its name. */
+export const SignalTag = ({ type, className = "" }: { type: string; className?: string }) => (
+  <span className={`inline-flex shrink-0 items-center gap-1.5 text-ink-muted ${className}`}>
+    <SignalIcon type={type} className={`size-4 ${signalTone(type)}`} />
+    {signalTypeLabel(type)}
+  </span>
+);
 
 /**
  * before → now, the shape this product is fundamentally about.
@@ -251,7 +156,7 @@ export function BeforeAfter({
   if (!before || !after) return null;
   return (
     <span className={`inline-flex flex-wrap items-center gap-2 ${className}`}>
-      <span className="text-ink-muted line-through decoration-ink-faint/60">{before}</span>
+      <span className="text-ink-muted line-through">{before}</span>
       <svg aria-hidden viewBox="0 0 16 16" className="size-3.5 shrink-0 text-ink-faint" fill="none" stroke="currentColor" strokeWidth="1.5">
         <path d="M2 8h11M9 4l4 4-4 4" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
@@ -260,22 +165,13 @@ export function BeforeAfter({
   );
 }
 
-/** The live/reconnecting dot. A dead subscription looks exactly like a quiet day. */
-export function LiveDot({ state }: { state: "live" | "connecting" | "error" }) {
-  const tone =
-    state === "live" ? "bg-sev-low" : state === "error" ? "bg-sev-critical" : "bg-ink-faint";
-  const label = state === "live" ? "Live" : state === "error" ? "Offline" : "Connecting";
-  return (
-    <span
-      className="inline-flex items-center gap-1.5 justify-self-start rounded-full border border-border px-2.5 py-0.5 text-xs font-medium text-ink-muted"
-      title={
-        state === "live"
-          ? "Subscribed to live updates"
-          : "Not receiving live updates. New alerts will appear on refresh"
-      }
-    >
-      <span aria-hidden className={`size-1.5 rounded-full ${tone}`} />
-      {label}
-    </span>
-  );
-}
+/**
+ * Says so when a page has stopped updating by itself. Nothing while it works: a page that
+ * keeps itself up to date needs no badge, and one that has stopped looks like a quiet day.
+ */
+export const NotUpdating = () => (
+  <p role="status" className="flex items-start gap-2 rounded-xl border border-border bg-surface px-4 py-3 text-sm text-ink-muted">
+    <span aria-hidden className="mt-1.5 size-2 shrink-0 rounded-full bg-orange" />
+    Not updating by itself right now. Reload the page to see the latest.
+  </p>
+);

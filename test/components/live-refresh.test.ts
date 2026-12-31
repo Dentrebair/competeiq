@@ -39,15 +39,15 @@ afterEach(() => {
 });
 
 describe("a page that keeps itself up to date", () => {
-  it("only says Live while it really is listening", () => {
-    render(createElement(LiveRefresh));
-    expect(screen.getByText("Connecting")).toBeTruthy();
+  it("says nothing while it is listening, and says so when it has stopped", () => {
+    const { container } = render(createElement(LiveRefresh));
+    expect(container.textContent).toBe("");
     act(() => heard.status("SUBSCRIBED"));
-    expect(screen.getByText("Live")).toBeTruthy();
+    expect(container.textContent).toBe("");
     act(() => heard.status("CHANNEL_ERROR"));
-    expect(screen.getByText("Offline")).toBeTruthy();
-    act(() => heard.status("CLOSED"));
-    expect(screen.getByText("Offline")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toContain("Not updating by itself");
+    act(() => heard.status("SUBSCRIBED"));
+    expect(container.textContent).toBe("");
   });
 
   it("asks for the page once when a check writes several alerts, and again for a briefing", () => {

@@ -50,6 +50,11 @@ export async function POST(request: Request) {
     return Response.json({ href: claim.href }, { headers });
   }
 
+  if (claim.act === "calculate") {
+    await record({ ...about, action: "open_calculator" }, "open_calculator").catch((error) => logFailure(claim, error));
+    return Response.json({ start: claim.start }, { headers });
+  }
+
   if (!(claim.ask in FOLLOW_UP)) return refuse("That link isn't complete.", 400);
   // Opening the link only asks the question. Some mail services open every link by themselves.
   if (body.answer === undefined) return Response.json({ ask: claim.ask, title: claim.title }, { headers });

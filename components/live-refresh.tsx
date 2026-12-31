@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
-import { LiveDot } from "@/components/ui/chips";
+import { NotUpdating } from "@/components/ui/chips";
 import { connectionState, type Connection } from "@/lib/realtime";
 import { createClient } from "@/lib/supabase/client";
 
@@ -12,7 +12,7 @@ const SETTLE_MS = 1500;
 
 /**
  * Keeps a server-rendered page up to date: asks the server for it again when an alert arrives
- * or a briefing changes, and says whether it is really listening. Anything half typed or opened
+ * or a briefing changes, and says so if it has stopped listening. Anything half typed or opened
  * stays as it was.
  */
 export function LiveRefresh() {
@@ -37,5 +37,5 @@ export function LiveRefresh() {
     };
   }, [router]);
 
-  return <LiveDot state={connection} />;
+  return connection === "error" ? <NotUpdating /> : null;
 }

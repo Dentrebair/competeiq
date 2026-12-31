@@ -1,16 +1,25 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const user = vi.hoisted(() => ({ current: null as { id: string } | null, refreshes: false }));
+/** `current` is who the token names, and `ended` a login that was ended elsewhere, which only Supabase knows. */
+const user = vi.hoisted(() => ({ current: null as { id: string } | null, refreshes: false, ended: false, asked: 0 }));
 vi.mock("@supabase/ssr", () => ({
-  createServerClient: (_url: string, _key: string, { cookies }: { cookies: { setAll: (all: object[]) => void } }) => ({
-    auth: {
-      getUser: async () => {
-        if (user.refreshes) cookies.setAll([{ name: "session", value: "renewed", options: { path: "/" } }]);
-        return { data: { user: user.current } };
+  createServerClient: (_url: string, _key: string, { cookies }: { cookies: { setAll: (all: object[]) => void } }) => {
+    const renew = () => user.refreshes && cookies.setAll([{ name: "session", value: "renewed", options: { path: "/" } }]);
+    return {
+      auth: {
+        getClaims: async () => {
+          renew();
+          return { data: user.current ? { claims: { sub: user.current.id } } : null };
+        },
+        getUser: async () => {
+          renew();
+          user.asked += 1;
+          return { data: { user: user.ended ? null : user.current } };
+        },
       },
-    },
-  }),
+    };
+  },
 }));
 
 const { proxy } = await import("@/proxy");
@@ -21,6 +30,8 @@ const given = (response: Response, name: string) => response.headers.get(`x-midd
 beforeEach(() => {
   user.current = { id: "u1" };
   user.refreshes = false;
+  user.ended = false;
+  user.asked = 0;
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://project.supabase.co");
 });
 
@@ -36,6 +47,53 @@ describe("signing in", () => {
     user.current = null;
     expect((await visit("/go")).headers.get("location")).toBeNull();
     expect((await visit("/google")).headers.get("location")).toContain("/login");
+  });
+});
+
+describe("the front door", () => {
+  const shown = (response: Response) => response.headers.get("x-middleware-rewrite");
+
+  it("is the homepage for a visitor, at the same address", async () => {
+    user.current = null;
+    const response = await visit("/?utm_source=newsletter");
+    expect(new URL(shown(response)!).pathname).toBe("/welcome");
+    expect(response.headers.get("location")).toBeNull();
+    // It gets the one-time code like any other page.
+    expect(response.headers.get("content-security-policy")).toContain(`'nonce-${given(response, "x-nonce")}'`);
+  });
+
+  it("is the Overview for an owner", async () => {
+    const response = await visit("/");
+    expect(shown(response)).toBeNull();
+    expect(response.headers.get("location")).toBeNull();
+  });
+
+  it("still clears a login that ran out", async () => {
+    user.current = null;
+    user.refreshes = true;
+    expect((await visit("/")).headers.get("set-cookie")).toContain("session=renewed");
+  });
+
+  it("opens nothing else without a login", async () => {
+    user.current = null;
+    expect((await visit("/welcome")).headers.get("location")).toBeNull();
+    for (const path of ["/alerts", "/account", "/welcomes"]) expect((await visit(path)).headers.get("location"), path).toContain("/login");
+  });
+});
+
+describe("the check before every page", () => {
+  it("reads the token here instead of asking Supabase each time", async () => {
+    expect((await visit("/competitors")).headers.get("location")).toBeNull();
+    expect(user.asked).toBe(0);
+  });
+
+  it("sends somebody signed in away from the login page", async () => {
+    expect(new URL((await visit("/login")).headers.get("location")!).pathname).toBe("/");
+  });
+
+  it("lets a login that was ended elsewhere stay on the login page, instead of bouncing for ever", async () => {
+    user.ended = true;
+    expect((await visit("/login")).headers.get("location")).toBeNull();
   });
 });
 

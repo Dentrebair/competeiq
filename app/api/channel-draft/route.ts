@@ -6,6 +6,7 @@ import { answeredDrafts, cacheIn, refuse, spendingStop, streamAttempt, type Supa
 import { readBlueprint } from "@/lib/blueprint/read";
 import { blueprintDraftTask } from "@/lib/blueprint/tasks";
 import { brandProfileContext } from "@/lib/brand-context";
+import { limitNote, postureFor } from "@/lib/calculator/start";
 import { readBrandProfile, readBrandRules } from "@/lib/brand-profile";
 import { requireUserOrRespond } from "@/lib/dal";
 import { isGeminiConfigured } from "@/lib/gemini";
@@ -38,6 +39,7 @@ async function ownerFor(supabase: Supabase, channel: SalesChannel) {
     stage: profile.stage,
     // A rule for another channel would only confuse this one.
     brand: brandProfileContext(profile, rules.filter((rule) => !rule.channel || rule.channel === channel)) ?? "",
+    profile,
     pastDrafts: (event: string | null) => pastDraftLines(pickExamples(past, { event, channel })),
     check: {
       posture: profile.pricing_posture,
@@ -70,9 +72,9 @@ async function forAlert(supabase: Supabase, alert: Alert, channel: SalesChannel)
       alert,
       event,
       channel,
-      brand: owner.brand,
+      brand: [owner.brand, limitNote(owner.profile, alert)].filter(Boolean).join("\n\n"),
       pastDrafts: owner.pastDrafts(event),
-      check: { ...owner.check, competitor: alert.competitor_name },
+      check: { ...owner.check, posture: postureFor(owner.profile, alert), competitor: alert.competitor_name },
       tools: {
         ...owner.tools,
         competitor: {

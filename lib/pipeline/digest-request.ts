@@ -116,7 +116,7 @@ export function buildDigestUserContent(params: {
         // Undefined (dropped by JSON.stringify), not null: an alert written
         // before WF-02 gained impact is absence of data, not absence of impact.
         impact: a.impact ?? undefined,
-        recommended_action: a.recommended_action,
+        recommended_action: a.recommended_action || undefined,
         what_happened: a.event ?? undefined,
         affects_main_product: a.matched_product ?? undefined,
         detected_at: a.created_at,

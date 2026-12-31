@@ -9,7 +9,6 @@ import { processApifyRun } from "./handlers/process-apify-run";
 import { startScrape } from "./handlers/start-scrape";
 import { buildBlueprint } from "./handlers/build-blueprint";
 import { buildReviewBrief } from "./handlers/build-review-brief";
-import { dailyBriefing } from "./handlers/daily-briefing";
 import { generateDigest } from "./handlers/generate-digest";
 import { recordAction } from "./handlers/record-action";
 import { recordRunCost } from "./handlers/record-run-cost";
@@ -27,7 +26,6 @@ const HANDLERS: JobHandlers = {
   process_apify_run: processApifyRun,
   start_scrape: startScrape,
   generate_digest: generateDigest,
-  daily_briefing: dailyBriefing,
   sweep_stale_runs: sweepStaleRuns,
   build_blueprint: buildBlueprint,
   send_message: sendMessage,

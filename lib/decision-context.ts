@@ -6,7 +6,7 @@ import {
   heroProductLabel,
   type MerchantProfile,
 } from "@/lib/merchant-profile";
-import { normalizeSeverity, type Alert, type BrandProfile } from "@/lib/types/database";
+import type { Alert, BrandProfile } from "@/lib/types/database";
 
 /**
  * Pure logic behind the alert decision view: which Store Setup details informed
@@ -125,38 +125,4 @@ export function profileChangedSince(
   const saved = Date.parse(profile.updated_at);
   const created = Date.parse(alert.created_at);
   return Number.isFinite(saved) && Number.isFinite(created) && saved > created;
-}
-
-/** What the priority filter narrows by. Severity and business impact are different measures. */
-export type PriorityFilter = "all" | "severity" | "impact";
-
-/** A business-impact score at or above this counts as high. The scale is 0 to 100. */
-export const HIGH_IMPACT_SCORE = 70;
-
-export const PRIORITY_FILTER_LABEL: Record<PriorityFilter, string> = {
-  all: "All priorities",
-  severity: "High severity",
-  impact: `High business impact (${HIGH_IMPACT_SCORE}%+)`,
-};
-
-/**
- * Severity comes from fixed rules on the competitor's move (ADR-0008). An alert whose interpretation failed has no severity, so it never matches.
- * Business impact is the score against the operator's own context. An alert with
- * no score never matches either: a missing score is not a high or a low one.
- */
-export function matchesPriority(
-  alert: Pick<Alert, "ai_available" | "severity" | "impact_score">,
-  filter: PriorityFilter,
-): boolean {
-  if (filter === "all") return true;
-  if (filter === "severity") {
-    if (!alert.ai_available) return false;
-    const severity = normalizeSeverity(alert.severity);
-    return severity === "critical" || severity === "high";
-  }
-  return (
-    typeof alert.impact_score === "number" &&
-    Number.isFinite(alert.impact_score) &&
-    alert.impact_score >= HIGH_IMPACT_SCORE
-  );
 }

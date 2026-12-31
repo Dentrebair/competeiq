@@ -80,8 +80,8 @@ const ALERT = {
   ai_available: true,
 };
 
+const MEANING = { points: ["It lands on your entry price.", "Yours costs $4 more now."] };
 const ANALYSIS = {
-  deeper_impact: "It lands on your entry price.",
   alternatives: [
     { approach: "Hold", action: "Keep $98", tradeoff: "Lose some volume" },
     { approach: "Bundle", action: "Add a keyring", tradeoff: "Costs $5 a unit" },
@@ -112,7 +112,7 @@ const json = (value: unknown): StreamEvent[] => {
   ];
 };
 
-const ask = (body: Record<string, unknown> = { alertId: 7 }, raw?: string) =>
+const ask = (body: Record<string, unknown> = { alertId: 7, part: "options" }, raw?: string) =>
   POST(new Request("https://app.example/api/analysis", { method: "POST", body: raw ?? JSON.stringify(body) }));
 
 const frames = async (response: Response) =>
@@ -156,10 +156,12 @@ describe("analysis route: before the model", () => {
 
   it.each([
     ["malformed JSON", {}, "nope", 400],
-    ["no alert id", {}, undefined, 400],
-    ["a non-numeric id", { alertId: "7" }, undefined, 400],
-    ["a negative id", { alertId: -3 }, undefined, 400],
-    ["a fractional id", { alertId: 1.5 }, undefined, 400],
+    ["no alert id", { part: "meaning" }, undefined, 400],
+    ["a non-numeric id", { part: "meaning", alertId: "7" }, undefined, 400],
+    ["a negative id", { part: "meaning", alertId: -3 }, undefined, 400],
+    ["a fractional id", { part: "meaning", alertId: 1.5 }, undefined, 400],
+    ["not saying what to write", { alertId: 7 }, undefined, 400],
+    ["asking for something there is not", { alertId: 7, part: "everything" }, undefined, 400],
   ])("rejects %s", async (_label, body, raw, status) => {
     expect((await ask(body, raw as string | undefined)).status).toBe(status);
     expect(mocks.stream).not.toHaveBeenCalled();
@@ -188,7 +190,7 @@ describe("analysis route: streaming", () => {
     expect(sent.map((f) => f.type)).toEqual(["phase", "phase", "writing", "done"]);
     expect(sent[0]).toEqual({ type: "phase", title: "Analyzing the Deal" });
     expect(sent[1]).toEqual({ type: "phase", title: "Evaluating the Options" });
-    expect(sent[3]).toMatchObject({ type: "done", analysis: { alert_id: 7, deeper_impact: ANALYSIS.deeper_impact } });
+    expect(sent[3]).toMatchObject({ type: "done", analysis: { alert_id: 7, alternatives: ANALYSIS.alternatives } });
   });
 
   it("counts what it cost towards the brand's day", async () => {
@@ -206,11 +208,20 @@ describe("analysis route: streaming", () => {
       {
         alert_id: 7,
         alternatives: ANALYSIS.alternatives,
-        deeper_impact: ANALYSIS.deeper_impact,
         model: "gemini-4-carbon",
         usage: { input_tokens: 900, output_tokens: 300, thought_tokens: 1300, cached_tokens: 0 },
       },
     ]);
+  });
+
+  it("writes only what was asked for, and leaves what is saved of the other alone", async () => {
+    modelYields([...json(MEANING), done()]);
+    await (await ask({ alertId: 7, part: "meaning" })).text();
+    expect(mocks.saved[0]).toMatchObject({ alert_id: 7, deeper_impact: MEANING.points.join("\n") });
+    expect(mocks.saved[0]).not.toHaveProperty("alternatives");
+    const [turns, options] = mocks.stream.mock.calls[0];
+    expect(options.schema).toMatchObject({ required: ["points"] });
+    expect(turns[0].content).toContain("Say what this means for the brand.");
   });
 
   it("does not repeat a step the model repeats, and skips summaries with no title", async () => {
@@ -238,13 +249,13 @@ describe("analysis route: streaming", () => {
     expect(turns[0].content).toContain("Deathwish Coffee");
     expect(turns[0].content).toContain("<brand>Mine</brand>");
     expect(options).toMatchObject({ tier: "reasoning", thinking: "low" });
-    expect(options.schema).toMatchObject({ required: ["deeper_impact", "alternatives"] });
-    expect(options.system).toContain("advise a single ecommerce/D2C brand");
+    expect(options.schema).toMatchObject({ required: ["alternatives"] });
+    expect(options.system).toContain("You advise the owner of one ecommerce brand");
   });
 
   it.each([
     ["an answer that was cut off", [...json(ANALYSIS), done(true)], /cut off/],
-    ["an answer in the wrong shape", [{ type: "text", text: '{"deeper_impact":42}' } as StreamEvent, done()], /expected shape/],
+    ["an answer in the wrong shape", [{ type: "text", text: '{"alternatives":42}' } as StreamEvent, done()], /expected shape/],
     ["prose instead of JSON", [{ type: "text", text: "Here is my analysis." } as StreamEvent, done()], /expected shape/],
     ["a stream that never says it finished", [...json(ANALYSIS)], /cut off/],
   ])("ends in an error, saving nothing, for %s", async (_label, events, message) => {
@@ -309,7 +320,7 @@ describe("analysis route: an owner who never discounts", () => {
   it("saves nothing, and says why, when every option was a price cut", async () => {
     mocks.posture.current = "never_discount";
     modelYields([...json({ ...ANALYSIS, alternatives: [match] }), done()]);
-    expect((await frames(await ask())).at(-1)).toMatchObject({ type: "error", message: expect.stringContaining("ruled out") });
+    expect((await frames(await ask())).at(-1)).toMatchObject({ type: "error", message: expect.stringContaining("goes against what you set in Store setup") });
     expect(mocks.saved).toHaveLength(0);
   });
 

@@ -35,6 +35,14 @@ describe("a link to open", () => {
   });
 });
 
+describe("a link to the calculator", () => {
+  it("fills in their sale and counts as using the alert", async () => {
+    const token = linkToken({ ...about, act: "calculate", start: { rival: "Rival", cut: 20 } }, SECRET);
+    expect(await post({ token })).toEqual({ status: 200, cache: "no-store", body: { start: { rival: "Rival", cut: 20 } } });
+    expect(queue.enqueue).toHaveBeenCalledWith("record_action", { ...about, action: "open_calculator" }, { singletonKey: "brand-1:5:open_calculator", singletonSeconds: 5 });
+  });
+});
+
 describe("a link that asks", () => {
   it("records nothing by being opened, because mail services open links by themselves", async () => {
     expect((await post({ token: ask })).body).toEqual({ ask: "how", title: "Rival: Dark Roast sold out" });

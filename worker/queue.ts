@@ -38,8 +38,9 @@ export async function startWorkerQueue(databaseUrl: string, db: Pool): Promise<P
   // start rather than only the first.
   await boss.schedule("sweep_stale_runs", "* * * * *", {}, { key: "sweep_stale_runs" });
 
-  // 06:00 UTC, after the automatic checks at midnight have finished.
-  await boss.schedule("daily_briefing", "0 6 * * *", {}, { key: "daily_briefing" });
+  // It used to write a briefing every morning. Now AI writes only when an owner asks
+  // (ADR-0015), and a schedule already saved would go on adding jobs nobody handles.
+  await boss.unschedule("daily_briefing", "daily_briefing");
 
   // Sends messages only. It never starts a check of a store.
   await boss.schedule("send_follow_ups", "5 * * * *", {}, { key: "send_follow_ups" });
